@@ -1369,7 +1369,7 @@ class tabWidgetClass(QTabWidget):
         ]
         return 'New Tab {0}'.format(max(numbers, default=0) + 1)
 
-    def addNewTab(self, name='New Tab', text=None, file_path=None, make_current=True, insert_index=None):
+    def addNewTab(self, name='New Tab', text=None, file_path=None, make_current=True, insert_index=None, git_status=None):
         # Ensure name is a string and handle PySide6 signal boolean parameter
         if isinstance(name, bool) or name is None:
             name = 'New Tab'
@@ -1415,8 +1415,10 @@ class tabWidgetClass(QTabWidget):
         settings = presenter.settings_model.read_settings() if presenter else {}
         colors = {}
         if presenter:
-            theme_name = settings.get('theme', 'Multi Script Editor')
-            colors = design.getColors(theme_name)
+            colors = getattr(self.p, '_current_colors_cache', None)
+            if colors is None:
+                theme_name = settings.get('theme', 'Multi Script Editor')
+                colors = design.getColors(theme_name)
 
         btn = TabCloseButton(colors=colors)
         is_selected = new_index == self.currentIndex()
@@ -1429,7 +1431,7 @@ class tabWidgetClass(QTabWidget):
 
         if file_path:
             self.setTabToolTip(new_index, os.path.normpath(file_path))
-            self.update_tab_git_status(new_index)
+            self.update_tab_git_status(new_index, git_status)
 
         if hasattr(self.p, 'updateStatusBarInfo'):
             cursor_status_update = getattr(

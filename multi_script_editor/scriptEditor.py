@@ -260,6 +260,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         self.wordWrap_act.toggled.connect(self.updateStatusBarInfo)
 
         # start
+        self._initializing_theme = True
         self._exec_manager = ExecutionManager()
         self.appContextMenu()
         self._presenter = MainPresenter(self, self._exec_manager)
@@ -270,6 +271,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
             QTimer.singleShot(100, lambda: self.tab.widget(self.tab.currentIndex()).edit.setFocus() if self.tab.widget(self.tab.currentIndex()) else None)
         self.fillThemeMenu()
         current_theme = self._current_settings.get('theme', 'Multi Script Editor')
+        self._initializing_theme = False
         self.applyTheme(current_theme)
         self.addArgs()
         self.updateStatusBarInfo()
@@ -828,8 +830,8 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
             editor.unfold_current()
 
     def applyTheme(self, name):
-        qss = design.editorStyle(name)
         colors = design.getColors(name).copy()
+        qss = design.applyColorToMainStyle(colors)
         self._current_editor_style_cache = qss
 
         zoom_delta = getattr(self, '_temporary_zoom_delta', 0)
@@ -1245,6 +1247,11 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         self.tab.clear()
         active_index = -1
         if sessions:
+            git_statuses = {}
+            if getattr(self, '_version_control_enabled', False):
+                git_statuses = GitManager.get_files_status(
+                    [s.get('file_path') for s in sessions]
+                )
             self.tab.blockSignals(True)
             for i, s in enumerate(sessions):
                 text = s.get('text')
@@ -1259,7 +1266,14 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
                     self.out.showMessage('Warning: File does not exist: %s' % os.path.normpath(file_path))
 
                 tab_count = self.tab.count()
-                w = self.tab.addNewTab(s.get('name', 'tab'), None, file_path=file_path, make_current=False, insert_index=self.tab.count())
+                git_status = git_statuses.get(
+                    os.path.normcase(os.path.abspath(file_path))
+                ) if file_path else None
+                w = self.tab.addNewTab(
+                    s.get('name', 'tab'), None,
+                    file_path=file_path, make_current=False,
+                    insert_index=self.tab.count(), git_status=git_status,
+                )
                 if self.tab.count() > tab_count:
                     self.tab.widget(self.tab.count() - 1).session_id = s.get(
                         'session_id', uuid4().hex
@@ -2275,7 +2289,13 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
             if theme == 'default':
                 theme = 'Multi Script Editor'
             self._current_settings['theme'] = theme
-            self.applyTheme(theme)
+            if getattr(self, '_initializing_theme', False):
+                self._current_colors_cache = design.getColors(theme)
+                self._current_editor_style_cache = design.applyColorToMainStyle(
+                    self._current_colors_cache
+                )
+            else:
+                self.applyTheme(theme)
         finally:
             self._loading_settings = False
 
