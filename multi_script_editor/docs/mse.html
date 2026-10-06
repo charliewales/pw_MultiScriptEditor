@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" type="image/png" href="../icons/pw.png">
-    <title>Multi Script Editor v6.5.0 Documentation</title>
+    <title>Multi Script Editor v6.8.1 Documentation</title>
     <style>
         :root {
             /* Light Theme Palette */
@@ -433,7 +433,7 @@
 
     <!-- Mobile Top Navigation Bar -->
     <header class="mobile-header">
-        <span>Multi Script Editor v6.5.0</span>
+        <span>Multi Script Editor v6.8.1</span>
         <button id="sidebarToggle" aria-label="Toggle Navigation">☰</button>
     </header>
 
@@ -441,7 +441,7 @@
     <nav class="wy-nav-side" id="sidebar">
         <div class="wy-side-nav-search">
             <a href="#general-overview" class="project-title">Multi Script Editor</a>
-            <span class="version-badge">v6.5.0</span>
+            <span class="version-badge">v6.8.1</span>
             <input type="text" id="searchInput" placeholder="Search documentation..." onkeyup="filterDocs()">
         </div>
         <div class="wy-menu">
@@ -467,6 +467,8 @@
 
             <p class="caption">Customization &amp; Advanced</p>
             <ul>
+                <li><a href="#startup-script">Startup Script</a></li>
+                <li><a href="#python-execution">Python Execution &amp; Namespace</a></li>
                 <li><a href="#shortcut-manager">Shortcut Manager</a></li>
                 <li><a href="#tab-interactions">Tab &amp; Context Menu</a></li>
                 <li><a href="#workspace-navigation">Explorer, Outline &amp; Breadcrumbs</a></li>
@@ -492,7 +494,7 @@
             <!-- General Overview Section -->
             <section id="general-overview">
                 <h1>Multi Script Editor Documentation</h1>
-                <p>Multi Script Editor is an open-source, cross-platform, and cross-application code editor. It can be run as a standalone application or embedded within host software applications (such as <strong>Houdini</strong>, <strong>Maya</strong>, and <strong>Nuke</strong>), offering the ability to edit and execute code efficiently while automatically adapting to the host application's environment. While optimized for Python, it supports syntax highlighting, file parsing, and outline navigation for a wide range of CGI and web file formats.</p>
+                <p>Multi Script Editor is an open-source, cross-platform, and cross-application code editor. It can be run as a standalone application or embedded within <strong>Blender</strong>, <strong>Houdini</strong>, <strong>Maya</strong>, and <strong>Nuke</strong>, offering the ability to edit and execute code efficiently while automatically adapting to the host application's environment. While optimized for Python, it supports syntax highlighting, file parsing, and outline navigation for a wide range of CGI and web file formats. This reference covers version <strong>6.8.1</strong>.</p>
 
                 <div class="admonition note">
                     <div class="admonition-title">Note</div>
@@ -505,8 +507,9 @@
                 <h2>Key Features</h2>
                 <ul class="rtd-list">
                     <li><strong>Workspace Preservation:</strong> Restores tab order, file paths, unsaved text, modified state, cursor and scroll positions, bookmarks, folding state, splitter sizes, and visible panels.</li>
-                    <li><strong>Python Execution:</strong> Executes a selection, the current logical line, or the complete document in the standalone or active DCC namespace. Execution actions are disabled for non-Python files.</li>
-                    <li><strong>Completion and Validation:</strong> Bundled Jedi/Parso completion, fuzzy matching, docstring tooltips, live syntax checking, and contextual completion from the active Houdini, Maya, or Nuke runtime.</li>
+                    <li><strong>Python Execution:</strong> Executes selected text or the word under the cursor, the current line, or the complete document in the standalone or active DCC namespace. The three execution actions are disabled for non-Python files.</li>
+                    <li><strong>Startup Script:</strong> Automatically runs a Python file or saved inline code once when the editor opens, with access to the restored workspace and editor namespace.</li>
+                    <li><strong>Completion and Validation:</strong> Bundled Jedi/Parso completion, fuzzy matching, docstring tooltips, live syntax checking, and completion from the active DCC runtime, including Blender's <code>bpy</code>.</li>
                     <li><strong>File Explorer:</strong> Direct path navigation, supported-file filtering, directory favorites, tab synchronization, multi-selection, file/folder operations, and external comparison.</li>
                     <li><strong>Outline and Breadcrumbs:</strong> Searchable symbols, cursor following, alphabetical or source ordering, directory navigation, active scope tracking, and keyboard-operated popups.</li>
                     <li><strong>Quick Navigation:</strong> Command Palette, recent files, open tabs, go to line, go to symbol, bookmark finder, and searchable snippets.</li>
@@ -516,6 +519,7 @@
                     <li><strong>Sessions, Snippets, and Clipboard:</strong> Automatic and named sessions, recoverable backups, importable snippets, protected defaults, and persistent clipboard history.</li>
                     <li><strong>Supported Files:</strong> Python, Bash, Batch, CSS, HTML, INI, JavaScript, JSON, Log, Markdown, Text, USD, XML, and YAML.</li>
                     <li><strong>Themes and Layout:</strong> Custom syntax/UI themes, typography controls, menus and toolbar toggles, status tips, configurable sidebars, and output orientation.</li>
+                    <li><strong>Shortcut Profiles:</strong> Searchable assignments, multiple shortcuts per action, conflict reassignment, custom profiles, and configurable contextual Numpad Enter execution.</li>
                 </ul>
             </section>
 
@@ -523,6 +527,7 @@
             <section id="menu-reference">
                 <h2>Options by Menu</h2>
                 <p>Below is the complete reference breakdown of all application actions grouped by their corresponding menu in the main window menu bar.</p>
+                <p>Key sequences shown here are the built-in defaults. Custom profiles can change them in <strong>Options &raquo; Shortcut manager</strong>. <strong>Return</strong> means the main keyboard key; <strong>Enter</strong> means the numeric keypad key.</p>
 
                 <!-- File -->
                 <h3 id="file">File</h3>
@@ -604,7 +609,7 @@
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/paste.png" alt="" aria-hidden="true">Clipboard manager</span><kbd>CTRL + SHIFT + V</kbd></div>
-                        <div class="action-desc">Opens a persistent history popup displaying previously copied or cut code snippets.</div>
+                        <div class="action-desc">Opens a searchable history of up to 30 distinct text entries from the system clipboard. Choose an entry to insert it; <kbd>Delete</kbd> removes the selected history entry. History persists between editor launches.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/cut.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/copy.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/paste.png" alt="" aria-hidden="true">Cut / Copy / Paste</span><kbd>CTRL + X</kbd> / <kbd>CTRL + C</kbd> / <kbd>CTRL + V</kbd></div>
@@ -656,7 +661,7 @@
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/replace.png" alt="" aria-hidden="true">Find / Replace</span><kbd>CTRL + F</kbd> / <kbd>CTRL + H</kbd></div>
-                        <div class="action-desc">Opens a compact overlay anchored to the active editor or output panel, with case-sensitive and regular-expression modes. Return finds the next match, Shift+Return finds the previous match, Tab moves between controls, Escape closes it, and replace mode provides Replace and Replace All.</div>
+                        <div class="action-desc">Opens a compact text-search overlay anchored to the active editor or output panel. <strong>Aa</strong> toggles case sensitivity. Return or Numpad Enter in Find selects the next match; in Replace it replaces a match, and Ctrl+Return or Ctrl+Enter replaces all. Tab switches between the Find and Replace fields; Escape closes the overlay. Output supports searching only.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/git.png" alt="" aria-hidden="true">Git action</span><kbd>CTRL + SHIFT + G</kbd></div>
@@ -756,6 +761,10 @@
                         <div class="action-desc">Opens local directory containing application settings, themes, and sessions.</div>
                     </div>
                     <div class="action-card">
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/settings.png" alt="" aria-hidden="true">Startup script...</span></div>
+                        <div class="action-desc">Configures an optional Python file or inline script to run once when the editor opens. Disabled by default. See <a href="#startup-script">Startup Script</a> for setup, examples, and execution behavior.</div>
+                    </div>
+                    <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/shortcut.png" alt="" aria-hidden="true">Shortcut manager</span><kbd>CTRL + SHIFT + M</kbd></div>
                         <div class="action-desc">Opens the Shortcut Manager to configure keyboard shortcuts and profiles.</div>
                     </div>
@@ -765,7 +774,7 @@
                 <h3 id="run">Run</h3>
                 <div class="admonition warning">
                     <div class="admonition-title">Warning</div>
-                    <p>Code execution commands (including Python helpers like <code>dir()</code>, <code>help()</code>, <code>type()</code>, and <code>print()</code>) are exclusively available for Python files. They are automatically disabled when editing non-Python formats.</p>
+                    <p><strong>Execute selected</strong>, <strong>Execute line</strong>, and <strong>Execute all</strong> are automatically disabled when editing non-Python formats. Untitled tabs use Python. Inspection helpers such as <code>dir()</code> and <code>help()</code> evaluate Python expressions in the same namespace.</p>
                 </div>
 
                 <div class="action-grid">
@@ -787,15 +796,15 @@
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/exec_sel.png" alt="" aria-hidden="true">Execute selected</span><kbd>CTRL + RETURN</kbd></div>
-                        <div class="action-desc">Executes only the currently highlighted code selection (or active line if no text is selected).</div>
+                        <div class="action-desc">Executes the highlighted code selection, or the word under the cursor if no text is selected. <kbd>CTRL + ENTER</kbd> on the numeric keypad is also supported.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/exec_line.png" alt="" aria-hidden="true">Execute line</span><kbd>CTRL + SHIFT + RETURN</kbd></div>
-                        <div class="action-desc">Executes specifically the single line at current cursor position.</div>
+                        <div class="action-desc">Executes the single text line at the cursor. Select a complete multiline statement and use Execute selected to run it together. <kbd>CTRL + SHIFT + ENTER</kbd> on the numeric keypad is also supported.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/exec_all.png" alt="" aria-hidden="true">Execute all</span><kbd>ALT + RETURN</kbd></div>
-                        <div class="action-desc">Executes the entire script document from start to end.</div>
+                        <div class="action-desc">Executes the entire script document. With focus in the editor, plain <kbd>NUMPAD ENTER</kbd> executes the selection if present, otherwise the whole document. This contextual binding can be removed or reassigned in the Shortcut Manager.</div>
                     </div>
                 </div>
 
@@ -803,12 +812,12 @@
                 <h3 id="sessions">Sessions</h3>
                 <div class="action-grid">
                     <div class="action-card">
-                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/save.png" alt="" aria-hidden="true">Save session...</span></div>
-                        <div class="action-desc">Saves active tabs, tab ordering, and folding states as a named session (prompts overwrite confirmation).</div>
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/save.png" alt="" aria-hidden="true">Save session</span><kbd>CTRL + ALT + S</kbd></div>
+                        <div class="action-desc">Immediately saves the current workspace for the next launch. To create a separate reusable workspace, use <strong>Save current session as...</strong> and enter a name; replacing an existing name requires confirmation.</div>
                     </div>
                     <div class="action-card">
-                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/restore_backup.png" alt="" aria-hidden="true">Restore backup...</span></div>
-                        <div class="action-desc"><strong>Restore crash backup</strong> restores the automatic recovery state created by autosave.</div>
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/restore_backup.png" alt="" aria-hidden="true">Restore crash backup</span></div>
+                        <div class="action-desc">Restores the automatic recovery state created by autosave. This action is disabled when no backup exists.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/clear.png" alt="" aria-hidden="true">Delete session</span></div>
@@ -899,7 +908,7 @@
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/zoom_in.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/zoom_out.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/zoom_reset.png" alt="" aria-hidden="true">Zoom in / Zoom out / Reset zoom</span><kbd>CTRL + +</kbd> / <kbd>CTRL + -</kbd> / <kbd>CTRL + 0</kbd></div>
-                        <div class="action-desc">Adjusts global text font sizing.</div>
+                        <div class="action-desc">Temporarily adjusts editor text size across tabs; <kbd>CTRL + =</kbd> also zooms in. <strong>Reset zoom</strong> restores the base font size. Use Choose font or the Theme Editor to save a font preference.</div>
                     </div>
                 </div>
 
@@ -920,7 +929,7 @@
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/python.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/houdini.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/maya.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/nuke.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/qt.png" alt="" aria-hidden="true">External Docs Links</span></div>
-                        <div class="action-desc">Includes GitHub, Python documentation, Maya commands, Nuke dev guide, Houdini hou package, Houdini env variables, Qt for Python, and Qt modules.</div>
+                        <div class="action-desc">Includes GitHub, Python documentation, Blender Python API, Maya commands, Nuke dev guide, Houdini hou package, Houdini env variables, Qt for Python, and Qt modules.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/donate.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/about.png" alt="" aria-hidden="true">Support &amp; About</span></div>
@@ -930,6 +939,67 @@
             </section>
 
             <!-- Customization & Advanced Section -->
+            <section id="startup-script">
+                <h2>Startup Script</h2>
+                <p>Open <strong>Options &raquo; Startup script...</strong> to configure Python code that runs automatically after a new editor window is shown and its session has been restored. The feature is disabled by default.</p>
+                <div class="action-grid">
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Enable startup script</span></div>
+                        <div class="action-desc">Check this option to enable execution at the next launch. Uncheck it and save to stop automatic execution without deleting the stored file path or inline code.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Run: File</span></div>
+                        <div class="action-desc">Enter a path in <strong>File script</strong> or use <strong>Browse...</strong> to select a Python file (<code>.py</code> or <code>.pyw</code>). The file is read on each launch, so subsequent edits to that file are used automatically.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Run: Inline code</span></div>
+                        <div class="action-desc">Enter Python in <strong>Inline script</strong>, which uses syntax highlighting and the current theme. The code is stored in the editor preferences. Only the selected mode runs; switching modes keeps both configurations.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Save / Cancel</span></div>
+                        <div class="action-desc"><strong>Save</strong> stores the enabled state, mode, file path, and inline code. It does not run the script immediately. <strong>Cancel</strong> discards changes made in this dialog.</div>
+                    </div>
+                </div>
+                <h3>Example: customize the editor at startup</h3>
+                <p>Select <strong>Inline code</strong>, enable the startup script, paste the following, and click <strong>Save</strong>. Close and reopen the editor to apply it:</p>
+                <p><code>self_main.setWindowTitle("TEST")</code><br>
+                    <code>self_main.clearHistory()</code></p>
+                <p>This changes the window title and clears the output panel. The same code can be saved in a Python file and selected in <strong>File</strong> mode.</p>
+                <ul class="rtd-list">
+                    <li><strong>Once per window:</strong> Hiding and showing an existing window does not rerun its startup script.</li>
+                    <li><strong>Shared namespace:</strong> Startup code has the same editor helpers and host modules as manually executed code. Imports and variables remain available afterward; see <a href="#python-execution">Python Execution &amp; Namespace</a>.</li>
+                    <li><strong>Output:</strong> Execution uses the normal output pipeline and honors <strong>Clear output before execution</strong>. Python exceptions are reported in the output panel.</li>
+                    <li><strong>Missing or empty input:</strong> An empty path or empty code does nothing. A missing or unreadable file reports a message in the output panel and skips startup execution.</li>
+                </ul>
+            </section>
+
+            <section id="python-execution">
+                <h2>Python Execution &amp; Namespace</h2>
+                <p>Python commands run in a persistent namespace shared by the editor's tabs. Variables, functions, and imports from one execution remain available to later executions, including snippets and startup code. In embedded mode, the namespace includes the active host environment.</p>
+                <div class="action-grid">
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Editor helpers</span></div>
+                        <div class="action-desc">
+                            <ul class="feature-list-box">
+                                <li><code>self_main</code>: the editor's main window, for example <code>self_main.clearHistory()</code>.</li>
+                                <li><code>self_output</code>: the output widget.</li>
+                                <li><code>self_version</code>: the current editor version.</li>
+                                <li><code>self_context</code>: the current host context.</li>
+                                <li><code>self_help()</code>: prints the built-in help.</li>
+                            </ul>
+                        </div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Session save before execution</span></div>
+                        <div class="action-desc">The workspace is saved before commands run, including selections, full scripts, snippets, and startup code. This preserves unsaved tab content in the session; it does not save modified scripts back to their files. Use <strong>Save script</strong> for that.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Results and errors</span></div>
+                        <div class="action-desc">Printed text, non-None expression results, and Python error tracebacks appear in the output panel. Execution runs in the application's Python process, so a long-running script can keep the editor busy until it returns.</div>
+                    </div>
+                </div>
+            </section>
+
             <section id="shortcut-manager">
                 <h2>Shortcut Manager</h2>
                 <p>Open it with <strong>Options &raquo; Shortcut manager</strong> or <kbd>CTRL + SHIFT + M</kbd>. It lists every action with its assigned shortcuts and menu location, and follows the current application theme.</p>
@@ -944,11 +1014,15 @@
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Profiles</span></div>
-                        <div class="action-desc">Switches between the built-in Default profile and custom profiles, with controls to save a copy, delete a custom profile, and save and apply changes immediately.</div>
+                        <div class="action-desc"><strong>Save As...</strong> creates a custom profile; <strong>Save and Apply</strong> activates it immediately and remembers it for later launches. Editing Default prompts for a custom profile name when saved. The built-in Default profile cannot be deleted.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Reset and unsaved changes</span></div>
                         <div class="action-desc">Restores one action or every action to the built-in shortcuts and asks before discarding unsaved changes when switching profiles or closing.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Contextual Enter and dialog size</span></div>
+                        <div class="action-desc"><strong>Execute all</strong> includes an <strong>Enter</strong> assignment for the numeric keypad. Removing or reassigning it disables the editor's special selection-or-document execution behavior. The Shortcut Manager remembers its resized window dimensions.</div>
                     </div>
                 </div>
             </section>
@@ -958,7 +1032,7 @@
                 <div class="action-grid">
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/add_tab.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/close_tab.png" alt="" aria-hidden="true">New / Close tab</span><kbd>CTRL + T</kbd> / <kbd>CTRL + W</kbd></div>
-                        <div class="action-desc">Creates a new empty tab or closes the active tab. At least one editor tab is always kept open.</div>
+                        <div class="action-desc">Creates a new empty tab or closes the active tab. New tabs are named <strong>New Tab 1</strong>, <strong>New Tab 2</strong>, and so on, taking existing open and saved-session tab numbers into account. At least one editor tab is always kept open.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Switch tabs</span><kbd>CTRL + TAB</kbd></div>
@@ -970,7 +1044,7 @@
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/rename_file.png" alt="" aria-hidden="true">Double-click / Rename Tab</span><kbd>ALT + R</kbd></div>
-                        <div class="action-desc">Opens inline label editor directly on tab header.</div>
+                        <div class="action-desc">Opens an inline label editor directly on the tab header. For a saved file, this also renames the file on disk, preserving its extension when none is entered. Confirm with Return or cancel with Escape. Drag tab headers to reorder the workspace.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/save_output_to_tab.png" alt="" aria-hidden="true">Selection to Tab</span></div>
@@ -1016,7 +1090,7 @@
                 <div class="action-grid">
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Tree navigation</span></div>
-                        <div class="action-desc">Double-click or middle-click a file to open it. A directory can become the Explorer root, while favorite directories provide persistent quick roots. File colors identify common code, data, documentation, web, shell, and USD formats.</div>
+                        <div class="action-desc">Double-click or middle-click a file to open it. A directory can become the Explorer root, while favorite directories provide persistent quick roots. Use <strong>Remove favorite...</strong> in the favorites menu and select a directory to remove its bookmark. File colors identify common code, data, documentation, web, shell, and USD formats.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Single-item context menu</span></div>
@@ -1065,12 +1139,16 @@
                 <p>Both text areas retain their standard Qt editing actions and add Multi Script Editor workflows. All added entries use the active theme and show status-bar descriptions when status tips are enabled.</p>
                 <div class="action-grid">
                     <div class="action-card">
+                        <div class="action-header"><span class="action-title">Mouse cursors and keyboard editing</span></div>
+                        <div class="action-desc"><kbd>CTRL + CLICK</kbd> adds an editing cursor; a plain left click clears extra cursors. <kbd>TAB</kbd> indents selected lines and <kbd>SHIFT + TAB</kbd> outdents them. <kbd>HOME</kbd> alternates between the first non-whitespace character and the start of the line; hold Shift to extend the selection. <kbd>CTRL + MOUSE WHEEL</kbd> changes text size in the current editor.</div>
+                    </div>
+                    <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/save_output_to_tab.png" alt="" aria-hidden="true">Editor selection</span></div>
                         <div class="action-desc"><strong>Selection to tab</strong> copies selected editor text to a new tab. For a saved Markdown file, <strong>Markdown Preview</strong> opens the rendered overlay; for HTML, <strong>Open in browser</strong> launches the system browser.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/open_in_browser.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/docs.png" alt="" aria-hidden="true">Open in browser / Markdown Preview</span><kbd>CTRL + ALT + SHIFT + B</kbd></div>
-                        <div class="action-desc">Uses the active saved file type to open HTML externally or render Markdown inside the editor. The action remains available even with no text selection.</div>
+                        <div class="action-desc">Uses the active saved file type to open HTML externally or render Markdown inside the editor. The action remains available even with no text selection. Press <kbd>ESC</kbd> or click the preview's close button to return to Markdown editing.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/git.png" alt="" aria-hidden="true">Editor Git submenu</span></div>
@@ -1124,7 +1202,11 @@
                 <div class="action-grid">
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/restore_backup.png" alt="" aria-hidden="true">Automatic session and backup</span></div>
-                        <div class="action-desc">Autosave tracks tab order, disk paths, untitled or modified text, cursor/scroll positions, bookmarks, folding, active tab, splitters, panels, and layout options. Unchanged backups are skipped.</div>
+                        <div class="action-desc">Autosave checks the workspace every 60 seconds and skips unchanged backups. Tab switching, closing, and reordering also schedule a session save. Session data preserves tab order, disk paths, untitled or modified text, cursor/scroll positions, bookmarks, and folding; preferences retain the active tab, splitters, and panels. Normal shutdown saves the workspace and removes the crash backup.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Concurrent editor instances</span></div>
+                        <div class="action-desc">When instances share a settings directory, session saves merge changed tabs with the stored session and preference saves merge changed settings. An unchanged tab or preference in an older window does not overwrite a newer saved change from another instance. This is persistence between saves, not live synchronization of open editors.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/saved_session.png" alt="" aria-hidden="true">Named sessions</span></div>
@@ -1156,16 +1238,20 @@
                 </div>
 
                 <ul class="rtd-list">
-                    <li><strong>Interactive Color Palette:</strong> Double-click color items to open color picker, or right-click to copy/paste color codes. Supports <code>line_num_text</code>, <code>status_bar_text</code>, and <code>bookmark</code> gutter ribbon colors.</li>
+                    <li><strong>Interactive Color Palette:</strong> Double-click a color item to open the color picker, or right-click it to <strong>Reset to default</strong>. Includes <code>line_num_text</code>, <code>status_bar_text</code>, and <code>bookmark</code> gutter ribbon colors.</li>
                     <li><strong>Typography &amp; Font Inheritance:</strong> Define a custom font for your theme. Configurable checkboxes allow forcing theme font on completion popups, menus, outline, symbols, status bar, and tab labels.</li>
-                    <li><strong>Granular Interface Text Sizing:</strong> Independent text sliders for editor text, line numbers, menus, tab labels, symbols popup, outline sidebar, output panel, and status bar.</li>
-                    <li><strong>Layout Customization:</strong> Adjust tab corner radius and export/import theme JSON files.</li>
+                    <li><strong>Granular Interface Text Sizing:</strong> Choose the base font with <strong>Choose Font</strong>, then adjust independent numeric sizes for the completer, line numbers, menus, tab labels, symbols popup, outline sidebar, output panel, and status bar.</li>
+                    <li><strong>Reset Controls:</strong> Right-click a size field to restore its default proportion of the base font, or the tab radius to reset it. Right-click <strong>Choose Font</strong> to restore the global font and reset the dependent sizes.</li>
+                    <li><strong>Save and Delete:</strong> <strong>Save</strong> stores the edited colors and font settings under a theme name. Using a built-in theme name creates a <strong>(Custom)</strong> variant; replacing an existing custom theme requires confirmation. <strong>Delete</strong> removes a saved custom theme after confirmation.</li>
+                    <li><strong>Import and Export:</strong> Export the current theme to JSON or import a JSON theme and choose its name. Existing custom names require confirmation before replacement.</li>
+                    <li><strong>Apply and Close:</strong> <strong>Ok</strong> applies the selected theme and asks to save edited values when needed. Closing or choosing <strong>Cancel</strong> with unsaved changes offers Save, Discard, or Cancel. Escape does not close this dialog.</li>
+                    <li><strong>Layout Customization:</strong> Adjust tab corner radius and resize the dialog; its dimensions are remembered the next time it opens.</li>
                 </ul>
             </section>
 
             <!-- Footer -->
             <footer class="footer">
-                <div>&copy; Multi Script Editor v6.5.0. Open-source cross-platform editor.</div>
+                <div>&copy; Multi Script Editor v6.8.1. Open-source cross-platform editor.</div>
             </footer>
 
         </main>
