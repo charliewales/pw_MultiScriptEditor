@@ -79,8 +79,8 @@ class themeEditorClass(QDialog, ui.Ui_themeEditor):
         self.preview_twd.set_bookmarks([8])
         self.preview_twd2.set_bookmarks([8])
         self.splitter.setSizes([280, 800])
-        self.s = SettingsModel()
-        self.t_model = ThemesModel()
+        self.s = SettingsModel(owner=self)
+        self.t_model = ThemesModel(owner=self)
         self.colors_lwd.itemDoubleClicked.connect(self.getNewColor)
         self.colors_lwd.setContextMenuPolicy(Qt.CustomContextMenu)
         self.colors_lwd.customContextMenuRequested.connect(self.openColorMenu)
@@ -233,7 +233,7 @@ class themeEditorClass(QDialog, ui.Ui_themeEditor):
         else:
             self.del_btn.setEnabled(1)
 
-        colors = design.getColors(curTheme)
+        colors = design.getColors(curTheme, owner=self)
 
         self.colors_lwd.clear()
         default_font_size = self.get_settings().get('font', {}).get('pointSize', 12)
@@ -812,7 +812,7 @@ class themeEditorClass(QDialog, ui.Ui_themeEditor):
             return False
 
         current_colors = self.getCurrentColors()
-        saved_colors = design.getColors(curTheme)
+        saved_colors = design.getColors(curTheme, owner=self)
 
         for k, v in current_colors.items():
             saved_v = saved_colors.get(k)
@@ -906,7 +906,7 @@ if __name__ == '__main__':
     app = QApplication([])
     w = themeEditorClass()
     w.show()
-    w_colors = design.getColors(w.get_settings().get('theme', 'Multi Script Editor'))
+    w_colors = design.getColors(w.get_settings().get('theme', 'Multi Script Editor'), owner=w)
     main_style = design.applyColorToMainStyle(w_colors)
     if main_style:
         w.setStyleSheet(main_style)

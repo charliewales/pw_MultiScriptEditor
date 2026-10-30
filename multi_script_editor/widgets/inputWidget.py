@@ -94,7 +94,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self._last_highlight_multi_selections = None
         self.data = (
             getattr(parent, '_current_settings', None)
-            or SettingsModel().read_settings()
+            or SettingsModel(owner=self).read_settings()
         )
         theme_name = self.data.get('theme')
         theme_colors = getattr(parent, '_current_colors_cache', None)
@@ -165,7 +165,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
         # Initialize Clipboard Manager
         from widgets.clipboardWidget import ClipboardManager
-        ClipboardManager.init()
+        self.clipboard_manager = ClipboardManager.for_owner(self)
+        self.clipboard_manager.init()
 
     def _on_text_changed(self):
         self._document_text_cache = None
@@ -507,9 +508,9 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
     def set_start_font(self, font_d=None):
         if not font_d:
-            self.data = SettingsModel().read_settings()
+            self.data = SettingsModel(owner=self).read_settings()
             theme_name = self.data.get('theme', 'Multi Script Editor')
-            colors = design.getColors(theme_name)
+            colors = design.getColors(theme_name, owner=self)
             font_d = colors.get('font')
             if not font_d:
                 font_d = self.data.get('font', {})
@@ -604,7 +605,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
     ):
         self.blockSignals(True)
         if colors is None:
-            colors = design.getColors(theme)
+            colors = design.getColors(theme, owner=self)
         if self.completer:
             self.completer.updateStyle(colors, style=style)
         self._highlight_color_cache = colors.get('highlight_line', (85,85,85)) if colors else None
@@ -615,7 +616,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
         highlighter_class, self.comment_prefix, self.comment_suffix = self._get_highlighter_config(ext)
         self.hgl = highlighter_class(self.document(), colors)
-        st = design.editorStyle(theme) if style is None else style
+        st = design.editorStyle(theme, owner=self) if style is None else style
         self.setStyleSheet(st)
         self.blockSignals(False)
         self.highlight_current_line()
@@ -966,9 +967,9 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         qss = parent.styleSheet() if parent and hasattr(parent, 'styleSheet') else ""
         colors = getattr(parent, '_current_colors_cache', None)
         if colors is None:
-            settings = SettingsModel().read_settings()
+            settings = SettingsModel(owner=self).read_settings()
             theme = settings.get('theme', 'Multi Script Editor')
-            colors = design.getColors(theme)
+            colors = design.getColors(theme, owner=self)
 
         if colors.get('use_theme_font_on_symbols', True):
             font_data = colors.get('font')
@@ -1046,9 +1047,9 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         """
         Show the ClipboardWidget popup to search and paste previously copied text.
         """
-        ClipboardManager.init()
+        self.clipboard_manager.init()
 
-        if not ClipboardManager._history:
+        if not self.clipboard_manager._history:
             if hasattr(self, 'messageSignal'):
                 self.messageSignal.emit("Clipboard history is empty.")
             return
@@ -1056,7 +1057,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         qss, colors, popup_font = self._search_popup_style_args()
 
         popup = ClipboardWidget(
-            ClipboardManager._history,
+            self.clipboard_manager._history,
             parent=self.window(),
             center_widget=self,
             qss=qss,
@@ -1820,7 +1821,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         cursor = self.textCursor()
 
         if getattr(self, '_highlight_color_cache', None) is None:
-            data = SettingsModel().read_settings() or {}
+            data = SettingsModel(owner=self).read_settings() or {}
             theme = data.get('theme', 'Multi Script Editor')
             theme_colors = data.get("colors", {}).get(theme, {})
             self._highlight_color_cache = theme_colors.get('highlight_line', (85,85,85))

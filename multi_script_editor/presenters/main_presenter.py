@@ -13,8 +13,8 @@ class MainPresenter:
     def __init__(self, view, execution_manager):
         self.view = view
         self.execution_manager = execution_manager
-        self.settings_model = SettingsModel()
-        self.session_model = SessionModel()
+        self.settings_model = SettingsModel(owner=view)
+        self.session_model = SessionModel(settings_dir=self.settings_model.settings_dir)
         self.autocomplete_provider = AutocompleteProvider()
         self.linter_provider = LinterProvider()
 

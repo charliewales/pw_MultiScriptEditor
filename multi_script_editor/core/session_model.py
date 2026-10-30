@@ -39,8 +39,8 @@ def get_session_editor_state(edit, loaded_text):
 
 
 class SessionModel(object):
-    def __init__(self):
-        user_pref_folder = SettingsModel()._get_user_pref_folder()
+    def __init__(self, settings_dir=None):
+        user_pref_folder = SettingsModel(settings_dir=settings_dir)._get_user_pref_folder()
         self.path = os.path.normpath(os.path.join(user_pref_folder, sessionFilename))
         self._backup_path = os.path.normpath(
             os.path.join(user_pref_folder, backupFilename)

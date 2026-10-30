@@ -122,7 +122,7 @@ class completeMenuClass(QListWidget):
             text = (
                 design.applyColorToMainStyle(colors)
                 if colors is not None
-                else design.editorStyle()
+                else design.editorStyle(owner=self)
             )
         if colors is not None:
             self._completion_colors = colors

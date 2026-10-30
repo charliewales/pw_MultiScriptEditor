@@ -12,18 +12,37 @@ _USE_DEFAULT_FALLBACK = object()
 _READ_FAILED = object()
 
 
+def settings_directory(owner=None):
+    while owner is not None:
+        directory = getattr(owner, 'settings_dir', None)
+        if directory:
+            return os.path.abspath(os.path.expanduser(os.fspath(directory)))
+        parent = getattr(owner, 'p', None)
+        if parent is None:
+            getter = getattr(owner, 'parent', None)
+            parent = getter() if callable(getter) else None
+        owner = parent
+    directory = os.environ.get('MSE_SETTINGS_DIR')
+    return os.path.abspath(os.path.expanduser(directory)) if directory else None
+
+
 class SettingsModel:
     settings_filename = 'pw_scriptEditor_pref.json'
     _cached_settings = None
+    _directory_caches = {}
     fallback_settings = None
     sanitize_font_weights = True
     create_if_missing = True
 
-    def __init__(self):
+    def __init__(self, settings_dir=None, owner=None):
+        self.settings_dir = (os.path.abspath(os.path.expanduser(os.fspath(settings_dir)))
+                             if settings_dir is not None else settings_directory(owner))
         self.path = self._get_settings_file_path()
         self._base_settings = None
 
     def _get_user_pref_folder(self):
+        if self.settings_dir is not None:
+            return self.settings_dir
         appData = None
         from multi_script_editor import managers
         if managers.context == 'hou':
@@ -147,13 +166,16 @@ class SettingsModel:
 
         traverse(data)
 
-    @classmethod
-    def _get_cache(cls):
-        return cls._cached_settings
+    def _get_cache(self):
+        if self.settings_dir is not None:
+            return self._directory_caches.get((type(self), self.path))
+        return type(self)._cached_settings
 
-    @classmethod
-    def _set_cache(cls, data):
-        cls._cached_settings = data
+    def _set_cache(self, data):
+        if self.settings_dir is not None:
+            self._directory_caches[type(self), self.path] = data
+        else:
+            type(self)._cached_settings = data
 
     def _fallback_data(self):
         if self.fallback_settings is not None:
@@ -179,12 +201,12 @@ class SettingsModel:
         return self._read_json_file()
 
     def read_settings(self):
-        cached = self.__class__._get_cache()
+        cached = self._get_cache()
         if cached is not None:
             self._base_settings = deepcopy(cached)
             return cached
         data = self.read_settings_from_disk()
-        self.__class__._set_cache(data)
+        self._set_cache(data)
         self._base_settings = deepcopy(data)
         return data
 
@@ -199,7 +221,7 @@ class SettingsModel:
                 self.read_settings_from_disk(),
             )
             self._write_json_file(merged)
-        self.__class__._set_cache(merged)
+        self._set_cache(merged)
         self._base_settings = deepcopy(merged)
 
     @classmethod
@@ -269,22 +291,22 @@ class ThemesModel(SettingsModel):
     _cached_settings = None
 
     def read_settings(self):
-        if ThemesModel._cached_settings is not None:
-            self._base_settings = deepcopy(ThemesModel._cached_settings)
-            return ThemesModel._cached_settings
+        if self._get_cache() is not None:
+            self._base_settings = deepcopy(self._get_cache())
+            return self._get_cache()
         data = self._read_json_file(fallback=_READ_FAILED)
         if data is not _READ_FAILED:
-            ThemesModel._cached_settings = data
+            self._set_cache(data)
             self._base_settings = deepcopy(data)
-            return ThemesModel._cached_settings
+            return self._get_cache()
 
         # Migration from pw_scriptEditor_pref.json
-        pref_model = SettingsModel()
+        pref_model = SettingsModel(settings_dir=self.settings_dir)
         pref_settings = pref_model.read_settings()
         if 'colors' in pref_settings:
             data = {'colors': pref_settings['colors']}
             self.write_settings(data)
-            ThemesModel._cached_settings = data
+            self._set_cache(data)
             return data
             
         return self.get_defaults()

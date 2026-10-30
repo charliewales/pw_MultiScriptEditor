@@ -35,7 +35,7 @@ class MultiCursorManager:
             return action.isChecked()
         try:
             from core.settings_model import SettingsModel
-            data = SettingsModel().read_settings() or {}
+            data = SettingsModel(owner=self.editor).read_settings() or {}
             return data.get('occurrences_case_sensitive', False)
         except ImportError:
             return False

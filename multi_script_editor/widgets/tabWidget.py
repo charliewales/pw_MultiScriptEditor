@@ -1418,7 +1418,7 @@ class tabWidgetClass(QTabWidget):
             colors = getattr(self.p, '_current_colors_cache', None)
             if colors is None:
                 theme_name = settings.get('theme', 'Multi Script Editor')
-                colors = design.getColors(theme_name)
+                colors = design.getColors(theme_name, owner=self)
 
         btn = TabCloseButton(colors=colors)
         is_selected = new_index == self.currentIndex()
@@ -1463,9 +1463,11 @@ class tabWidgetClass(QTabWidget):
             cont.edit.render_whitespace(show_whitespace)
             cont.edit.wordWrap(wrap)
 
-        if make_current:
+        if make_current and not getattr(self.p, 'compact', False):
             cont.edit.setFocus()
 
+        if getattr(self.p, 'compact', False):
+            self.p.applyCompactLayout()
         return cont.edit
 
     def getTabText(self, i):
@@ -1591,7 +1593,7 @@ class tabWidgetClass(QTabWidget):
             theme_name = 'Multi Script Editor'
             if hasattr(self.p, '_presenter'):
                 theme_name = self.p._presenter.settings_model.read_settings().get('theme', theme_name)
-            colors = design.getColors(theme_name)
+            colors = design.getColors(theme_name, owner=self)
             dirty_color = colors.get('tab_selected_text', colors.get('window', [200, 200, 200]))
 
             pixmap = QPixmap(btn.size())

@@ -1,4 +1,5 @@
 import html
+from core.settings_model import settings_directory
 from vendor.Qt.QtCore import Qt, Signal
 from vendor.Qt.QtGui import QFontMetrics, QIcon
 from vendor.Qt.QtWidgets import QListWidgetItem
@@ -11,6 +12,19 @@ MAX_ENTRIES = 30
 class ClipboardManager(object):
     _history = []
     _initialized = False
+    _settings_dir = None
+    _scoped_managers = {}
+
+    @classmethod
+    def for_owner(cls, owner):
+        directory = settings_directory(owner)
+        if directory is None:
+            return cls
+        if directory not in cls._scoped_managers:
+            cls._scoped_managers[directory] = type('ScopedClipboardManager', (cls,), {
+                '_history': [], '_initialized': False, '_settings_dir': directory,
+            })
+        return cls._scoped_managers[directory]
 
     @classmethod
     def init(cls):
@@ -22,7 +36,7 @@ class ClipboardManager(object):
             return
         try:
             from core.settings_model import ClipboardModel
-            model = ClipboardModel()
+            model = ClipboardModel(settings_dir=cls._settings_dir)
             data = model.read_settings()
             cls._history = data.get('history', [])
         except Exception:
@@ -66,7 +80,7 @@ class ClipboardManager(object):
         """
         try:
             from core.settings_model import ClipboardModel
-            model = ClipboardModel()
+            model = ClipboardModel(settings_dir=cls._settings_dir)
             model.write_settings({'history': cls._history})
         except Exception:
             pass

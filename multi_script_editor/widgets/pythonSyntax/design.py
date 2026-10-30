@@ -538,8 +538,8 @@ predefinedThemes = {
     ),
 }
 
-def getColors(theme=False):
-    s = SettingsModel()
+def getColors(theme=False, owner=None):
+    s = SettingsModel(owner=owner)
     settings = s.read_settings()
     if not theme:
         theme = settings.get('theme')
@@ -574,7 +574,7 @@ def getColors(theme=False):
         if 'border' in result:
             has_custom_border = True
 
-    t_model = ThemesModel()
+    t_model = ThemesModel(owner=owner)
     theme_settings = t_model.read_settings()
     if 'colors' in theme_settings:
         colors = theme_settings['colors'].get(theme)
@@ -608,8 +608,8 @@ def getColors(theme=False):
 
     return result
 
-def editorStyle(theme=None):
-    colors = getColors(theme)
+def editorStyle(theme=None, owner=None):
+    colors = getColors(theme, owner=owner)
     colors = {k:tuple(v) if isinstance(v, list) else v for k,v in colors.items()}
     return applyColorToMainStyle(colors)
 

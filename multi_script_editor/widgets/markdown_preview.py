@@ -26,9 +26,9 @@ class MarkdownPreviewEdit(QTextEdit):
         self.setFont(self.editor.font())
 
         # Fetch current theme colors and font from SettingsModel
-        settings = SettingsModel().read_settings()
+        settings = SettingsModel(owner=self).read_settings()
         theme = settings.get('theme', 'Multi Script Editor')
-        colors = design.getColors(theme)
+        colors = design.getColors(theme, owner=self)
 
         tab_selected_text_color = colors.get('tab_selected_text', (200, 200, 200))
         highlight_line_color = colors.get('highlight_line', (85, 85, 85))

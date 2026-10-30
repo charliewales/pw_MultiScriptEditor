@@ -13,7 +13,8 @@ font_name = 'monospace'
 
 
 class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
-    def __init__(self, theme='Multi Script Editor'):
+    def __init__(self, theme='Multi Script Editor', settings_dir=None):
+        self.settings_dir = settings_dir
         super(outputClass, self).__init__()
         self.setLineWrapMode(QPlainTextEdit.NoWrap)
         self.setReadOnly(True)
@@ -59,7 +60,7 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         )
         if action is not None:
             return action.isChecked()
-        data = SettingsModel().read_settings() or {}
+        data = SettingsModel(owner=self).read_settings() or {}
         return data.get('highlight_all_occurrences', True)
 
     def highlight_word(self, word):
@@ -200,9 +201,9 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.blockSignals(True)
         colors = None
         if theme or not theme =='Multi Script Editor':
-            colors = design.getColors(theme)
+            colors = design.getColors(theme, owner=self)
         self.hgl = syntaxHighLighter.PythonHighlighterClass(self.document(), colors)
-        st = design.editorStyle(theme)
+        st = design.editorStyle(theme, owner=self)
         self.setStyleSheet(st)
         self.blockSignals(False)
 

@@ -10,7 +10,7 @@ class BaseHighlighterClass(QSyntaxHighlighter):
         if colors:
             self.colors = colors
         else:
-            self.colors = design.getColors()
+            self.colors = design.getColors(owner=document.parent())
         
         self.default_format = self.getStyle(self.colors.get('default', (200, 200, 200)))
         self.whitespace_format = self.getStyle(self.colors.get('whitespace', (100, 100, 100)))

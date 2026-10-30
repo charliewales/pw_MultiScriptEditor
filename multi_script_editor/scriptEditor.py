@@ -135,8 +135,10 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
     save_settings_requested = Signal(dict)
     load_settings_requested = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, settings_dir=None, compact=False):
         super(scriptEditorClass, self).__init__(parent)
+        self.settings_dir = settings_dir or os.environ.get('MSE_SETTINGS_DIR')
+        self.compact = bool(compact)
         # ui
         py_ver = sys.version.split(' ')[0]
         self.ver = f"{__version__} · Python-{py_ver} · {vendor.Qt.__binding__}-{vendor.Qt.__binding_version__}"
@@ -146,7 +148,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         self.setWindowTitle('Multi Script Editor v%s' % self.ver)
         self.setObjectName('pw_scriptEditor')
         # widgets
-        self.out = outputWidget.outputClass()
+        self.out = outputWidget.outputClass(settings_dir=self.settings_dir)
         self.out_ly.addWidget(self.out)
         self.tab = tabWidget.tabWidgetClass(self)
         self.tab.execute_selected_requested.connect(self.executeSelected)
@@ -213,7 +215,9 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
 
         # variables
         self._current_settings = {}
-        self._shortcut_profiles_model = ShortcutProfilesModel()
+        self._shortcut_profiles_model = ShortcutProfilesModel(
+            folder=SettingsModel(owner=self)._get_user_pref_folder()
+        )
         self._default_shortcut_mapping = {}
         self._session_shutdown_saved = False
         self.namespace = __import__('__main__').__dict__
@@ -267,7 +271,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         self.fillSessionsMenu()
         self.fillSnippetsMenu()
         self.loadSession()
-        if self.tab.count() > 0:
+        if self.tab.count() > 0 and not self.compact:
             QTimer.singleShot(100, lambda: self.tab.widget(self.tab.currentIndex()).edit.setFocus() if self.tab.widget(self.tab.currentIndex()) else None)
         self.fillThemeMenu()
         current_theme = self._current_settings.get('theme', 'Multi Script Editor')
@@ -275,6 +279,21 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         self.applyTheme(current_theme)
         self.addArgs()
         self.updateStatusBarInfo()
+        self.tab.currentChanged.connect(self.applyCompactLayout)
+        self.applyCompactLayout()
+
+    def applyCompactLayout(self, *_args):
+        if not self.compact:
+            return
+        for widget in (self.menubar, self.editor_toolbar, self.toolBar,
+                       self.out_ly.parentWidget(), self.sidebar_tab_widget, self.statusBar(),
+                       self.tab.tabBar(), self.tab.corner_widget):
+            widget.hide()
+        right_corner = getattr(self.tab, 'right_corner_widget', None)
+        if right_corner is not None:
+            right_corner.hide()
+        for index in range(self.tab.count()):
+            self.tab.widget(index).breadcrumbs.hide()
 
     def setupStatusBarWidgets(self):
         self.lbl_msg = QLabel("")
@@ -575,7 +594,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         inline_code.setMinimumHeight(140)
         colors = getattr(self, '_current_colors_cache', None)
         if colors is None:
-            colors = design.getColors(self._current_settings.get('theme', 'Multi Script Editor'))
+            colors = design.getColors(self._current_settings.get('theme', 'Multi Script Editor'), owner=self)
         dialog._startup_script_highlighter = syntaxHighLighter.PythonHighlighterClass(
             inline_code.document(), colors,
         )
@@ -761,7 +780,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
             act.setStatusTip(f"Apply theme: {t}")
             self.theme_menu.addAction(act)
 
-        theme_settings = ThemesModel().read_settings()
+        theme_settings = ThemesModel(owner=self).read_settings()
         if theme_settings.get('colors'):
             added_separator = False
             for t in sorted(theme_settings.get('colors').keys()):
@@ -777,7 +796,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
 
     def getCustomThemes(self):
         # Retrieve all custom themes created by the user
-        theme_settings = ThemesModel().read_settings()
+        theme_settings = ThemesModel(owner=self).read_settings()
         custom_themes = []
         if theme_settings.get('colors'):
             for t in theme_settings.get('colors').keys():
@@ -830,7 +849,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
             editor.unfold_current()
 
     def applyTheme(self, name):
-        colors = design.getColors(name).copy()
+        colors = design.getColors(name, owner=self).copy()
         qss = design.applyColorToMainStyle(colors)
         self._current_editor_style_cache = qss
 
@@ -1024,7 +1043,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
     def setWindowStyle(self, colors=None):
         if colors is None:
             theme = self._current_settings.get('theme', 'Multi Script Editor')
-            colors = design.getColors(theme)
+            colors = design.getColors(theme, owner=self)
         css = design.applyColorToMainStyle(colors)
         if css:
             self.setStyleSheet(css)
@@ -1543,10 +1562,10 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         theme_name = self._current_settings.get('theme', 'Dark')
         qss = getattr(self, '_current_editor_style_cache', None)
         if qss is None:
-            qss = design.editorStyle(theme_name)
+            qss = design.editorStyle(theme_name, owner=self)
         colors = getattr(self, '_current_colors_cache', None)
         if colors is None:
-            colors = design.getColors(theme_name)
+            colors = design.getColors(theme_name, owner=self)
 
         if colors.get('use_theme_font_on_symbols', True):
             font_data = colors.get('font')
@@ -2290,7 +2309,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
                 theme = 'Multi Script Editor'
             self._current_settings['theme'] = theme
             if getattr(self, '_initializing_theme', False):
-                self._current_colors_cache = design.getColors(theme)
+                self._current_colors_cache = design.getColors(theme, owner=self)
                 self._current_editor_style_cache = design.applyColorToMainStyle(
                     self._current_colors_cache
                 )
@@ -2298,6 +2317,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
                 self.applyTheme(theme)
         finally:
             self._loading_settings = False
+            self.applyCompactLayout()
 
     def saveSettings(self):
         if getattr(self, '_loading_settings', False):
@@ -2351,7 +2371,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         randomize_custom = self.randomize_custom_act.isChecked() if hasattr(self, 'randomize_custom_act') else False
 
         current_theme_name = settings.get('theme', 'Multi Script Editor')
-        theme_colors = design.getColors(current_theme_name)
+        theme_colors = design.getColors(current_theme_name, owner=self)
         theme_has_custom_font = 'font' in theme_colors and theme_colors['font']
 
         font_data = dict()
@@ -2417,9 +2437,10 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         if 'colors' in settings:
             del settings['colors']
         self.save_settings_requested.emit(settings)
+        self.applyCompactLayout()
 
     def openSettingsFile(self):
-        path = SettingsModel()._get_user_pref_folder()
+        path = SettingsModel(owner=self)._get_user_pref_folder()
         self.out.showMessage('>>> Settings folder: %s' % path.replace('\\', '/'))
 
         if os.path.exists(path):
@@ -2879,7 +2900,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         theme_colors = getattr(self, '_current_colors_cache', None)
         if theme_colors is None and hasattr(self, '_current_settings'):
             theme_name = self._current_settings.get('theme', 'Dark')
-            theme_colors = design.getColors(theme_name)
+            theme_colors = design.getColors(theme_name, owner=self)
 
         font = getattr(self, 'current_outline_font', None)
         if hasattr(self, 'outline_widget'):
@@ -3078,14 +3099,14 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
             self.insertSnippet()
 
     def _get_snippets(self):
-        snippets_model = SnippetsModel()
+        snippets_model = SnippetsModel(owner=self)
         snippets_data = snippets_model.read_settings()
         user_snippets = snippets_data.get('snippets', {})
         defaults = snippets_model.get_defaults().get('snippets', {})
 
         if not user_snippets:
             # Fallback for migration
-            settings = SettingsModel()
+            settings = SettingsModel(owner=self)
             old_data = settings.read_settings()
             if 'snippets' in old_data and old_data['snippets']:
                 old_snippets = old_data['snippets']
@@ -3107,7 +3128,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         return all_snippets
 
     def _save_snippets(self, snippets_dict):
-        snippets_model = SnippetsModel()
+        snippets_model = SnippetsModel(owner=self)
         defaults = snippets_model.get_defaults().get('snippets', {})
         user_snippets = {}
         for k, v in snippets_dict.items():
@@ -3202,7 +3223,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         snippets = self._get_snippets()
 
         if snippets:
-            snippets_model = SnippetsModel()
+            snippets_model = SnippetsModel(owner=self)
             defaults = snippets_model.get_defaults().get('snippets', {})
             added_defaults_separator = False
             has_user_snippets = any(name not in defaults for name in snippets)
@@ -3341,7 +3362,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
                 del snippets[name]
                 self._save_snippets(snippets)
 
-                snippets_model = SnippetsModel()
+                snippets_model = SnippetsModel(owner=self)
                 defaults = snippets_model.get_defaults().get('snippets', {})
                 if name in defaults:
                     self.out.showMessage(">>> Reverted snippet '{0}' to default.".format(name))
@@ -3366,8 +3387,8 @@ except (ImportError, AttributeError):
         pass
 
 
-def create_editor_instance(parent=None):
-    w = scriptEditorClass(parent)
+def create_editor_instance(parent=None, *, settings_dir=None, compact=False):
+    w = scriptEditorClass(parent, settings_dir=settings_dir, compact=compact)
     return w
 
 

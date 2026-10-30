@@ -59,11 +59,11 @@ class DiffManager(object):
         return False
 
     @classmethod
-    def get_diff_tool_path(cls):
+    def get_diff_tool_path(cls, parent=None):
         """
         Retrieves the diff tool path from settings, or attempts to auto-detect it.
         """
-        settings = SettingsModel().read_settings()
+        settings = SettingsModel(owner=parent).read_settings()
         configured_path = settings.get("diff_tool_path", "").strip()
 
         if cls.is_valid_tool(configured_path):
@@ -93,11 +93,11 @@ class DiffManager(object):
         return ""
 
     @classmethod
-    def save_diff_tool_path(cls, new_path):
+    def save_diff_tool_path(cls, new_path, parent=None):
         """
         Saves the configured diff tool path into Settings.
         """
-        model = SettingsModel()
+        model = SettingsModel(owner=parent)
         settings = model.read_settings()
         settings["diff_tool_path"] = new_path
         model.write_settings(settings)
@@ -108,11 +108,11 @@ class DiffManager(object):
         Opens a dialog to configure the diff tool executable path or command.
         """
         from widgets.diff_dialog import DiffToolConfigDialog
-        dialog = DiffToolConfigDialog(parent=parent, current_path=cls.get_diff_tool_path())
+        dialog = DiffToolConfigDialog(parent=parent, current_path=cls.get_diff_tool_path(parent))
         if dialog.exec_():
             new_path = dialog.get_path()
             if new_path:
-                cls.save_diff_tool_path(new_path)
+                cls.save_diff_tool_path(new_path, parent)
                 return new_path
         return ""
 
@@ -139,7 +139,7 @@ class DiffManager(object):
                 QMessageBox.warning(parent, "Diff Error", f"Path 2 does not exist:\n{path2}")
             return False
 
-        tool_path = cls.get_diff_tool_path()
+        tool_path = cls.get_diff_tool_path(parent)
 
         if not cls.is_valid_tool(tool_path):
             # Prompt user to select/enter the tool executable
