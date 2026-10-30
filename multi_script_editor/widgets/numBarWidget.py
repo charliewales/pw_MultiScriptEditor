@@ -128,7 +128,12 @@ class lineNumberBarClass(QWidget):
         fm = QFontMetrics(font)
         text_width = fm.horizontalAdvance(str(self.highest_line) + "0") if hasattr(fm, 'horizontalAdvance') else fm.width(str(self.highest_line) + "0")
         
-        width = max(55, text_width + 30)
+        compact = getattr(getattr(self.edit, 'p', None), 'compact', False)
+        if compact:
+            digits = len(str(max(1, self.highest_line)))
+            width = fm.horizontalAdvance('9' * digits) + 12
+        else:
+            width = max(55, text_width + 30)
         
         if self.width() != width:
             self.setFixedWidth(width)
@@ -261,9 +266,10 @@ class lineNumberBarClass(QWidget):
                 painter.setPen(QPen(color))
 
             # Draw line number text
-            rec = QRect(18,
+            compact = getattr(getattr(self.edit, 'p', None), 'compact', False)
+            rec = QRect(6 if compact else 18,
                         round(pos_y),
-                        self.width() - 36,
+                        self.width() - (12 if compact else 36),
                         round(block_height))
             painter.drawText(rec, align, str(actual_line_number))
 
