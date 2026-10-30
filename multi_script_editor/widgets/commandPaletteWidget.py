@@ -125,6 +125,17 @@ class CommandPaletteWidget(SearchPopupWidget):
                     if is_allowed_top_level(title):
                         extract_menu_actions(m, title)
 
+        theme_action = getattr(self.editor, "editTheme_act", None)
+        if theme_action and theme_action.isVisible():
+            self.actions_data.append(
+                {
+                    "category": "Theme",
+                    "title": "Theme Editor...",
+                    "shortcut": theme_action.shortcut().toString(),
+                    "action": theme_action,
+                }
+            )
+
         if getattr(self.editor, "_version_control_enabled", False):
             tab_widget = getattr(self.editor, "tab", None)
             tab_index = tab_widget.currentIndex() if tab_widget else -1
