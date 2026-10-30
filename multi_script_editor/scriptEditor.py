@@ -282,18 +282,36 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         self.tab.currentChanged.connect(self.applyCompactLayout)
         self.applyCompactLayout()
 
+    def toggleCompactMode(self, checked):
+        self.compact = checked
+        self.applyCompactLayout()
+        current = self.tab.current()
+        if current is not None:
+            current.setFocus()
+
     def applyCompactLayout(self, *_args):
-        if not self.compact:
-            return
-        for widget in (self.menubar, self.editor_toolbar, self.toolBar,
-                       self.out_ly.parentWidget(), self.sidebar_tab_widget, self.statusBar(),
-                       self.tab.tabBar(), self.tab.corner_widget):
-            widget.hide()
+        self.compactMode_act.setChecked(self.compact)
+        widgets = [self.menubar, self.editor_toolbar, self.toolBar,
+                   self.out_ly.parentWidget(), self.sidebar_tab_widget, self.statusBar(),
+                   self.tab.tabBar(), self.tab.corner_widget]
         right_corner = getattr(self.tab, 'right_corner_widget', None)
         if right_corner is not None:
-            right_corner.hide()
+            widgets.append(right_corner)
+        if self.compact:
+            if not hasattr(self, '_compact_visibility'):
+                self._compact_visibility = [(widget, widget.isHidden()) for widget in widgets]
+            for widget in widgets:
+                widget.hide()
+        elif hasattr(self, '_compact_visibility'):
+            for widget, hidden in self._compact_visibility:
+                widget.setVisible(not hidden)
+            del self._compact_visibility
+        else:
+            return
         for index in range(self.tab.count()):
-            self.tab.widget(index).breadcrumbs.hide()
+            self.tab.widget(index).breadcrumbs.setVisible(
+                not self.compact and self.showBreadcrumbs_act.isChecked()
+            )
 
     def setupStatusBarWidgets(self):
         self.lbl_msg = QLabel("")

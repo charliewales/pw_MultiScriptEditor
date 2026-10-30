@@ -233,7 +233,15 @@ class ScriptEditorUIBuilder:
         editor.toggleEditorToolbar_act.toggled.connect(editor.saveSettings)
         editor.addAction(editor.toggleEditorToolbar_act)
 
-        # Zen mode toggle setup
+        editor.compactMode_act = QAction('Compact mode', editor)
+        editor.compactMode_act.setObjectName('compactMode_act')
+        configure(editor.compactMode_act, editor.toggleCompactMode,
+                  shortcut='F11', context=Qt.WindowShortcut, checkable=True)
+        editor.compactMode_act.setChecked(editor.compact)
+        editor.compactMode_act.setStatusTip('Toggle compact mode (F11 to restore the full layout)')
+        editor.view_menu.addSeparator()
+        editor.view_menu.addAction(editor.compactMode_act)
+        editor.addAction(editor.compactMode_act)
 
         # Auto Close Delimiters toggle setup
         configure(editor.autoCloseDelimiters_act, editor.toggleAutoCloseDelimiters)
