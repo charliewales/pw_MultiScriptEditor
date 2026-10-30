@@ -538,9 +538,9 @@ predefinedThemes = {
     ),
 }
 
-def getColors(theme=False, owner=None):
-    s = SettingsModel(owner=owner)
-    settings = s.read_settings()
+def getColors(theme=False, owner=None, *, settings=None, theme_settings=None):
+    if settings is None:
+        settings = SettingsModel(owner=owner).read_settings()
     if not theme:
         theme = settings.get('theme')
 
@@ -574,8 +574,8 @@ def getColors(theme=False, owner=None):
         if 'border' in result:
             has_custom_border = True
 
-    t_model = ThemesModel(owner=owner)
-    theme_settings = t_model.read_settings()
+    if theme_settings is None:
+        theme_settings = ThemesModel(owner=owner).read_settings()
     if 'colors' in theme_settings:
         colors = theme_settings['colors'].get(theme)
         if colors:

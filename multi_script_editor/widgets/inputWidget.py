@@ -615,6 +615,10 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             ext = os.path.splitext(self.parent().file_path)[1]
 
         highlighter_class, self.comment_prefix, self.comment_suffix = self._get_highlighter_config(ext)
+        previous = getattr(self, 'hgl', None)
+        if previous is not None:
+            previous.setDocument(None)
+            previous.deleteLater()
         self.hgl = highlighter_class(self.document(), colors)
         st = design.editorStyle(theme, owner=self) if style is None else style
         self.setStyleSheet(st)
@@ -626,6 +630,10 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self._highlight_color_cache = colors.get('highlight_line', (85,85,85)) if colors else None
         self._line_num_text_cache = colors.get('line_num_text', colors.get('tab_selected_text', (200,200,200))) if colors else None
         self._line_num_size_cache = colors.get('line_numbers_text_size', None) if colors else None
+        previous = getattr(self, 'hgl', None)
+        if previous is not None:
+            previous.setDocument(None)
+            previous.deleteLater()
         self.hgl = syntaxHighLighter.PythonHighlighterClass(self.document(), colors)
         qss = design.applyColorToMainStyle(colors)
         self.setStyleSheet(qss)
