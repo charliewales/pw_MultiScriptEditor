@@ -568,7 +568,8 @@ class tabWidgetClass(QTabWidget):
                         delattr(edit, 'needs_loading_modified')
                     edit.restore_file_state(getattr(edit.parent(), 'file_path', None))
 
-                if not hasattr(edit, 'needs_loading_file'):
+                if (not hasattr(edit, 'needs_loading_file')
+                        and not edit.document().isModified()):
                     edit.restore_file_state(getattr(container, 'file_path', None))
                 syntax_action = getattr(self.p, 'syntaxCheck_act', None)
                 if (

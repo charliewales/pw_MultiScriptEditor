@@ -302,6 +302,14 @@ class FileStateModel(SettingsModel):
     sanitize_font_weights = False
     create_if_missing = False
 
+    def migrate_file_state(self, path, bookmarks, folds):
+        key = os.path.normcase(os.path.abspath(os.fspath(path)))
+        with locked_json(self.path):
+            data = self.read_settings_from_disk()
+            if key not in data:
+                data[key] = {'bookmarks': bookmarks, 'folds': folds}
+                self._write_json_file(data)
+
     def read_file_state(self, path):
         key = os.path.normcase(os.path.abspath(os.fspath(path)))
         state = self.read_settings_from_disk().get(key)

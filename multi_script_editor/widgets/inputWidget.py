@@ -850,13 +850,19 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
     def save_file_state(self):
         path = getattr(self, '_shared_state_path', None)
-        if path and not getattr(self, '_restoring_file_state', False):
+        if (path and not self.document().isModified()
+                and not getattr(self, '_restoring_file_state', False)):
             self._file_state_model.write_file_state(
                 path, self.get_bookmarks(), self.get_folded_blocks()
             )
             self._loaded_file_state = None
+            self._session_file_state = False
 
     def restore_file_state(self, path):
+        if (getattr(self, '_session_file_state', False)
+                and (self.document().isModified()
+                     or getattr(self, 'needs_loading_modified', False))):
+            return
         self._shared_state_path = None
         self._restoring_file_state = True
         try:

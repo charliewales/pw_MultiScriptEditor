@@ -25,7 +25,7 @@ from core.session_model import (
     get_session_editor_state,
     prepare_tabs_for_session_save,
 )
-from core.settings_model import SettingsModel, SnippetsModel, ThemesModel
+from core.settings_model import FileStateModel, SettingsModel, SnippetsModel, ThemesModel
 from icons import icons
 from presenters.main_presenter import MainPresenter
 from style.links import links
@@ -1297,6 +1297,10 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
                     file_path,
                     s.get('modified', False),
                 )
+                if file_path and not modified and ('bookmarks' in s or 'folds' in s):
+                    FileStateModel(owner=self).migrate_file_state(
+                        file_path, s.get('bookmarks', ''), s.get('folds', '')
+                    )
                 is_active = s.get('active', False)
 
                 if file_path and not os.path.exists(file_path):
@@ -1322,6 +1326,8 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
                 w.needs_loading_column = s.get('column', 0)
                 w.needs_loading_scroll_v = s.get('scroll_v', 0)
                 w.needs_loading_folds = s.get('folds', [])
+                w._session_file_state = modified
+                w._loaded_file_state = None
 
                 if is_active:
                     active_index = i
@@ -1479,12 +1485,14 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
                 'active': item == index,
                 'size': size,
                 'file_path': file_path,
-                'bookmarks': bookmarks,
                 'line': line,
                 'column': column,
                 'scroll_v': scroll_v,
-                'folds': folds
             }
+            if not file_path or modified:
+                tab.update(bookmarks=bookmarks, folds=folds)
+            elif edit is not None and not is_deferred and (bookmarks or folds):
+                edit.save_file_state()
             tabs.append(tab)
         return tabs
 
@@ -1839,6 +1847,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
                     f.write(text)
                 self.out.showMessage('Saved to: %s' % os.path.normpath(cont.file_path))
                 cont.edit.document().setModified(False)
+                cont.edit.save_file_state()
                 self.tab.update_tab_git_status(index)
                 self.updateStatusBarInfo()
             except Exception as e:
@@ -1863,6 +1872,8 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
                 self.tab.update_tab_git_status(index)
                 self.updateStatusBarInfo()
                 cont.edit.document().setModified(False)
+                cont.edit._shared_state_path = path[0]
+                cont.edit.save_file_state()
                 if hasattr(cont, 'edit') and hasattr(cont.edit, 'applyHightLighter'):
                     cont.edit.applyHightLighter(self._current_settings.get('theme', 'Multi Script Editor'))
             except Exception:
