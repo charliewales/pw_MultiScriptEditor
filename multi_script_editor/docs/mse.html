@@ -1166,6 +1166,36 @@
                 <h2>Host Integrations</h2>
                 <p><code>multi_script_editor.show()</code> detects Blender, Houdini, Maya, or Nuke and executes Python in that application's live namespace. Standalone mode uses its own persistent namespace. Host completion is sourced from the live DCC modules rather than bundled copies.</p>
 
+                <h3 id="compact-embedding">Embed a compact editor in another Qt application</h3>
+                <p>Use <code>create_editor_instance(parent=..., compact=True)</code> to embed the code editor and line-number gutter in a dialog or another layout. Create widgets on the GUI thread. The host and MSE must use the same Qt binding; when necessary, set <code>QT_PREFERRED_BINDING</code> to <code>PySide2</code> or <code>PySide6</code> before importing MSE.</p>
+                <pre><code class="language-python">from multi_script_editor.scriptEditor import create_editor_instance
+from vendor.Qt.QtCore import Qt
+from vendor.Qt.QtWidgets import QApplication, QDialog, QVBoxLayout
+
+app = QApplication.instance()
+owns_app = app is None
+if owns_app:
+    app = QApplication([])
+
+dialog = QDialog()
+dialog.setWindowTitle("Compact Multi Script Editor")
+dialog.resize(900, 600)
+
+layout = QVBoxLayout(dialog)
+layout.setContentsMargins(0, 0, 0, 0)
+editor = create_editor_instance(parent=dialog, compact=True)
+editor.setWindowFlags(Qt.Widget)
+layout.addWidget(editor)
+
+dialog.show()
+if owns_app:
+    if hasattr(app, "exec"):
+        app.exec()
+    else:
+        app.exec_()</code></pre>
+                <p>In an existing application, keep a reference to <code>dialog</code> on the host window (for example, <code>self.mse_dialog = dialog</code>) and optionally pass that window as the dialog's parent. Reuse the existing event loop; do not start another one. To open a file, call <code>editor.loadScript(file_path)</code>.</p>
+                <p>Without an explicit directory, MSE uses <code>MSE_SETTINGS_DIR</code> when defined, otherwise its normal host-specific preference location. Pass <code>settings_dir=r"C:\MyApp\mse_settings"</code> to <code>create_editor_instance</code> to choose a separate directory. Compact mode controls presentation only: it does not disable code execution, preference writes, session restoration, or autosave. Integrations that need read-only preferences or an isolated preview lifecycle must handle those policies explicitly.</p>
+
                 <h3>Blender</h3>
                 <ul class="rtd-list">
                     <li><code>multi_script_editor.showBlender()</code> launches or reuses a single editor window and automatically imports <code>bpy</code> into the execution namespace.</li>
