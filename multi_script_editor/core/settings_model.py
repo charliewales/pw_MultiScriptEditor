@@ -34,7 +34,10 @@ class SettingsModel:
     sanitize_font_weights = True
     create_if_missing = True
 
-    def __init__(self, settings_dir=None, owner=None):
+    def __init__(self, settings_dir=None, owner=None, *, read_only=False):
+        self.read_only = read_only
+        if read_only:
+            self.create_if_missing = False
         self.settings_dir = (os.path.abspath(os.path.expanduser(os.fspath(settings_dir)))
                              if settings_dir is not None else settings_directory(owner))
         self.path = self._get_settings_file_path()
@@ -71,7 +74,7 @@ class SettingsModel:
 
         mse_settings_dir = os.path.join(appData, 'mse_settings')
 
-        if not getattr(SettingsModel, '_migrated', False):
+        if not self.read_only and not getattr(SettingsModel, '_migrated', False):
             SettingsModel._migrated = True
             
             if not os.path.exists(mse_settings_dir):
@@ -211,6 +214,8 @@ class SettingsModel:
         return data
 
     def write_settings(self, data):
+        if self.read_only:
+            raise OSError('Settings model is read-only')
         with locked_json(self.path):
             base = self._base_settings
             if base is None:
@@ -276,6 +281,11 @@ class SnippetsModel(SettingsModel):
     sanitize_font_weights = False
     create_if_missing = False
 
+    def read_settings(self):
+        data = self.read_settings_from_disk()
+        self._base_settings = deepcopy(data)
+        return data
+
     @staticmethod
     def get_defaults():
         return dict(
@@ -285,6 +295,29 @@ class SnippetsModel(SettingsModel):
                 "Qt: Basic Window": 'from vendor.Qt.QtWidgets import QMainWindow\n\n\nclass MyWindow(QMainWindow):\n    def __init__(self, parent=None):\n        super(MyWindow, self).__init__(parent)\n        self.setWindowTitle("My UI")\n        self.resize(400, 300)\n\n\nif __name__ == "__main__":\n    win = MyWindow(self_main)\n    win.show()',
             }
         )
+
+class FileStateModel(SettingsModel):
+    settings_filename = 'pw_scriptEditor_file_states.json'
+    fallback_settings = {}
+    sanitize_font_weights = False
+    create_if_missing = False
+
+    def read_file_state(self, path):
+        key = os.path.normcase(os.path.abspath(os.fspath(path)))
+        state = self.read_settings_from_disk().get(key)
+        self._file_state_base = deepcopy(state or {'bookmarks': '', 'folds': ''})
+        return state
+
+    def write_file_state(self, path, bookmarks, folds):
+        key = os.path.normcase(os.path.abspath(os.fspath(path)))
+        with locked_json(self.path):
+            data = self.read_settings_from_disk()
+            local = {'bookmarks': bookmarks, 'folds': folds}
+            base = getattr(self, '_file_state_base', {})
+            data[key] = self._merge_settings(base, local, data.get(key, {}))
+            self._write_json_file(data)
+        self._file_state_base = deepcopy(local)
+
 
 class ThemesModel(SettingsModel):
     settings_filename = 'pw_scriptEditor_themes.json'

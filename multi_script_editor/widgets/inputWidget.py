@@ -8,7 +8,7 @@ from core.autocomplete_provider import PYTHON_COMPLETION_EXTENSIONS
 from core.base_text_widget import BaseTextWidgetMixin, configure_tab_stops, resolve_font_family
 from core.multi_cursor import MultiCursorManager
 from core.search_service import SearchService
-from core.settings_model import SettingsModel
+from core.settings_model import FileStateModel, SettingsModel
 from vendor.Qt.QtCore import QPoint, Qt, QTimer, Signal
 from vendor.Qt.QtGui import (
     QColor,
@@ -448,6 +448,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                     child_data.folded = new_state
 
         self.apply_folding_visibility()
+        self.save_file_state()
 
     def get_folded_blocks(self):
         folded = []
@@ -490,6 +491,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                     block.setUserData(data)
                 data.folded = True
         self.apply_folding_visibility()
+        self.save_file_state()
 
     def unfold_all(self):
         doc = self.document()
@@ -500,6 +502,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                 if data:
                     data.folded = False
         self.apply_folding_visibility()
+        self.save_file_state()
 
     def on_folding_timer_timeout(self):
         self.recompute_folding_regions()
@@ -831,6 +834,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                 block.setUserData(data)
 
             data.bookmarked = not data.bookmarked
+            self.save_file_state()
 
             # Trigger repaint on line number bar
             if hasattr(self.parent(), 'lineNum'):
@@ -843,6 +847,40 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         while block.isValid():
             yield block
             block = block.next()
+
+    def save_file_state(self):
+        path = getattr(self, '_shared_state_path', None)
+        if path and not getattr(self, '_restoring_file_state', False):
+            self._file_state_model.write_file_state(
+                path, self.get_bookmarks(), self.get_folded_blocks()
+            )
+            self._loaded_file_state = None
+
+    def restore_file_state(self, path):
+        self._shared_state_path = None
+        self._restoring_file_state = True
+        try:
+            self._file_state_model = FileStateModel(owner=self)
+            state = self._file_state_model.read_file_state(path) if path else None
+            if getattr(self, '_loaded_file_state', None) == (path, state):
+                return
+            if state is not None:
+                for block in self._iter_blocks():
+                    data = block.userData()
+                    if data:
+                        data.bookmarked = False
+                        data.folded = False
+                self.set_bookmarks(state.get('bookmarks', ''))
+                self.set_folded_blocks(state.get('folds', ''))
+                self.apply_folding_visibility()
+            self._loaded_file_state = (path, state)
+        finally:
+            self._restoring_file_state = False
+            self._shared_state_path = path
+
+    def release_file_state(self):
+        self.save_file_state()
+        self._shared_state_path = None
 
     def _is_bookmarked_block(self, block):
         data = block.userData()
@@ -907,6 +945,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             data = block.userData()
             if data:
                 data.bookmarked = False
+        self.save_file_state()
         # Trigger repaint on line number bar
         if hasattr(self.parent(), 'lineNum'):
             self.parent().lineNum.update()

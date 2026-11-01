@@ -1384,6 +1384,11 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         if self.tab.count() == 0:
             self.tab.addNewTab()
 
+        for index in range(self.tab.count()):
+            container = self.tab.widget(index)
+            if not hasattr(container.edit, 'needs_loading_file'):
+                container.edit.restore_file_state(getattr(container, 'file_path', None))
+
     def _get_tabs_data(self, save_full_text=False):
         tabs = []
         index = self.tab.currentIndex()
@@ -3118,6 +3123,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
 
     def _get_snippets(self):
         snippets_model = SnippetsModel(owner=self)
+        self._snippets_model = snippets_model
         snippets_data = snippets_model.read_settings()
         user_snippets = snippets_data.get('snippets', {})
         defaults = snippets_model.get_defaults().get('snippets', {})
@@ -3146,7 +3152,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         return all_snippets
 
     def _save_snippets(self, snippets_dict):
-        snippets_model = SnippetsModel(owner=self)
+        snippets_model = getattr(self, '_snippets_model', None) or SnippetsModel(owner=self)
         defaults = snippets_model.get_defaults().get('snippets', {})
         user_snippets = {}
         for k, v in snippets_dict.items():

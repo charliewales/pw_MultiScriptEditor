@@ -566,7 +566,10 @@ class tabWidgetClass(QTabWidget):
                         delattr(edit, 'needs_loading_text')
                     if hasattr(edit, 'needs_loading_modified'):
                         delattr(edit, 'needs_loading_modified')
+                    edit.restore_file_state(getattr(edit.parent(), 'file_path', None))
 
+                if not hasattr(edit, 'needs_loading_file'):
+                    edit.restore_file_state(getattr(container, 'file_path', None))
                 syntax_action = getattr(self.p, 'syntaxCheck_act', None)
                 if (
                     syntax_action is None
@@ -1468,6 +1471,7 @@ class tabWidgetClass(QTabWidget):
 
         if getattr(self.p, 'compact', False):
             self.p.applyCompactLayout()
+        cont.edit.restore_file_state(file_path)
         return cont.edit
 
     def getTabText(self, i):
