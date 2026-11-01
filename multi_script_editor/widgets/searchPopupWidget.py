@@ -1,12 +1,14 @@
 from vendor.Qt.QtCore import QEvent, QSize, Qt
 from vendor.Qt.QtGui import QFontMetrics
 from vendor.Qt.QtWidgets import QDialog, QLineEdit, QListWidget, QVBoxLayout
+from widgets.outline_utils import color_to_str
 
 
 class SearchPopupWidget(QDialog):
     def __init__(self, parent=None, center_widget=None, qss=None, font=None, colors=None, placeholder_text="Search..."):
         super(SearchPopupWidget, self).__init__(parent)
         self.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint)
+        self.setObjectName("searchPopupWidget")
 
         self.colors = colors
         self._font = font
@@ -33,9 +35,30 @@ class SearchPopupWidget(QDialog):
             self.list_widget.setFont(font)
         self.main_layout.addWidget(self.list_widget)
 
-        if qss:
-            # We add a generic border for the floating dialog if not defined
-            self.setStyleSheet(qss + "\nQDialog { border: 1px solid #555555; }")
+        colors = colors or {}
+        text = color_to_str(colors.get("tab_selected_text", colors.get("default")))
+        background = color_to_str(colors.get("background"))
+        window = color_to_str(colors.get("window"), background)
+        border = color_to_str(colors.get("border"), "#555555")
+        selected = color_to_str(
+            colors.get("completer_selected_background", colors.get("selection_background")),
+            background,
+        )
+        hover = color_to_str(
+            colors.get("completer_hover_background", colors.get("highlight_line")),
+            selected,
+        )
+        self.setStyleSheet(
+            (qss or "")
+            + """
+QDialog#searchPopupWidget { background-color: %s; color: %s; border: 1px solid %s; }
+QDialog#searchPopupWidget QLineEdit, QDialog#searchPopupWidget QListWidget {
+    background-color: %s; color: %s; border: 1px solid %s;
+}
+QDialog#searchPopupWidget QListWidget::item:selected { background-color: %s; color: %s; }
+QDialog#searchPopupWidget QListWidget::item:hover { background-color: %s; color: %s; }
+""" % (window, text, border, background, text, border, selected, text, hover, text)
+        )
 
     def resize_and_move(self, max_text_width):
         # Base padding: icon (16) + margins + scrollbar (20) + safe area
