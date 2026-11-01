@@ -6,11 +6,10 @@ from widgets.outline_utils import color_to_str
 
 class SearchPopupWidget(QDialog):
     def __init__(self, parent=None, center_widget=None, qss=None, font=None, colors=None,
-                 placeholder_text="Search...", flush=False):
+                 placeholder_text="Search..."):
         super(SearchPopupWidget, self).__init__(parent)
         self.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint)
         self.setObjectName("searchPopupWidget")
-        self.setProperty("flushMediaContents", bool(flush))
 
         self.colors = colors
         self._font = font
@@ -18,8 +17,7 @@ class SearchPopupWidget(QDialog):
 
         # Layout
         self.main_layout = QVBoxLayout(self)
-        margin = 0 if flush else 5
-        self.main_layout.setContentsMargins(margin, margin, margin, margin)
+        self.main_layout.setContentsMargins(5, 5, 5, 5)
         self.main_layout.setSpacing(5)
 
         # Search field
@@ -42,7 +40,7 @@ class SearchPopupWidget(QDialog):
         text = color_to_str(colors.get("tab_selected_text", colors.get("default")))
         background = color_to_str(colors.get("background"))
         window = color_to_str(colors.get("window"), background)
-        border = "0" if flush else color_to_str(colors.get("border"), "#555555")
+        border = "1px solid " + color_to_str(colors.get("border"), "#555555")
         selected = color_to_str(
             colors.get("completer_selected_background", colors.get("selection_background")),
             background,
@@ -56,7 +54,7 @@ class SearchPopupWidget(QDialog):
             + """
 QDialog#searchPopupWidget { background-color: %s; color: %s; border: %s; }
 QDialog#searchPopupWidget QLineEdit, QDialog#searchPopupWidget QListWidget {
-    background-color: %s; color: %s; border: 1px solid %s;
+    background-color: %s; color: %s; border: %s;
 }
 QDialog#searchPopupWidget QListWidget::item:selected { background-color: %s; color: %s; }
 QDialog#searchPopupWidget QListWidget::item:hover { background-color: %s; color: %s; }

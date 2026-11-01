@@ -32,7 +32,6 @@ class CommandPaletteWidget(SearchPopupWidget):
             font,
             colors,
             placeholder_text="Type a command to search...",
-            flush=bool(getattr(editor, "_dcc_embedded_preview", False)),
         )
         self.editor = editor
         self.list_widget.setItemDelegate(HtmlDelegate(self.list_widget))
