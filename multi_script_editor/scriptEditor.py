@@ -1,4 +1,5 @@
 import codecs
+import ctypes
 import json
 import os
 import sys
@@ -559,6 +560,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
 
     def showEvent(self, event):
         super(scriptEditorClass, self).showEvent(event)
+        self._apply_windows_title_bar(self._current_colors_cache)
         data = self._current_settings
         if not data:
             self.saveSettings()
@@ -1062,6 +1064,8 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         if colors is None:
             theme = self._current_settings.get('theme', 'Multi Script Editor')
             colors = design.getColors(theme, owner=self)
+        if 'window' in colors and self.isVisible():
+            self._apply_windows_title_bar(colors)
         css = design.applyColorToMainStyle(colors)
         if css:
             self.setStyleSheet(css)
@@ -1085,6 +1089,27 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
                 self.outline_widget.filter_le.setPalette(pal)
 
             self.setWindowIcon(QIcon(icons['pw']))
+
+    def _apply_windows_title_bar(self, colors):
+        if sys.platform != 'win32' or not self.isWindow():
+            return
+
+        background = colors['window']
+        color = QColor(*background) if isinstance(background, (list, tuple)) else QColor(background)
+        if not color.isValid():
+            return
+
+        hwnd = ctypes.c_void_p(int(self.winId()))
+        set_attribute = ctypes.windll.dwmapi.DwmSetWindowAttribute
+        # Windows 11 accepts a COLORREF (0x00BBGGRR) for the native caption.
+        caption = ctypes.c_uint32(color.red() | (color.green() << 8) | (color.blue() << 16))
+        if set_attribute(hwnd, 35, ctypes.byref(caption), ctypes.sizeof(caption)) == 0:
+            return
+
+        # Windows 10 supports a light/dark flag instead of a custom caption color.
+        dark = ctypes.c_int(color.lightness() < 128)
+        if set_attribute(hwnd, 20, ctypes.byref(dark), ctypes.sizeof(dark)) != 0:
+            set_attribute(hwnd, 19, ctypes.byref(dark), ctypes.sizeof(dark))
 
     def _apply_dialog_font(self, dialog, font=None):
         font = font or getattr(self, 'theme_font', getattr(self, 'current_outline_font', self.font()))
