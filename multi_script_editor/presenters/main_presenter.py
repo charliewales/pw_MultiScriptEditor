@@ -96,7 +96,8 @@ class MainPresenter:
         measure_duration = self.view.measureExecutionDuration_act.isChecked()
         output = self.view.out
         start = datetime.now() if record_hours else None
-        record = output.begin_execution(start)
+        tab_label = self.view.tab.tabText(self.view.tab.currentIndex())
+        record = output.begin_execution(start, tab_label)
         self.view.append_output_message(command)
 
         namespace = self.view.get_namespace()

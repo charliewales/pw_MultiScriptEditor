@@ -3,13 +3,33 @@ import time
 
 from core.base_text_widget import BaseTextWidgetMixin, configure_tab_stops
 from core.settings_model import SettingsModel
-from vendor.Qt.QtCore import Qt, QTimer, Signal
+from vendor.Qt.QtCore import QEvent, Qt, QTimer, Signal
 from icons import icons
 from vendor.Qt.QtGui import QColor, QFont, QIcon, QTextCursor, QTextDocument, QTextFormat
 from vendor.Qt.QtWidgets import QAction, QComboBox, QHBoxLayout, QPlainTextEdit, QTextEdit, QToolButton, QWidget
 from widgets.pythonSyntax import design, syntaxHighLighter
 
 font_name = 'monospace'
+
+
+def execution_summary(record):
+    parts = []
+    if record['time'] is not None:
+        timestamps = 'Start ' + record['time'].strftime('%H:%M:%S')
+        if record['end_time'] is not None:
+            timestamps += ' - End ' + record['end_time'].strftime('%H:%M:%S')
+        parts.append(timestamps)
+    if record['elapsed'] is not None:
+        seconds, milliseconds = divmod(round(record['elapsed'] * 1000), 1000)
+        minutes, seconds = divmod(seconds, 60)
+        hours, minutes = divmod(minutes, 60)
+        parts.append('Elapsed {:02d}:{:02d}:{:02d}.{:03d}'.format(hours, minutes, seconds, milliseconds))
+    if record['success'] is None:
+        parts.append('Running…')
+    elif not record['success']:
+        parts.append('Failed')
+    parts.append(record['tab_label'])
+    return '── {} ──'.format(' · '.join(parts))
 
 
 class ExecutionNavigation(QWidget):
@@ -23,9 +43,9 @@ class ExecutionNavigation(QWidget):
         self.start_button = QToolButton(self)
         self.end_button = QToolButton(self)
         for button, text, tip, callback in (
-            (self.previous_button, '↑', 'Go to the previous execution',
+            (self.previous_button, '', 'Go to the previous execution',
              lambda: self.selector.setCurrentIndex(self.selector.currentIndex() - 1)),
-            (self.next_button, '↓', 'Go to the next execution',
+            (self.next_button, '', 'Go to the next execution',
              lambda: self.selector.setCurrentIndex(self.selector.currentIndex() + 1)),
             (self.start_button, 'Start', 'Go to the start of the selected execution',
              lambda: self.output.jump_to_execution(self.selector.currentIndex())),
@@ -37,6 +57,8 @@ class ExecutionNavigation(QWidget):
             button.setStatusTip(tip)
             button.setAccessibleName(tip)
             button.clicked.connect(callback)
+        self.previous_button.setArrowType(Qt.UpArrow)
+        self.next_button.setArrowType(Qt.DownArrow)
         self.selector = QComboBox(self)
         self.selector.setMinimumContentsLength(12)
         self.selector.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -58,16 +80,7 @@ class ExecutionNavigation(QWidget):
             self.selector.clear()
         else:
             record = self.output.executions[index]
-            parts = ['#{}'.format(index + 1)]
-            if record['time'] is not None:
-                parts.append(record['time'].strftime('%H:%M:%S'))
-            if record['elapsed'] is not None:
-                parts.append('{:.3f} s'.format(record['elapsed']))
-            if record['end'] is None:
-                parts.append('Running…')
-            elif not record['success']:
-                parts.append('Failed')
-            text = ' · '.join(parts)
+            text = execution_summary(record)
             if index == self.selector.count():
                 self.selector.addItem(text)
                 self.selector.setCurrentIndex(index)
@@ -121,6 +134,42 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self._navigation_highlight_timer.setSingleShot(True)
         self._navigation_highlight_timer.timeout.connect(self._apply_selection_highlight)
         self.selectionChanged.connect(self._on_selection_changed)
+        self.execution_navigation = ExecutionNavigation(self)
+        self.execution_navigation.installEventFilter(self)
+        self.sync_navigation_font()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if hasattr(self, 'execution_navigation') and event.type() in (QEvent.FontChange, QEvent.StyleChange):
+            self.sync_navigation_font()
+
+    def sync_navigation_font(self):
+        font = self.font()
+        navigation = self.execution_navigation
+        navigation.setFont(font)
+        for widget in navigation.findChildren(QWidget):
+            widget.setFont(font)
+        navigation.selector.view().setFont(font)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, 'execution_navigation'):
+            self._layout_execution_navigation()
+
+    def eventFilter(self, watched, event):
+        if watched is getattr(self, 'execution_navigation', None) and event.type() in (
+                QEvent.LayoutRequest, QEvent.FontChange, QEvent.StyleChange,
+                QEvent.Show, QEvent.Hide):
+            self._layout_execution_navigation()
+        return super().eventFilter(watched, event)
+
+    def _layout_execution_navigation(self):
+        navigation = self.execution_navigation
+        height = 0 if navigation.isHidden() else navigation.sizeHint().height()
+        if self.viewportMargins().top() != height:
+            self.setViewportMargins(0, height, 0, 0)
+        viewport = self.viewport().geometry()
+        navigation.setGeometry(viewport.left(), viewport.top() - height, viewport.width(), height)
 
     def clear(self):
         self._execution_generation += 1
@@ -131,13 +180,15 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         super().clear()
         self.execution_changed.emit(-1)
 
-    def begin_execution(self, start):
+    def begin_execution(self, start, tab_label):
         cursor = QTextCursor(self.document().lastBlock())
         cursor.setKeepPositionOnInsert(True)
         if start is not None:
-            self.showMessage('── Start {} ──'.format(start.strftime('%H:%M:%S.%f')[:-3]))
+            self.showMessage('── Start {} · {} ──'.format(
+                start.strftime('%H:%M:%S'), tab_label))
         record = dict(generation=self._execution_generation, index=len(self.executions),
-                      start=cursor, end=None, time=start, elapsed=None, success=None)
+                      start=cursor, end=None, time=start, end_time=None, elapsed=None, success=None,
+                      tab_label=tab_label)
         self.executions.append(record)
         self.execution_changed.emit(record['index'])
         return record
@@ -145,24 +196,18 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
     def finish_execution(self, record, end, elapsed, success):
         if record['generation'] != self._execution_generation:
             return
-        parts = []
-        if end is not None:
-            parts.append('End ' + end.strftime('%H:%M:%S.%f')[:-3])
-        if elapsed is not None:
-            parts.append('Elapsed {:.3f} s'.format(elapsed))
-        if parts and not success:
-            parts.append('Failed')
+        record.update(end_time=end, elapsed=elapsed, success=success)
         block = self.document().lastBlock()
-        if parts:
+        if end is not None or elapsed is not None:
             cursor = QTextCursor(block)
             cursor.setKeepPositionOnInsert(True)
-            self.showMessage('── {} ──'.format(' · '.join(parts)))
+            self.showMessage(execution_summary(record) + '\n')
         else:
             if not block.text() and block.previous().isValid():
                 block = block.previous()
             cursor = QTextCursor(block)
             cursor.setKeepPositionOnInsert(True)
-        record.update(end=cursor, elapsed=elapsed, success=success)
+        record['end'] = cursor
         self.execution_changed.emit(record['index'])
 
     def jump_to_execution(self, index, end=False):

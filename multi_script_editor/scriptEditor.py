@@ -1049,7 +1049,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
                     lbl.setFont(status_bar_font)
 
         self.output_navigation.setStyleSheet(main_css or '')
-        self.output_navigation.setFont(self.menubar.font())
+        self.out.sync_navigation_font()
 
         s = self._current_settings
         s['theme'] = name
