@@ -6,6 +6,7 @@ from icons import icons
 from vendor.Qt.QtCore import Qt, QTimer
 from vendor.Qt.QtGui import QIcon, QKeySequence
 from vendor.Qt.QtWidgets import QAction, QMenu, QShortcut
+from widgets.outputWidget import ExecutionNavigation
 
 
 class ScriptEditorUIBuilder:
@@ -129,6 +130,37 @@ class ScriptEditorUIBuilder:
         configure(editor.tabToSpaces_act, icon='tabs_to_spaces')
         configure(editor.spacesToTabs_act, editor.spacesToTabs, 'spaces_to_tabs')
         configure(editor.print_command_act, checkable=True)
+        editor.options_menu.addSeparator()
+        for name, title, tip in (
+            ('recordExecutionTime_act', 'Show execution timestamps',
+             'Show the start time before executed code and the end time after its output'),
+            ('measureExecutionDuration_act', 'Show execution duration',
+             'Measure and show elapsed time after each execution, including waits and output'),
+        ):
+            action = QAction(title, editor)
+            action.setObjectName(name)
+            action.setCheckable(True)
+            action.setChecked(True)
+            action.setStatusTip(tip)
+            action.setToolTip(tip)
+            setattr(editor, name, action)
+            editor.options_menu.addAction(action)
+            action.toggled.connect(editor.saveSettings)
+        editor.options_menu.addSeparator()
+
+        editor.output_navigation = ExecutionNavigation(editor.out)
+        editor.out_ly.addWidget(editor.output_navigation)
+        editor.showExecutionNavigation_act = QAction('Execution navigation', editor)
+        editor.showExecutionNavigation_act.setObjectName('showExecutionNavigation_act')
+        editor.showExecutionNavigation_act.setCheckable(True)
+        editor.showExecutionNavigation_act.setChecked(True)
+        editor.showExecutionNavigation_act.setStatusTip('Show or hide navigation between output executions')
+        editor.showExecutionNavigation_act.setToolTip(editor.showExecutionNavigation_act.statusTip())
+        editor.showExecutionNavigation_act.toggled.connect(editor.output_navigation.setVisible)
+        editor.showExecutionNavigation_act.toggled.connect(editor.saveSettings)
+        view_actions = editor.view_menu.actions()
+        output_index = view_actions.index(editor.outputBottom_act)
+        editor.view_menu.insertAction(view_actions[output_index + 1], editor.showExecutionNavigation_act)
         configure(editor.clear_exec_act, editor.show_clear_exec, shortcut='Ctrl+Alt+C', context=Qt.WindowShortcut, checkable=True)
         configure(editor.whitespace_act, editor.render_whitespace, shortcut='Ctrl+Shift+W', context=Qt.WindowShortcut, checkable=True)
         configure(editor.out_wordWrap_act, editor.out.wordWrap, shortcut='Ctrl+Alt+W', context=Qt.WindowShortcut, checkable=True)

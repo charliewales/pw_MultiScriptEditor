@@ -1,4 +1,6 @@
 import os
+import time
+from datetime import datetime
 
 from core.outline_parser import OutlineParser
 from core.settings_model import SettingsModel
@@ -88,6 +90,13 @@ class MainPresenter:
         if clear_history:
             self.view.clear_output()
 
+        if not command:
+            return
+        record_hours = self.view.recordExecutionTime_act.isChecked()
+        measure_duration = self.view.measureExecutionDuration_act.isChecked()
+        output = self.view.out
+        start = datetime.now() if record_hours else None
+        record = output.begin_execution(start)
         self.view.append_output_message(command)
 
         namespace = self.view.get_namespace()
@@ -95,10 +104,23 @@ class MainPresenter:
         def output_callback(text):
             self.view.append_output_message(text)
 
-        def close_callback():
-            self.view.close()
+        close_requested = False
 
-        self.execution_manager.run_command(command, namespace, output_callback, close_callback)
+        def close_callback():
+            nonlocal close_requested
+            close_requested = True
+
+        clock_start = time.perf_counter() if measure_duration else None
+        success = False
+        try:
+            success = self.execution_manager.run_command(
+                command, namespace, output_callback, close_callback)
+        finally:
+            elapsed = time.perf_counter() - clock_start if measure_duration else None
+            end = datetime.now() if record_hours else None
+            output.finish_execution(record, end, elapsed, success)
+            if close_requested:
+                self.view.close()
 
     def request_autocomplete(self, text, line, column, namespace, fuzzy, context):
         """

@@ -3,16 +3,95 @@ import time
 
 from core.base_text_widget import BaseTextWidgetMixin, configure_tab_stops
 from core.settings_model import SettingsModel
-from vendor.Qt.QtCore import Qt, QTimer
+from vendor.Qt.QtCore import Qt, QTimer, Signal
 from icons import icons
-from vendor.Qt.QtGui import QColor, QFont, QIcon, QTextCursor, QTextDocument
-from vendor.Qt.QtWidgets import QAction, QPlainTextEdit, QTextEdit
+from vendor.Qt.QtGui import QColor, QFont, QIcon, QTextCursor, QTextDocument, QTextFormat
+from vendor.Qt.QtWidgets import QAction, QComboBox, QHBoxLayout, QPlainTextEdit, QTextEdit, QToolButton, QWidget
 from widgets.pythonSyntax import design, syntaxHighLighter
 
 font_name = 'monospace'
 
 
+class ExecutionNavigation(QWidget):
+    def __init__(self, output):
+        super().__init__(output)
+        self.output = output
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(2, 2, 2, 2)
+        self.previous_button = QToolButton(self)
+        self.next_button = QToolButton(self)
+        self.start_button = QToolButton(self)
+        self.end_button = QToolButton(self)
+        for button, text, tip, callback in (
+            (self.previous_button, '↑', 'Go to the previous execution',
+             lambda: self.selector.setCurrentIndex(self.selector.currentIndex() - 1)),
+            (self.next_button, '↓', 'Go to the next execution',
+             lambda: self.selector.setCurrentIndex(self.selector.currentIndex() + 1)),
+            (self.start_button, 'Start', 'Go to the start of the selected execution',
+             lambda: self.output.jump_to_execution(self.selector.currentIndex())),
+            (self.end_button, 'End', 'Go to the end of the selected execution',
+             lambda: self.output.jump_to_execution(self.selector.currentIndex(), end=True)),
+        ):
+            button.setText(text)
+            button.setToolTip(tip)
+            button.setStatusTip(tip)
+            button.setAccessibleName(tip)
+            button.clicked.connect(callback)
+        self.selector = QComboBox(self)
+        self.selector.setMinimumContentsLength(12)
+        self.selector.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.selector.setToolTip('Select an execution to navigate to its start')
+        self.selector.setStatusTip(self.selector.toolTip())
+        self.selector.setAccessibleName('Output executions')
+        layout.addWidget(self.previous_button)
+        layout.addWidget(self.next_button)
+        layout.addWidget(self.selector, 1)
+        layout.addWidget(self.start_button)
+        layout.addWidget(self.end_button)
+        self.selector.currentIndexChanged.connect(self._select_execution)
+        output.execution_changed.connect(self._update_execution)
+        self._update_buttons()
+
+    def _update_execution(self, index):
+        self.selector.blockSignals(True)
+        if index < 0:
+            self.selector.clear()
+        else:
+            record = self.output.executions[index]
+            parts = ['#{}'.format(index + 1)]
+            if record['time'] is not None:
+                parts.append(record['time'].strftime('%H:%M:%S'))
+            if record['elapsed'] is not None:
+                parts.append('{:.3f} s'.format(record['elapsed']))
+            if record['end'] is None:
+                parts.append('Running…')
+            elif not record['success']:
+                parts.append('Failed')
+            text = ' · '.join(parts)
+            if index == self.selector.count():
+                self.selector.addItem(text)
+                self.selector.setCurrentIndex(index)
+            else:
+                self.selector.setItemText(index, text)
+        self.selector.blockSignals(False)
+        self._update_buttons()
+
+    def _select_execution(self, index):
+        self.output.jump_to_execution(index)
+        self._update_buttons()
+
+    def _update_buttons(self):
+        index = self.selector.currentIndex()
+        self.selector.setEnabled(bool(self.selector.count()))
+        self.previous_button.setEnabled(index > 0)
+        self.next_button.setEnabled(0 <= index < self.selector.count() - 1)
+        self.start_button.setEnabled(index >= 0)
+        self.end_button.setEnabled(index >= 0 and self.output.executions[index]['end'] is not None)
+
+
 class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
+    execution_changed = Signal(int)
+
     def __init__(self, theme='Multi Script Editor', settings_dir=None):
         self.settings_dir = settings_dir
         super(outputClass, self).__init__()
@@ -36,12 +115,81 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self._selection_highlight_timer.timeout.connect(
             self._apply_selection_highlight
         )
+        self._execution_generation = 0
+        self.executions = []
+        self._navigation_highlight_timer = QTimer(self)
+        self._navigation_highlight_timer.setSingleShot(True)
+        self._navigation_highlight_timer.timeout.connect(self._apply_selection_highlight)
         self.selectionChanged.connect(self._on_selection_changed)
+
+    def clear(self):
+        self._execution_generation += 1
+        self.executions.clear()
+        self._navigation_highlight_timer.stop()
+        self._highlight_word_cache = None
+        self.setExtraSelections([])
+        super().clear()
+        self.execution_changed.emit(-1)
+
+    def begin_execution(self, start):
+        cursor = QTextCursor(self.document().lastBlock())
+        cursor.setKeepPositionOnInsert(True)
+        if start is not None:
+            self.showMessage('── Start {} ──'.format(start.strftime('%H:%M:%S.%f')[:-3]))
+        record = dict(generation=self._execution_generation, index=len(self.executions),
+                      start=cursor, end=None, time=start, elapsed=None, success=None)
+        self.executions.append(record)
+        self.execution_changed.emit(record['index'])
+        return record
+
+    def finish_execution(self, record, end, elapsed, success):
+        if record['generation'] != self._execution_generation:
+            return
+        parts = []
+        if end is not None:
+            parts.append('End ' + end.strftime('%H:%M:%S.%f')[:-3])
+        if elapsed is not None:
+            parts.append('Elapsed {:.3f} s'.format(elapsed))
+        if parts and not success:
+            parts.append('Failed')
+        block = self.document().lastBlock()
+        if parts:
+            cursor = QTextCursor(block)
+            cursor.setKeepPositionOnInsert(True)
+            self.showMessage('── {} ──'.format(' · '.join(parts)))
+        else:
+            if not block.text() and block.previous().isValid():
+                block = block.previous()
+            cursor = QTextCursor(block)
+            cursor.setKeepPositionOnInsert(True)
+        record.update(end=cursor, elapsed=elapsed, success=success)
+        self.execution_changed.emit(record['index'])
+
+    def jump_to_execution(self, index, end=False):
+        if not 0 <= index < len(self.executions):
+            return
+        cursor = self.executions[index]['end' if end else 'start']
+        if cursor is None:
+            return
+        cursor = QTextCursor(cursor.block())
+        self.setTextCursor(cursor)
+        self.centerCursor()
+        selection = QTextEdit.ExtraSelection()
+        selection.cursor = QTextCursor(cursor)
+        color = self.palette().highlight().color()
+        color.setAlpha(90)
+        selection.format.setBackground(color)
+        selection.format.setProperty(QTextFormat.FullWidthSelection, True)
+        self._highlight_word_cache = None
+        self.setExtraSelections([selection])
+        self._navigation_highlight_timer.start(900)
 
     def _on_selection_changed(self):
         self._selection_highlight_timer.start(75)
 
     def _apply_selection_highlight(self):
+        if self._navigation_highlight_timer.isActive():
+            return
         cursor = self.textCursor()
         if cursor.hasSelection():
             text = cursor.selectedText()

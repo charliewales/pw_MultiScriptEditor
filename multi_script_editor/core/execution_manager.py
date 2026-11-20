@@ -58,5 +58,7 @@ class ExecutionManager:
             except IndexError:
                 pass
             output_callback('\n'.join(traceback_lines))
+            return False
         finally:
             sys.stdout = tmp_stdout
+        return True

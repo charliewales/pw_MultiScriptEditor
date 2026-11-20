@@ -1048,6 +1048,9 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
                 for lbl in (self.lbl_msg, self.lbl_git, self.lbl_lang, self.lbl_wrap, self.lbl_lines, self.lbl_cursor):
                     lbl.setFont(status_bar_font)
 
+        self.output_navigation.setStyleSheet(main_css or '')
+        self.output_navigation.setFont(self.menubar.font())
+
         s = self._current_settings
         s['theme'] = name
         self.save_settings_requested.emit(s)
@@ -2167,6 +2170,10 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         self._loading_settings = True
         try:
             data = self._current_settings
+            self.recordExecutionTime_act.setChecked(data.get('record_execution_time', True))
+            self.measureExecutionDuration_act.setChecked(data.get('measure_execution_duration', True))
+            self.showExecutionNavigation_act.setChecked(data.get('show_execution_navigation', True))
+            self.output_navigation.setVisible(self.showExecutionNavigation_act.isChecked())
 
             always_ontop = data.get('always_ontop', False)
             center = data.get('center', None)
@@ -2461,6 +2468,9 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
             wrap=word_wrap,
             out_wrap=out_word_wrap,
             echo_execute=echo_execute,
+            record_execution_time=self.recordExecutionTime_act.isChecked(),
+            measure_execution_duration=self.measureExecutionDuration_act.isChecked(),
+            show_execution_navigation=self.showExecutionNavigation_act.isChecked(),
             clear_execute=clear_execute,
             always_ontop=always_ontop,
             show_whitespace=show_whitespace,
