@@ -450,6 +450,33 @@ class ExecutionStopWidgetTests(unittest.TestCase):
         self.assertTrue(self.editor.namespace['cleaned'])
         self.assertNotIn('completed', self.editor.namespace)
 
+    def test_cleanup_logs_repaint_without_interrupting_finally_again(self):
+        self.editor.show()
+        self.app.processEvents()
+        output = self.editor.out
+        painted = []
+        editor = self.editor
+
+        class PaintProbe(QObject):
+            def eventFilter(self, watched, event):
+                if event.type() == QEvent.Paint and editor._exec_manager._executions:
+                    if editor.namespace.get('cleaning') and not editor.namespace.get('cleaned'):
+                        painted.append(True)
+                return False
+
+        probe = PaintProbe(output)
+        output.viewport().installEventFilter(probe)
+        self.editor.namespace['start_stop_timer'] = lambda: QTimer.singleShot(10, output.stop_button.click)
+        self.execute('try:\n    start_stop_timer()\n    for i in range(3000000):\n    '
+                     '    last = i\nfinally:\n    cleaning = True\n    for i in range(1000):\n'
+                     '        print(f"cleanup {i}")\n    cleaned = True\ncompleted = True')
+        output.viewport().removeEventFilter(probe)
+        self.assertTrue(painted)
+        self.assertTrue(self.editor.namespace['cleaned'])
+        self.assertNotIn('completed', self.editor.namespace)
+        self.assertIn('cleanup 999\n', output.toPlainText())
+        self.assertEqual(output.executions[-1]['success'], 'stopped')
+
     def test_stop_button_cancels_current_run_and_updates_summary(self):
         output = self.editor.out
         button = output.stop_button

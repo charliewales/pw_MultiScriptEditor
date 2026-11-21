@@ -26,6 +26,7 @@ class OutputExecutionControlsTests(unittest.TestCase):
         self.editor.resize(1000, 750)
         self.editor.show()
         self.editor.clear_output()
+        self.editor.out.wordWrap(False)
         self.app.processEvents()
 
     def tearDown(self):
@@ -42,9 +43,12 @@ class OutputExecutionControlsTests(unittest.TestCase):
         self.editor.execute_command_requested.emit("print('second')", False, False)
         output = self.editor.out
         nav = self.editor.output_navigation
-        self.assertFalse(hasattr(nav, 'end_button'))
+        self.assertFalse(hasattr(nav, 'previous_button'))
+        self.assertFalse(hasattr(nav, 'next_button'))
         self.assertEqual(nav.start_button.text(), '')
+        self.assertEqual(nav.end_button.text(), '')
         self.assertFalse(nav.start_button.icon().isNull())
+        self.assertFalse(nav.end_button.icon().isNull())
         nav.selector.setCurrentIndex(0)
         self.assertEqual(output.textCursor().blockNumber(), output.executions[0]['end'].blockNumber())
         nav.start_button.click()
@@ -52,7 +56,11 @@ class OutputExecutionControlsTests(unittest.TestCase):
         nav.selector.activated.emit(0)
         self.assertEqual(output.textCursor().blockNumber(), output.executions[0]['end'].blockNumber())
         self.app.processEvents()
-        self.assertGreater(nav.start_button.x(), nav.selector.geometry().right())
+        self.assertLess(nav.start_button.geometry().right(), nav.end_button.x())
+        self.assertLess(nav.end_button.geometry().right(), nav.selector.x())
+        nav.start_button.click()
+        nav.end_button.click()
+        self.assertEqual(output.textCursor().blockNumber(), output.executions[0]['end'].blockNumber())
 
     def test_selecting_running_execution_goes_to_latest_log(self):
         output = self.editor.out

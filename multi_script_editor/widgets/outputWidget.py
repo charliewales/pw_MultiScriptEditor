@@ -6,7 +6,7 @@ from core.settings_model import SettingsModel
 from vendor.Qt.QtCore import QEvent, QRectF, QSize, Qt, QTimer, Signal
 from icons import icons
 from vendor.Qt.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPalette, QPixmap, QTextCursor, QTextDocument, QTextFormat
-from vendor.Qt.QtWidgets import QAction, QComboBox, QHBoxLayout, QPlainTextEdit, QStyle, QTextEdit, QToolButton, QWidget
+from vendor.Qt.QtWidgets import QAction, QComboBox, QHBoxLayout, QPlainTextEdit, QTextEdit, QToolButton, QWidget
 from widgets.pythonSyntax import design, syntaxHighLighter
 
 font_name = 'monospace'
@@ -100,35 +100,30 @@ class ExecutionNavigation(QWidget):
         self.output = output
         layout = QHBoxLayout(self)
         layout.setContentsMargins(6, 3, 6, 3)
-        self.previous_button = QToolButton(self)
-        self.next_button = QToolButton(self)
         self.start_button = QToolButton(self)
+        self.end_button = QToolButton(self)
         for button, text, tip, callback in (
-            (self.previous_button, '', 'Go to the previous execution',
-             lambda: self.selector.setCurrentIndex(self.selector.currentIndex() - 1)),
-            (self.next_button, '', 'Go to the next execution',
-             lambda: self.selector.setCurrentIndex(self.selector.currentIndex() + 1)),
             (self.start_button, '', 'Go to the start of the selected execution',
              lambda: self.output.jump_to_execution(self.selector.currentIndex())),
+            (self.end_button, '', 'Go to the end of the selected execution',
+             lambda: self.output.jump_to_execution(self.selector.currentIndex(), end=True)),
         ):
             button.setText(text)
             button.setToolTip(tip)
             button.setStatusTip(tip)
             button.setAccessibleName(tip)
             button.clicked.connect(callback)
-        self.previous_button.setArrowType(Qt.UpArrow)
-        self.next_button.setArrowType(Qt.DownArrow)
-        self.start_button.setIcon(self.style().standardIcon(QStyle.SP_MediaSkipBackward))
+        self.start_button.setIcon(QIcon(icons['up']))
+        self.end_button.setIcon(QIcon(icons['down']))
         self.selector = QComboBox(self)
         self.selector.setMinimumContentsLength(12)
         self.selector.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.selector.setToolTip('Select an execution to navigate to its end')
         self.selector.setStatusTip(self.selector.toolTip())
         self.selector.setAccessibleName('Output executions')
-        layout.addWidget(self.previous_button)
-        layout.addWidget(self.next_button)
-        layout.addWidget(self.selector, 1)
         layout.addWidget(self.start_button)
+        layout.addWidget(self.end_button)
+        layout.addWidget(self.selector, 1)
         self.selector.currentIndexChanged.connect(self._select_execution)
         self.selector.activated.connect(self._select_execution)
         output.execution_changed.connect(self._update_execution)
@@ -156,9 +151,8 @@ class ExecutionNavigation(QWidget):
     def _update_buttons(self):
         index = self.selector.currentIndex()
         self.selector.setEnabled(bool(self.selector.count()))
-        self.previous_button.setEnabled(index > 0)
-        self.next_button.setEnabled(0 <= index < self.selector.count() - 1)
         self.start_button.setEnabled(index >= 0)
+        self.end_button.setEnabled(index >= 0)
 
 
 class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
@@ -265,8 +259,8 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.executions.append(record)
         self.execution_changed.emit(record['index'])
         if show_timestamps and start is not None:
-            self.showMessage('#{} · Start {} · {}'.format(
-                index + 1, start.strftime('%H:%M:%S'), tab_label))
+            self.showMessage('#{} · {} · Start {}'.format(
+                index + 1, tab_label, start.strftime('%H:%M:%S')))
         return record
 
     def finish_execution(self, record, end, elapsed, success):

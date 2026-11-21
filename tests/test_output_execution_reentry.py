@@ -54,7 +54,7 @@ class OutputExecutionReentryTests(unittest.TestCase):
                 self.assertEqual(nav.selector.count(), 1)
                 self.assertTrue(nav.selector.currentText().startswith('#1 · After clear'))
                 nav.start_button.click()
-                self.assertEqual(output.textCursor().block().text(), '#1 · Start 10:00:00 · After clear')
+                self.assertEqual(output.textCursor().block().text(), '#1 · After clear · Start 10:00:00')
                 nav.selector.activated.emit(nav.selector.currentIndex())
                 self.assertIn(' · End 10:00:00', output.textCursor().block().text())
             finally:
@@ -96,7 +96,7 @@ class OutputExecutionReentryTests(unittest.TestCase):
                     self.assertTrue(nav.selector.itemText(index).startswith(prefix + label))
                     nav.selector.setCurrentIndex(index)
                     nav.start_button.click()
-                    self.assertEqual(output.textCursor().block().text(), prefix + 'Start 10:00:00 · ' + label)
+                    self.assertEqual(output.textCursor().block().text(), prefix + label + ' · Start 10:00:00')
                     nav.selector.activated.emit(nav.selector.currentIndex())
                     self.assertTrue(output.textCursor().block().text().startswith(prefix + label))
                     self.assertIn(' · End 10:00:00', output.textCursor().block().text())

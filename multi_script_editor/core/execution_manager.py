@@ -103,6 +103,7 @@ class ExecutionManager(QObject):
             ancestor = frame
             while ancestor is not None:
                 if ancestor in unwinding:
+                    QCoreApplication.processEvents()
                     return
                 ancestor = ancestor.f_back
             QCoreApplication.processEvents()
