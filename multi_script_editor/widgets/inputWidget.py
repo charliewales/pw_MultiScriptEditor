@@ -171,6 +171,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
     def _on_text_changed(self):
         self._document_text_cache = None
         self._lint_timer.start(500)
+        if getattr(self, '_suppress_autocomplete', False):
+            return
         if (
             hasattr(self, 'multi_cursor_manager')
             and self.multi_cursor_manager.has_cursors()
@@ -2661,6 +2663,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
 
     def insertFromMimeData (self, source ):
+        self._cancel_pending_autocomplete()
+        self._suppress_autocomplete = True
         text = source.text()
         self.insertPlainText(text)
 
@@ -2856,6 +2860,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             self._is_undo_redo = False
 
     def cut(self):
+        self._cancel_pending_autocomplete()
+        self._suppress_autocomplete = True
         manager = self.multi_cursor_manager
         if manager.has_manual_cursors():
             full_lines = self._has_full_line_multi_selections()
@@ -2882,6 +2888,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         super(inputClass, self).cut()
 
     def copy(self):
+        self._cancel_pending_autocomplete()
+        self._suppress_autocomplete = True
         manager = self.multi_cursor_manager
         if manager.has_manual_cursors():
             cursors = sorted(
@@ -2908,6 +2916,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         super(inputClass, self).copy()
 
     def paste(self):
+        self._cancel_pending_autocomplete()
+        self._suppress_autocomplete = True
         manager = self.multi_cursor_manager
         if manager.has_manual_cursors():
             clipboard_text = QApplication.clipboard().text()
