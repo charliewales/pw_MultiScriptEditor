@@ -213,6 +213,8 @@ class completeMenuClass(QListWidget):
 
                 self.addItem(item)
 
+            self._apply_pending_style()
+            self.ensurePolished()
             fm = QFontMetrics(self.font())
             char_width = (
                 fm.horizontalAdvance(' ')
@@ -222,10 +224,13 @@ class completeMenuClass(QListWidget):
             width = char_width * max_len + 40
 
             self.resize(max(250, width), 250)
-            self.setCurrentRow(selected_row)
         finally:
             self.setUpdatesEnabled(True)
         self.showMe()
+        previous_row = self.currentRow()
+        self.setCurrentRow(selected_row)
+        if previous_row == selected_row:
+            self.onItemChanged(self.currentItem(), None)
 
     def applyCurrentComplete(self):
         i = self.selectedItems()

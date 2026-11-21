@@ -70,18 +70,26 @@ def showDockControl():
             layout = container.layout() or QVBoxLayout(container)
             layout.setContentsMargins(0, 0, 0, 0)
             editor = scriptEditor.create_editor_instance(parent=container)
+            # Clear the top-level window flag so QMainWindow embeds inside the workspaceControl layout.
+            editor.setWindowFlags(Qt.Widget)
             layout.addWidget(editor)
+            editor.show()
             return editor
+        # Remove the workspaceControl created above before falling back to avoid dockName collision.
+        clearDoc()
 
     editor = scriptEditor.create_editor_instance(parent=getMayaWindow())
-    cmds.dockControl(
-        dockName,
-        area='left',
-        content=editor.objectName(),
-        width=700,
-        label='Multi Script Editor',
-        allowedArea=['right', 'left'],
-    )
+    if hasattr(cmds, 'dockControl'):
+        cmds.dockControl(
+            dockName,
+            area='left',
+            content=editor.objectName(),
+            width=700,
+            label='Multi Script Editor',
+            allowedArea=['right', 'left'],
+        )
+    else:
+        editor.show()
     return editor
 
 

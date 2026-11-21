@@ -136,10 +136,44 @@ class FileSystemFilterProxyModel(QSortFilterProxyModel):
         _SUPPORTED_FILES_FILTER_ENABLED = self._filter_supported_only
         self._invalidate_filter()
 
+    @staticmethod
+    def _is_root_or_ancestor(source_model, index):
+        if not hasattr(source_model, 'rootPath'):
+            return False
+        root_path = source_model.rootPath()
+        if not root_path:
+            return False
+        current = source_model.index(root_path)
+        while current.isValid():
+            if current == index:
+                return True
+            current = current.parent()
+        return False
+
+    @staticmethod
+    def _has_filtered_ancestor(source_model, source_parent):
+        root_index = (
+            source_model.index(source_model.rootPath())
+            if hasattr(source_model, 'rootPath') and source_model.rootPath()
+            else QModelIndex()
+        )
+        parent = source_parent
+        while parent.isValid() and parent != root_index:
+            if source_model.fileName(parent).lower() in FILTERED_DIRECTORY_NAMES:
+                return True
+            parent = parent.parent()
+        return False
+
     def filterAcceptsRow(self, source_row, source_parent):
         source_model = self.sourceModel()
         index = source_model.index(source_row, 0, source_parent)
         if not index.isValid():
+            return False
+
+        if self._filter_supported_only and self._has_filtered_ancestor(
+            source_model,
+            source_parent,
+        ):
             return False
 
         file_name = source_model.fileName(index)
@@ -151,9 +185,25 @@ class FileSystemFilterProxyModel(QSortFilterProxyModel):
                 and file_name.lower() in FILTERED_DIRECTORY_NAMES
             ):
                 return False
+            if self._is_root_or_ancestor(source_model, index):
+                return True
             if self._filter_text:
                 return self._filter_text in file_name.lower()
-            return True
+            if not self._filter_supported_only:
+                return True
+            if source_model.rowCount(index) == 0:
+                return True
+            # Defer loaded directories to Qt's recursive filtering so folders with
+            # only unsupported files stay hidden without manual O(n^2) recursion.
+            if (
+                hasattr(self, 'isRecursiveFilteringEnabled')
+                and self.isRecursiveFilteringEnabled()
+            ):
+                return False
+            for child_row in range(source_model.rowCount(index)):
+                if self.filterAcceptsRow(child_row, index):
+                    return True
+            return False
 
         ext = os.path.splitext(file_name)[1].lower()
         # If _filter_supported_only is True (Checked button), filter to supported extensions only
