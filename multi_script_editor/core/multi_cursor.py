@@ -54,6 +54,7 @@ class MultiCursorManager:
         self.deduplicate_and_sort_cursors()
 
     def deduplicate_and_sort_cursors(self):
+        self.editor._cancel_pending_autocomplete()
         if not self.multi_cursors:
             self._extra_selections_cache = None
             return

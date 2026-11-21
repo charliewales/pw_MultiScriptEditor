@@ -144,8 +144,10 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.textChanged.connect(self._on_text_changed)
         self.cursorPositionChanged.connect(self.highlight_current_line)
         self.cursorPositionChanged.connect(self.ensure_current_line_visible)
+        self.cursorPositionChanged.connect(self._cancel_pending_autocomplete)
 
         self.selectionChanged.connect(self.auto_select_all_occurrences)
+        self.selectionChanged.connect(self._cancel_pending_autocomplete)
 
         # Flag to prevent recursion
         self._is_auto_selecting = False
@@ -171,6 +173,11 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
     def _on_text_changed(self):
         self._document_text_cache = None
         self._lint_timer.start(500)
+        self._cancel_pending_autocomplete()
+
+    def _schedule_autocomplete(self):
+        if self.textCursor().hasSelection():
+            return
         if getattr(self, '_suppress_autocomplete', False):
             return
         if (
@@ -666,6 +673,9 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
     def parseText(self, force=False):
         if self.completer:
+            if self.textCursor().hasSelection() or self.multi_cursor_manager.has_cursors():
+                self._cancel_pending_autocomplete()
+                return
             if not force and hasattr(self.p, 'autocomplete_act') and not self.p.autocomplete_act.isChecked():
                 self.completer.hide()
                 return
@@ -1187,10 +1197,15 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         return menu
 
     def keyPressEvent(self, event):
+        revision = self.document().revision()
         # unsuppress autocomplete if alphanumeric or dot/underscore
         text = event.text()
         if text and (text.isalnum() or text in ['.', '_']):
             self._suppress_autocomplete = False
+        else:
+            timer = getattr(self, 'autocomplete_timer', None)
+            if timer is not None:
+                timer.stop()
 
         # Multi-cursor interception
         if self.multi_cursor_manager.handle_key_press(event):
@@ -1378,6 +1393,18 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                     return
 
         QPlainTextEdit.keyPressEvent(self, event)
+        if (
+            text and (text.isalnum() or text in ['.', '_'])
+            and self.document().revision() != revision
+        ):
+            self._schedule_autocomplete()
+
+    def inputMethodEvent(self, event):
+        QPlainTextEdit.inputMethodEvent(self, event)
+        text = event.commitString()
+        if text and (text[-1].isalnum() or text[-1] in '._'):
+            self._suppress_autocomplete = False
+            self._schedule_autocomplete()
 
     def move_line_up(self):
         if self._move_multi_cursor_lines(-1):
@@ -2669,7 +2696,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.insertPlainText(text)
 
     def mousePressEvent(self, event):
-        self.completer.updateCompleteList()
+        self._cancel_pending_autocomplete()
 
         if event.modifiers() & Qt.ControlModifier:
             # Add cursor on Ctrl+Click
@@ -2711,6 +2738,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
     # --- Multi-Cursor / Multi-Selection Support ---
     def _run_manual_multi_select(self, callback):
+        self._cancel_pending_autocomplete()
         timer = getattr(self, '_occurrence_selection_timer', None)
         if timer is not None:
             timer.stop()
