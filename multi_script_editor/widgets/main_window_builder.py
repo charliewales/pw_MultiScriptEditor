@@ -129,20 +129,13 @@ class ScriptEditorUIBuilder:
         configure(editor.tabToSpaces_act, icon='tabs_to_spaces')
         configure(editor.spacesToTabs_act, editor.spacesToTabs, 'spaces_to_tabs')
         configure(editor.print_command_act, checkable=True)
-        for name, title, tip in (
-            ('recordExecutionTime_act', 'Show execution timestamps',
-             'Show the start time before executed code and the end time after its output'),
-            ('measureExecutionDuration_act', 'Show execution duration',
-             'Measure and show elapsed time after each execution, including waits and output'),
-        ):
-            action = QAction(title, editor)
-            action.setObjectName(name)
-            action.setCheckable(True)
-            action.setChecked(True)
-            action.setStatusTip(tip)
-            action.setToolTip(tip)
-            setattr(editor, name, action)
-            action.toggled.connect(editor.saveSettings)
+        editor.recordExecutionTime_act = QAction('Show execution timestamps', editor)
+        editor.recordExecutionTime_act.setObjectName('recordExecutionTime_act')
+        editor.recordExecutionTime_act.setCheckable(True)
+        editor.recordExecutionTime_act.setChecked(True)
+        editor.recordExecutionTime_act.setStatusTip('Show execution start and end times and elapsed duration')
+        editor.recordExecutionTime_act.setToolTip(editor.recordExecutionTime_act.statusTip())
+        editor.recordExecutionTime_act.toggled.connect(editor.saveSettings)
 
         editor.output_navigation = editor.out.execution_navigation
         editor.showExecutionNavigation_act = QAction('Execution navigation', editor)
@@ -155,8 +148,7 @@ class ScriptEditorUIBuilder:
         editor.showExecutionNavigation_act.toggled.connect(editor.saveSettings)
         view_actions = editor.view_menu.actions()
         output_index = view_actions.index(editor.outputBottom_act)
-        for action in (editor.showExecutionNavigation_act, editor.recordExecutionTime_act,
-                       editor.measureExecutionDuration_act):
+        for action in (editor.showExecutionNavigation_act, editor.recordExecutionTime_act):
             editor.view_menu.insertAction(view_actions[output_index + 1], action)
         configure(editor.clear_exec_act, editor.show_clear_exec, shortcut='Ctrl+Alt+C', context=Qt.WindowShortcut, checkable=True)
         configure(editor.whitespace_act, editor.render_whitespace, shortcut='Ctrl+Shift+W', context=Qt.WindowShortcut, checkable=True)

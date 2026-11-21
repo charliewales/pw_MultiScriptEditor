@@ -13,23 +13,21 @@ font_name = 'monospace'
 
 
 def execution_summary(record):
-    parts = []
-    if record['time'] is not None:
-        timestamps = 'Start ' + record['time'].strftime('%H:%M:%S')
-        if record['end_time'] is not None:
-            timestamps += ' - End ' + record['end_time'].strftime('%H:%M:%S')
-        parts.append(timestamps)
+    parts = [record['tab_label']]
     if record['elapsed'] is not None:
         seconds, milliseconds = divmod(round(record['elapsed'] * 1000), 1000)
         minutes, seconds = divmod(seconds, 60)
         hours, minutes = divmod(minutes, 60)
         parts.append('Elapsed {:02d}:{:02d}:{:02d}.{:03d}'.format(hours, minutes, seconds, milliseconds))
+    if record['time'] is not None:
+        parts.append('Start ' + record['time'].strftime('%H:%M:%S'))
+    if record['end_time'] is not None:
+        parts.append('End ' + record['end_time'].strftime('%H:%M:%S'))
     if record['success'] is None:
         parts.append('Running…')
     elif not record['success']:
         parts.append('Failed')
-    parts.append(record['tab_label'])
-    return '── {} ──'.format(' · '.join(parts))
+    return ' · '.join(parts)
 
 
 class ExecutionNavigation(QWidget):
@@ -80,7 +78,7 @@ class ExecutionNavigation(QWidget):
             self.selector.clear()
         else:
             record = self.output.executions[index]
-            text = execution_summary(record)
+            text = '#{} · {}'.format(index + 1, execution_summary(record))
             if index == self.selector.count():
                 self.selector.addItem(text)
                 self.selector.setCurrentIndex(index)
@@ -181,12 +179,13 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.execution_changed.emit(-1)
 
     def begin_execution(self, start, tab_label):
+        index = len(self.executions)
         cursor = QTextCursor(self.document().lastBlock())
         cursor.setKeepPositionOnInsert(True)
         if start is not None:
-            self.showMessage('── Start {} · {} ──'.format(
-                start.strftime('%H:%M:%S'), tab_label))
-        record = dict(generation=self._execution_generation, index=len(self.executions),
+            self.showMessage('#{} · Start {} · {}'.format(
+                index + 1, start.strftime('%H:%M:%S'), tab_label))
+        record = dict(generation=self._execution_generation, index=index,
                       start=cursor, end=None, time=start, end_time=None, elapsed=None, success=None,
                       tab_label=tab_label)
         self.executions.append(record)
@@ -201,7 +200,7 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         if end is not None or elapsed is not None:
             cursor = QTextCursor(block)
             cursor.setKeepPositionOnInsert(True)
-            self.showMessage(execution_summary(record) + '\n')
+            self.showMessage('#{} · {}\n'.format(record['index'] + 1, execution_summary(record)))
         else:
             if not block.text() and block.previous().isValid():
                 block = block.previous()

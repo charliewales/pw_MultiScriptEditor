@@ -2171,7 +2171,6 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         try:
             data = self._current_settings
             self.recordExecutionTime_act.setChecked(data.get('record_execution_time', True))
-            self.measureExecutionDuration_act.setChecked(data.get('measure_execution_duration', True))
             self.showExecutionNavigation_act.setChecked(data.get('show_execution_navigation', True))
             self.output_navigation.setVisible(self.showExecutionNavigation_act.isChecked())
 
@@ -2469,7 +2468,6 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
             out_wrap=out_word_wrap,
             echo_execute=echo_execute,
             record_execution_time=self.recordExecutionTime_act.isChecked(),
-            measure_execution_duration=self.measureExecutionDuration_act.isChecked(),
             show_execution_navigation=self.showExecutionNavigation_act.isChecked(),
             clear_execute=clear_execute,
             always_ontop=always_ontop,
@@ -2503,6 +2501,7 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
             show_breadcrumbs=self.showBreadcrumbs_act.isChecked(),
         )
         settings.update(data)
+        settings.pop('measure_execution_duration', None)
         if 'colors' in settings:
             del settings['colors']
         self.save_settings_requested.emit(settings)
