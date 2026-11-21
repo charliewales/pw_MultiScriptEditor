@@ -560,7 +560,9 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
 
     def showEvent(self, event):
         super(scriptEditorClass, self).showEvent(event)
-        self._apply_windows_title_bar(self._current_colors_cache)
+        colors = getattr(self, '_current_colors_cache', None)
+        if colors is not None:
+            self._apply_windows_title_bar(colors)
         data = self._current_settings
         if not data:
             self.saveSettings()

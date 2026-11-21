@@ -207,6 +207,9 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
                 block = block.previous()
             cursor = QTextCursor(block)
             cursor.setKeepPositionOnInsert(True)
+        # textChanged can clear the output while the footer is inserted.
+        if record['generation'] != self._execution_generation:
+            return
         record['end'] = cursor
         self.execution_changed.emit(record['index'])
 

@@ -18,4 +18,5 @@ CLAUDE.md
 .claude/
 tests/*
 !tests/test_output_execution_reentry.py
+!tests/test_maximized_startup.py
 .tokensave/
