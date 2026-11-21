@@ -3,7 +3,9 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
+from threading import get_ident
 from unittest import mock
 from pathlib import Path
 
@@ -80,7 +82,7 @@ class ExecutionStopTests(unittest.TestCase):
 
         QTimer.singleShot(0, nested)
         try:
-            manager.run_command(LOOP, {}, lambda text: None, lambda: None)
+            manager.run_command(LOOP.replace('1000000', '10000000'), {}, lambda text: None, lambda: None)
         except ExecutionStopped:
             stopped.append('outer')
         self.assertEqual(stopped, ['inner', 'outer'])
@@ -114,6 +116,23 @@ class ExecutionStopTests(unittest.TestCase):
         self.assertTrue(namespace['cleaned'])
         self.assertEqual(namespace['cleanup_progress'], 1999999)
 
+    def test_stop_in_helper_preserves_the_callers_long_finally_cleanup(self):
+        manager = ExecutionManager()
+
+        def helper():
+            for value in range(10000000):
+                last = value
+
+        namespace = {'helper': helper}
+        QTimer.singleShot(10, manager.request_stop)
+        code = ('try:\n    helper()\nfinally:\n'
+                '    for value in range(2000000):\n        cleanup_progress = value\n'
+                '    cleaned = True')
+        with self.assertRaises(ExecutionStopped):
+            manager.run_command(code, namespace, lambda text: None, lambda: None)
+        self.assertTrue(namespace['cleaned'])
+        self.assertEqual(namespace['cleanup_progress'], 1999999)
+
     def test_existing_trace_is_restored_after_stop(self):
         manager = ExecutionManager()
         original = sys.gettrace()
@@ -135,6 +154,134 @@ class ExecutionStopTests(unittest.TestCase):
             self.assertIn('line', events)
         finally:
             sys.settrace(original)
+
+    def test_stop_swallowed_by_qt_callback_is_retried_without_losing_cleanup(self):
+        manager = ExecutionManager()
+        namespace = {'app': self.app, 'QTimer': QTimer}
+        cleaned = []
+        errors = []
+
+        def callback():
+            try:
+                manager.request_stop()
+                until = time.monotonic() + .12
+                while time.monotonic() < until:
+                    pass
+            finally:
+                until = time.monotonic() + .08
+                while time.monotonic() < until:
+                    pass
+                cleaned.append(True)
+
+        namespace['callback'] = callback
+        code = ('QTimer.singleShot(0, callback)\napp.processEvents()\n'
+                'for value in range(3000000):\n    progress = value\ncompleted = True')
+        with mock.patch.object(sys, 'excepthook', side_effect=lambda *args: errors.append(args)) as hook:
+            with self.assertRaises(ExecutionStopped):
+                manager.run_command(code, namespace, lambda text: None, lambda: None)
+            self.assertIs(sys.excepthook, hook)
+        self.assertEqual(errors, [])
+        self.assertEqual(cleaned, [True])
+        self.assertNotIn('completed', namespace)
+
+    def test_qt_exception_hook_still_forwards_unrelated_errors(self):
+        manager = ExecutionManager()
+        errors = []
+
+        def callback():
+            raise ValueError('unrelated Qt error')
+
+        with mock.patch.object(sys, 'excepthook', side_effect=lambda *args: errors.append(args)) as hook:
+            namespace = {'app': self.app, 'QTimer': QTimer, 'callback': callback}
+            self.assertTrue(manager.run_command('QTimer.singleShot(0, callback)\napp.processEvents()',
+                                               namespace, lambda text: None, lambda: None))
+            self.assertIs(sys.excepthook, hook)
+        self.assertEqual(len(errors), 1)
+        self.assertIs(errors[0][0], ValueError)
+
+    def test_qt_swallowed_stop_in_nested_run_leaves_outer_running(self):
+        manager = ExecutionManager()
+        counts = []
+        results = []
+        errors = []
+        manager.active_count_changed.connect(counts.append)
+        namespace = {'app': self.app, 'QTimer': QTimer}
+
+        def callback():
+            manager.request_stop()
+            until = time.monotonic() + .12
+            while time.monotonic() < until:
+                pass
+
+        def nested():
+            code = 'QTimer.singleShot(0, callback)\napp.processEvents()\ninner_completed = True'
+            try:
+                manager.run_command(code, namespace, lambda text: None, lambda: None)
+            except ExecutionStopped:
+                results.append('inner')
+
+        namespace['callback'] = callback
+        QTimer.singleShot(0, nested)
+        with mock.patch.object(sys, 'excepthook', side_effect=lambda *args: errors.append(args)):
+            self.assertTrue(manager.run_command(LOOP, namespace, lambda text: None, lambda: None))
+        self.assertEqual(results, ['inner'])
+        self.assertEqual(counts, [1, 2, 1, 0])
+        self.assertNotIn('inner_completed', namespace)
+        self.assertTrue(namespace['completed'])
+        self.assertEqual(errors, [])
+
+    def test_eight_nested_executions_stop_only_innermost_and_restore_hooks(self):
+        manager = ExecutionManager()
+        counts = []
+        results = []
+        manager.active_count_changed.connect(counts.append)
+        hook = sys.excepthook
+        trace = sys.gettrace()
+
+        def nested(depth):
+            if depth < 8:
+                QTimer.singleShot(0, lambda: nested(depth + 1))
+            else:
+                QTimer.singleShot(10, manager.request_stop)
+            try:
+                result = manager.run_command(LOOP, {}, lambda text: None, lambda: None)
+            except ExecutionStopped:
+                result = 'stopped'
+            results.append((depth, result))
+
+        nested(1)
+        self.assertEqual(counts, list(range(1, 9)) + list(range(7, -1, -1)))
+        self.assertEqual(results, [(8, 'stopped')] + [(depth, True) for depth in range(7, 0, -1)])
+        self.assertIs(sys.excepthook, hook)
+        self.assertIs(sys.gettrace(), trace)
+
+    @unittest.skipUnless(hasattr(sys, 'monitoring'), 'Requires Python 3.12 monitoring')
+    def test_waiting_for_worker_does_not_monitor_every_worker_line(self):
+        monitoring = sys.monitoring
+        register = monitoring.register_callback
+        worker_events = 0
+        namespace = {}
+
+        def counted_register(tool, event, callback):
+            if callback is None:
+                return register(tool, event, None)
+
+            def counted(*args):
+                nonlocal worker_events
+                if get_ident() == namespace.get('worker_ident'):
+                    worker_events += 1
+                return callback(*args)
+
+            return register(tool, event, counted)
+
+        code = ('from threading import Thread, get_ident\n'
+                'def work():\n    global worker_ident, result\n    worker_ident = get_ident()\n'
+                '    result = 0\n    for value in range(4000000):\n        result += value\n'
+                'worker = Thread(target=work)\nworker.start()\nworker.join()')
+        with mock.patch.object(monitoring, 'register_callback', side_effect=counted_register):
+            self.assertTrue(ExecutionManager().run_command(code, namespace, lambda text: None, lambda: None))
+        self.assertEqual(namespace['result'], sum(range(4000000)))
+        self.assertEqual(worker_events, 0)
 
     @unittest.skipUnless(hasattr(sys, 'monitoring'), 'Requires Python 3.12 monitoring')
     def test_monitoring_samples_events_and_releases_its_tool_after_stop(self):
