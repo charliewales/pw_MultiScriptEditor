@@ -19,7 +19,7 @@ from vendor.Qt.QtGui import QFont
 from vendor.Qt.QtWidgets import QApplication
 
 
-LOOP = 'try:\n    for value in range(1000000):\n        last_value = value\nfinally:\n    cleaned = True\ncompleted = True'
+LOOP = 'try:\n    for value in range(3000000):\n        last_value = value\nfinally:\n    cleaned = True\ncompleted = True'
 
 
 class ExecutionStopTests(unittest.TestCase):
@@ -31,12 +31,12 @@ class ExecutionStopTests(unittest.TestCase):
         manager = ExecutionManager()
         counts = []
         manager.active_count_changed.connect(counts.append)
-        namespace = {}
+        namespace = {'start_stop_timer': lambda: QTimer.singleShot(10, manager.request_stop)}
         stdout = sys.stdout
         trace = sys.gettrace()
-        QTimer.singleShot(10, manager.request_stop)
         with self.assertRaises(ExecutionStopped):
-            manager.run_command(LOOP, namespace, lambda text: None, lambda: None)
+            manager.run_command(LOOP.replace('try:\n', 'try:\n    start_stop_timer()\n'),
+                                namespace, lambda text: None, lambda: None)
         self.assertTrue(namespace['cleaned'])
         self.assertNotIn('completed', namespace)
         self.assertEqual(counts, [1, 0])
@@ -82,7 +82,7 @@ class ExecutionStopTests(unittest.TestCase):
 
         QTimer.singleShot(0, nested)
         try:
-            manager.run_command(LOOP.replace('1000000', '10000000'), {}, lambda text: None, lambda: None)
+            manager.run_command(LOOP.replace('3000000', '10000000'), {}, lambda text: None, lambda: None)
         except ExecutionStopped:
             stopped.append('outer')
         self.assertEqual(stopped, ['inner', 'outer'])
@@ -255,6 +255,51 @@ class ExecutionStopTests(unittest.TestCase):
         self.assertIs(sys.excepthook, hook)
         self.assertIs(sys.gettrace(), trace)
 
+    @unittest.skipIf(sys.version_info >= (3, 12), 'Legacy sampling is only used before Python 3.12')
+    def test_legacy_sampling_does_not_trace_every_function_call(self):
+        namespace = {}
+        code = ('import sys\ntraced_calls = 0\n'
+                'def work(value):\n    global traced_calls\n'
+                '    if sys._getframe().f_trace is not None:\n        traced_calls += 1\n'
+                '    return value + 1\n'
+                'for value in range(100000):\n    result = work(value)')
+        with mock.patch.object(sys, 'monitoring', None, create=True):
+            self.assertTrue(ExecutionManager().run_command(code, namespace, lambda text: None, lambda: None))
+        self.assertEqual(namespace['result'], 100000)
+        self.assertLess(namespace['traced_calls'], 100)
+
+    @unittest.skipIf(sys.version_info >= (3, 12), 'Legacy sampling is only used before Python 3.12')
+    def test_legacy_sampling_stops_single_line_loop_and_preserves_finally(self):
+        manager = ExecutionManager()
+        namespace = {}
+        stdout = sys.stdout
+        trace = sys.gettrace()
+        QTimer.singleShot(60, manager.request_stop)
+        code = ('try:\n    for value in range(10000000): pass\n'
+                'finally:\n    cleaned = True\ncompleted = True')
+        with mock.patch.object(sys, 'monitoring', None, create=True):
+            with self.assertRaises(ExecutionStopped):
+                manager.run_command(code, namespace, lambda text: None, lambda: None)
+        self.assertTrue(namespace['cleaned'])
+        self.assertNotIn('completed', namespace)
+        self.assertIs(sys.stdout, stdout)
+        self.assertIs(sys.gettrace(), trace)
+
+    @unittest.skipIf(sys.version_info >= (3, 12), 'Legacy sampling is only used before Python 3.12')
+    def test_legacy_sampling_preserves_eight_nested_executions(self):
+        with mock.patch.object(sys, 'monitoring', None, create=True):
+            self.test_eight_nested_executions_stop_only_innermost_and_restore_hooks()
+
+    @unittest.skipIf(sys.version_info >= (3, 12), 'Legacy sampling is only used before Python 3.12')
+    def test_legacy_sampling_retries_qt_stop_only_in_nested_run(self):
+        with mock.patch.object(sys, 'monitoring', None, create=True):
+            self.test_qt_swallowed_stop_in_nested_run_leaves_outer_running()
+
+    @unittest.skipIf(sys.version_info >= (3, 12), 'Legacy sampling is only used before Python 3.12')
+    def test_legacy_sampling_preserves_existing_debugger_events(self):
+        with mock.patch.object(sys, 'monitoring', None, create=True):
+            self.test_existing_trace_is_restored_after_stop()
+
     @unittest.skipUnless(hasattr(sys, 'monitoring'), 'Requires Python 3.12 monitoring')
     def test_waiting_for_worker_does_not_monitor_every_worker_line(self):
         monitoring = sys.monitoring
@@ -355,8 +400,8 @@ class ExecutionStopWidgetTests(unittest.TestCase):
         states = []
         self.editor._exec_manager.active_count_changed.connect(lambda count: states.append(button.text()))
         self.assertFalse(button.isEnabled())
-        QTimer.singleShot(10, button.click)
-        self.execute(LOOP)
+        self.editor.namespace['start_stop_timer'] = lambda: QTimer.singleShot(10, button.click)
+        self.execute(LOOP.replace('try:\n', 'try:\n    start_stop_timer()\n'))
         self.assertEqual(states, ['Stop (1)', 'Stop (0)'])
         self.assertFalse(button.isEnabled())
         self.assertEqual(output.executions[-1]['success'], 'stopped')

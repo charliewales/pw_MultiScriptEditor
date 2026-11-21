@@ -63,6 +63,8 @@ class ExecutionManager(QObject):
         owner_thread = get_ident()
         execution_code = None
         armed_code = None
+        armed_frame = None
+        frame_trace = None
         arm_lock = Lock()
         unwinding = set()
 
@@ -74,6 +76,41 @@ class ExecutionManager(QObject):
                 armed_code = code
                 if code is not None:
                     monitoring.set_local_events(tool_id, code, monitoring.events.LINE | monitoring.events.JUMP)
+
+        def arm_frame(frame):
+            nonlocal armed_frame, frame_trace
+            with arm_lock:
+                if armed_frame is not None and armed_frame.f_trace is sample:
+                    armed_frame.f_trace, armed_frame.f_trace_lines = frame_trace
+                armed_frame = frame
+                frame_trace = None
+                if frame is not None:
+                    frame_trace = (frame.f_trace, frame.f_trace_lines)
+                    frame.f_trace = sample
+                    frame.f_trace_lines = True
+
+        def checkpoint(frame):
+            if self._executions[-1] is not execution:
+                return
+            ancestor = frame
+            while ancestor is not None:
+                if ancestor in unwinding:
+                    return
+                ancestor = ancestor.f_back
+            QCoreApplication.processEvents()
+            stop(frame)
+
+        def sample(frame, event, arg):
+            arm_frame(None)
+            if frame.f_trace is sample:
+                frame.f_trace = None
+            if event in ('line', 'return'):
+                checkpoint(frame)
+
+        def sampled_dispatch(frame, event, arg):
+            # Keep tracing enabled, but leave ordinary calls without local events.
+            if frame.f_code is execution_code:
+                return sample
 
         def stop(frame):
             if execution['stop']:
@@ -89,7 +126,13 @@ class ExecutionManager(QObject):
                 # Qt swallowed the control exception; retry after its callback unwinds.
                 unwinding.clear()
                 if tool_id is None:
-                    sys.settrace(trace)
+                    sys.settrace(sampled_dispatch if sampled_tracing else trace)
+                    if sampled_tracing:
+                        frame = sys._getframe()
+                        while frame is not None and frame.f_code is not execution_code:
+                            frame = frame.f_back
+                        if frame is not None:
+                            arm_frame(frame)
                 else:
                     arm(execution_code)
                 return
@@ -106,16 +149,7 @@ class ExecutionManager(QObject):
             if frame is None:
                 return
             arm(None)
-            if self._executions[-1] is not execution:
-                return
-            frame = sys._getframe(1)
-            ancestor = frame
-            while ancestor is not None:
-                if ancestor in unwinding:
-                    return
-                ancestor = ancestor.f_back
-            QCoreApplication.processEvents()
-            stop(frame)
+            checkpoint(sys._getframe(1))
 
         def pulse():
             while not pulse_done.wait(.03):
@@ -126,7 +160,10 @@ class ExecutionManager(QObject):
                         if frame in unwinding:
                             break
                         if frame.f_code is execution_code:
-                            arm(target.f_code)
+                            if tool_id is not None:
+                                arm(target.f_code)
+                            elif not target.f_code.co_filename.startswith(editor_root):
+                                arm_frame(target)
                             break
                         frame = frame.f_back
                     del frame, target
@@ -180,6 +217,8 @@ class ExecutionManager(QObject):
 
         tmp_stdout = sys.stdout
         previous_trace = sys.gettrace()
+        sampled_tracing = sys.version_info < (3, 12) and (previous_trace is None or any(
+            previous_trace is parent.get('sampled_trace') for parent in self._executions))
         previous_excepthook = sys.excepthook
         self._executions.append(execution)
         self.active_count_changed.emit(len(self._executions))
@@ -196,11 +235,16 @@ class ExecutionManager(QObject):
                     tool_id = candidate
                     break
             if tool_id is None:
-                # shortcut: older Python or occupied monitoring IDs use tracing; upgrade to Python 3.12+.
-                sys.settrace(trace)
+                if sampled_tracing:
+                    execution['sampled_trace'] = sampled_dispatch
+                    sys.settrace(sampled_dispatch)
+                else:
+                    # Preserve an external debugger's full stream of trace events.
+                    sys.settrace(trace)
             else:
                 monitoring.register_callback(tool_id, monitoring.events.LINE, monitor)
                 monitoring.register_callback(tool_id, monitoring.events.JUMP, monitor)
+            if tool_id is not None or sampled_tracing:
                 pulse_thread = Thread(target=pulse, name='MSE Stop pulse', daemon=True)
                 pulse_thread.start()
             # Nested runs can start inside the trace callback's Qt event processing.
@@ -216,14 +260,16 @@ class ExecutionManager(QObject):
             output_callback(''.join(traceback.format_exception(type(error), error, error_traceback)).rstrip())
             return False
         finally:
+            pulse_done.set()
+            if pulse_thread is not None:
+                pulse_thread.join()
             if tool_id is not None:
-                pulse_done.set()
-                if pulse_thread is not None:
-                    pulse_thread.join()
                 arm(None)
                 monitoring.register_callback(tool_id, monitoring.events.LINE, None)
                 monitoring.register_callback(tool_id, monitoring.events.JUMP, None)
                 monitoring.free_tool_id(tool_id)
+            elif sampled_tracing:
+                arm_frame(None)
             sys.settrace(previous_trace)
             if sys.excepthook is qt_exception:
                 sys.excepthook = previous_excepthook
