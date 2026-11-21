@@ -96,6 +96,79 @@ class ExecutionStopTests(unittest.TestCase):
                 self.assertIs(sys.gettrace(), trace)
                 self.assertIs(sys.excepthook, hook)
 
+    def test_repeated_qt_stdout_callbacks_keep_bounded_stack_and_individual_nested_stop(self):
+        for mode in ('normal', 'debugger', 'debugger_fallback'):
+            with self.subTest(mode=mode):
+                manager = ExecutionManager()
+                messages, outer_messages, child_messages, depths, callbacks, stopped, counts = [], [], [], [], [], [], []
+                manager.active_count_changed.connect(counts.append)
+                stdout, trace, hook = sys.stdout, sys.gettrace(), sys.excepthook
+                lines = ['line {}'.format(index) for index in range(200)]
+                clock = [0.]
+
+                def now():
+                    clock[0] += .04
+                    return clock[0]
+
+                def debugger(frame, event, arg):
+                    return debugger if frame.f_code.co_filename == '<string>' else None
+
+                def observe():
+                    frame, depth = sys._getframe(), 0
+                    while frame is not None:
+                        depth += 1
+                        frame = frame.f_back
+                    depths.append(depth)
+                    callbacks.append(len(callbacks))
+                    return callbacks[-1]
+
+                def child():
+                    namespace = {'sys': sys, 'arm': lambda: QTimer.singleShot(0, manager.request_stop)}
+                    try:
+                        manager.run_command("try:\n    arm(); sys.stdout.write('child first\\nchild second\\n')\n"
+                                            "finally:\n    print('child cleanup')",
+                                            namespace, child_messages.append, lambda: None)
+                    except ExecutionStopped:
+                        stopped.append('child')
+
+                inner = {'sys': sys, 'observe': observe, 'child': child, 'request_stop': manager.request_stop,
+                         'payload': '\n'.join(lines) + '\n'}
+                inner['schedule'] = lambda: QTimer.singleShot(0, inner['ui_callback'])
+                code = ("def ui_callback():\n    index = observe()\n"
+                        "    if index == 6:\n        child()\n"
+                        "    if index < 23:\n        schedule()\n"
+                        "    sys.stdout.write('UI {}'.format(index))\n    sys.stdout.flush()\n"
+                        "    if index == 3:\n        request_stop()\n"
+                        "try:\n    schedule(); sys.stdout.write(payload)\n"
+                        "finally:\n    print('cleanup')\ncompleted = True")
+
+                def nested():
+                    try:
+                        manager.run_command(code, inner, messages.append, lambda: None)
+                    except ExecutionStopped:
+                        stopped.append('inner')
+
+                try:
+                    if mode != 'normal':
+                        sys.settrace(debugger)
+                    with mock.patch('core.execution_manager.time.monotonic', side_effect=now):
+                        with mock.patch.object(sys, 'monitoring', None, create=True) if mode == 'debugger_fallback' else nullcontext():
+                            self.assertTrue(manager.run_command("nested()\nprint('outer resumed')",
+                                                                {'nested': nested}, outer_messages.append, lambda: None))
+                    self.assertIs(sys.gettrace(), debugger if mode != 'normal' else trace)
+                finally:
+                    sys.settrace(trace)
+                self.assertEqual(callbacks, list(range(24)))
+                self.assertLess(max(depths) - min(depths), 20, 'Qt writes accumulated recursive drains')
+                self.assertEqual(messages, lines + ['UI {}'.format(index) for index in range(24)] + ['cleanup'])
+                self.assertEqual(child_messages, ['child first', 'child second', 'child cleanup'])
+                self.assertEqual(outer_messages, ['outer resumed'])
+                self.assertEqual(stopped, ['child', 'inner'])
+                self.assertNotIn('completed', inner)
+                self.assertEqual(counts, [1, 2, 3, 2, 1, 0])
+                self.assertIs(sys.stdout, stdout)
+                self.assertIs(sys.excepthook, hook)
+
     def test_qt_reentrant_tail_preserves_order_with_nested_stop_and_debugger(self):
         for mode in ('normal', 'debugger', 'debugger_fallback'):
             debug = mode != 'normal'

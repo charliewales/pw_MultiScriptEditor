@@ -24,6 +24,7 @@ class StdoutProxy:
         self.next_events = 0
         self.pending = ''
         self.lines = deque()
+        self.draining = False
         self.buffer_lock = Lock()
 
     def write(self, text):
@@ -37,17 +38,30 @@ class StdoutProxy:
         self._drain(sys._getframe(1))
 
     def _drain(self, frame, process_events=True):
-        while True:
+        with self.buffer_lock:
+            if self.draining:
+                return
+            self.draining = True
+        cancellation = None
+        try:
+            while True:
+                with self.buffer_lock:
+                    if not self.lines:
+                        self.draining = False
+                        break
+                    line = self.lines.popleft()
+                try:
+                    self._publish(line, frame, process_events)
+                except ExecutionStopped as error:
+                    # Finish accepted output without recursively entering another drain.
+                    if cancellation is None:
+                        cancellation = error
+        except BaseException:
             with self.buffer_lock:
-                if not self.lines:
-                    return
-                line = self.lines.popleft()
-            try:
-                self._publish(line, frame, process_events)
-            except ExecutionStopped:
-                # The unwinding guard keeps event processing safe while draining accepted lines.
-                self._drain(frame, process_events)
-                raise
+                self.draining = False
+            raise
+        if cancellation is not None:
+            raise cancellation
 
     def _publish(self, text, frame, process_events=True):
         self.write_func(text)
@@ -58,12 +72,11 @@ class StdoutProxy:
                 self.checkpoint(frame)
 
     def flush(self, process_events=True):
-        frame = sys._getframe(1)
-        self._drain(frame, process_events)
         with self.buffer_lock:
-            text, self.pending = self.pending, ''
-        if text:
-            self._publish(text, frame, process_events)
+            if self.pending:
+                self.lines.append(self.pending)
+                self.pending = ''
+        self._drain(sys._getframe(1), process_events)
 
 
 class ExecutionManager(QObject):
