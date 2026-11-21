@@ -160,6 +160,48 @@ class AutocompleteProcessTests(unittest.TestCase):
         QTest.keyClicks(self.edit, 'i')
         self.until(lambda: self.edit.completer.isVisible())
 
+    def test_get_first_argument_keys_with_default_and_static_dictionary(self):
+        self.window.namespace = {'config': {'alpha': 1}}
+        for source in ("config.get('a", 'config.get("a',
+                       "config = {'alpha': 1}\nconfig.get('a"):
+            with self.subTest(source=source):
+                self.prepare(source + "', None)")
+                cursor = self.edit.textCursor()
+                cursor.setPosition(len(source))
+                self.edit.setTextCursor(cursor)
+                QTest.keyClicks(self.edit, 'l')
+                self.until(lambda: self.edit.completer.isVisible())
+                self.assertIn('alpha', self.edit.completer.item(0).text())
+        for source in ("config.get('alpha', 'a", "print('a"):
+            self.prepare(source)
+            with patch.object(self.window._presenter, 'request_autocomplete') as request:
+                QTest.keyClicks(self.edit, 'l')
+                self.pump(.3)
+                request.assert_not_called()
+
+    def test_get_empty_argument_manual_completion_requires_dictionary(self):
+        for namespace, source in (
+            ({'config': {'alpha': 1}}, 'config.get('),
+            ({}, "config = {'alpha': 1}\nconfig.get("),
+        ):
+            self.window.namespace = namespace
+            self.prepare(source + ')')
+            cursor = self.edit.textCursor()
+            cursor.setPosition(len(source))
+            self.edit.setTextCursor(cursor)
+            QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+            self.until(lambda: self.edit.completer.isVisible())
+            self.assertIn('alpha', self.edit.completer.item(0).text())
+        class Other:
+            def get(self, key):
+                raise AssertionError('Must not execute get')
+        self.window.namespace = {'config': Other()}
+        for source in ('config.get(', "config.get('al"):
+            self.prepare(source)
+            QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+            self.pump(.4)
+            self.assertFalse(self.edit.completer.isVisible())
+
     def test_filter_cost_does_not_grow_with_document_lines(self):
         for lines in (1000, 5000, 15000):
             self.prepare('x = 123\n' * lines + 'pr')

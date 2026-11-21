@@ -172,6 +172,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         if state in (1, 2):
             source = ("'''" if state == 1 else '"""') + source
         end = (1, len(source))
+        key_get = re.search(r'''\.get\(\s*['"][^'"\n]*$''', source)
         previous = None
         try:
             for token in tokenize.generate_tokens(io.StringIO(source).readline):
@@ -179,7 +180,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                     if token.start[0] == 1:
                         return
                 if token.type == tokenize.ERRORTOKEN and token.string in ('"', "'"):
-                    if previous is None or previous.string != '[':
+                    if not key_get and (previous is None or previous.string != '['):
                         return
                     break
                 if token.type == tokenize.STRING and token.end == end:
@@ -192,7 +193,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         except (tokenize.TokenError, IndentationError) as error:
             # An unfinished multiline string is prose; unfinished brackets are code.
             if 'multi-line string' in str(error) or 'unterminated string' in str(error):
-                if not re.search(r'''\[\s*['"][^'"\n]*$''', source):
+                if not key_get and not re.search(r'''\[\s*['"][^'"\n]*$''', source):
                     return
         if self.textCursor().hasSelection():
             return

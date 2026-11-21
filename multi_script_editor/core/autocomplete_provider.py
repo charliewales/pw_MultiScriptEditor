@@ -172,6 +172,30 @@ class AutocompleteProvider:
         Returns a list of CompletionItem objects.
         """
         comp_items = []
+        lines = text.split('\n')
+        before = lines[line - 1][:column]
+        key_call = re.search(r'''\.get\(\s*(?:['"][^'"\n]*)?$''', before)
+        if key_call:
+            receiver = before[:key_call.start()]
+            name = re.search(r'\b([A-Za-z_]\w*)$', receiver)
+            live = name and namespace and name.group(1) in namespace
+            is_dict = isinstance(namespace[name.group(1)], dict) if live else False
+            if not live and not runtime_only:
+                try:
+                    inferred = self._get_jedi().Script(code=text).infer(
+                        line=line, column=key_call.start())
+                    is_dict = bool(inferred) and all(
+                        item.full_name == 'builtins.dict' for item in inferred)
+                except Exception:
+                    is_dict = False
+            if not is_dict:
+                return []
+            # Analyze the equivalent subscript without executing the method.
+            argument = before[key_call.start():].split('(', 1)[1].lstrip()
+            replacement = '[' + argument
+            lines[line - 1] = before[:key_call.start()] + replacement
+            text = '\n'.join(lines[:line])
+            column = len(lines[line - 1])
         context_completer = False
 
         preferred_quote = "'" if prefer_single_quotes else '"'
