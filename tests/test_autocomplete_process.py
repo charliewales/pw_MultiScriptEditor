@@ -11,7 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
 
 from vendor import Qt as qt
-from vendor.Qt.QtCore import QProcess, QTimer, Qt
+from vendor.Qt.QtCore import QObject, QProcess, QTimer, Qt
 from vendor.Qt.QtGui import QTextCursor
 from vendor.Qt.QtWidgets import QApplication
 from core.autocomplete_process import AutocompleteProcess
@@ -20,6 +20,47 @@ from multi_script_editor import managers
 from scriptEditor import scriptEditorClass
 
 QTest = importlib.import_module(qt.__binding__ + '.QtTest').QTest
+
+
+class ExternalModuleWorkerTests(unittest.TestCase):
+    def test_pythonpath_modules_are_analyzed_without_polluting_worker_startup(self):
+        app = QApplication.instance() or QApplication([])
+        parent = QObject()
+        service = AutocompleteProcess(parent)
+        errors = []
+        service.failed.connect(errors.append)
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            marker = folder / 'executed.txt'
+            side_effect = 'open(%r, "w").close()\n' % str(marker)
+            (folder / 'sitecustomize.py').write_text(side_effect)
+            (folder / 'external_pipeline_probe.py').write_text(
+                side_effect + 'def external_function():\n    pass\n')
+            with patch.dict(os.environ, PYTHONPATH=directory,
+                            PYTHONHOME=str(folder / 'invalid_python_home')):
+                try:
+                    for text, expected in (
+                        ('import external_pipeline_pr', 'external_pipeline_probe'),
+                        ('import external_pipeline_probe\nexternal_pipeline_probe.external_f',
+                         'external_function'),
+                    ):
+                        responses = []
+                        service.submit(dict(text=text, line=text.count('\n') + 1,
+                                            column=len(text.split('\n')[-1]), fuzzy=False),
+                                       responses.append)
+                        deadline = time.perf_counter() + 10
+                        while not responses and time.perf_counter() < deadline:
+                            app.processEvents()
+                            time.sleep(.001)
+                        self.assertFalse(errors)
+                        self.assertTrue(responses, 'Worker did not reply')
+                        self.assertIn(expected, [item.name for item in responses[0]])
+                    environment = service.process.processEnvironment()
+                    self.assertFalse(environment.contains('PYTHONPATH'))
+                    self.assertFalse(environment.contains('PYTHONHOME'))
+                    self.assertFalse(marker.exists())
+                finally:
+                    service.close()
 
 
 class AutocompleteProcessTests(unittest.TestCase):

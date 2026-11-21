@@ -63,6 +63,11 @@ class AutocompleteProcess(QObject):
                 items.append(item)
             callback(items)
 
+        # Analysis paths are data, never the worker's interpreter search path.
+        search_paths = [os.path.abspath(path) for path in sys.path if isinstance(path, str)]
+        search_paths.extend(os.path.abspath(path) for path in
+                            os.environ.get('PYTHONPATH', '').split(os.pathsep) if path)
+        arguments = dict(arguments, search_paths=search_paths)
         self._pending = (dict(id=ticket, kind='complete', arguments=arguments), completed)
         self._closing = False
         if self.process.state() == QProcess.NotRunning:

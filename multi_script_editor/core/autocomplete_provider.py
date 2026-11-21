@@ -1,4 +1,5 @@
 import ast
+import os
 import re
 import sys
 
@@ -166,7 +167,7 @@ class AutocompleteProvider:
             ))
         return items
 
-    def get_completions(self, text, line, column, namespace=None, fuzzy=True, context=None, prefer_single_quotes=False, runtime_only=False, static_only=False):
+    def get_completions(self, text, line, column, namespace=None, fuzzy=True, context=None, prefer_single_quotes=False, runtime_only=False, static_only=False, search_paths=None):
         """
         Returns a list of CompletionItem objects.
         """
@@ -244,6 +245,8 @@ class AutocompleteProvider:
         if not context_completer:
             jedi = self._get_jedi()
             project = None
+            if search_paths is not None:
+                project = jedi.Project(os.getcwd(), added_sys_path=search_paths)
             
             # Prepend autoImports if necessary
             offs = 0
