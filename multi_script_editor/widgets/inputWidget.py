@@ -1,5 +1,7 @@
 import os
+import io
 import re
+import tokenize
 import webbrowser
 from bisect import bisect_right
 
@@ -161,6 +163,31 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self._cancel_pending_autocomplete()
 
     def _schedule_autocomplete(self):
+        source = self._document_text()[:self.textCursor().position()]
+        previous = None
+        try:
+            for token in tokenize.generate_tokens(io.StringIO(source).readline):
+                if token.type == tokenize.COMMENT:
+                    if token.start[0] == source.count('\n') + 1:
+                        return
+                if token.type == tokenize.ERRORTOKEN and token.string in ('"', "'"):
+                    if previous is None or previous.string != '[':
+                        return
+                    break
+                if token.type == tokenize.STRING and token.end == (
+                        source.count('\n') + 1, len(source.rsplit('\n', 1)[-1])):
+                    return
+                if token.type == tokenize.NUMBER and token.end == (
+                        source.count('\n') + 1, len(source.rsplit('\n', 1)[-1])):
+                    return
+                if token.type not in (tokenize.INDENT, tokenize.DEDENT, tokenize.NL,
+                                      tokenize.NEWLINE, tokenize.ENDMARKER):
+                    previous = token
+        except (tokenize.TokenError, IndentationError) as error:
+            # An unfinished multiline string is prose; unfinished brackets are code.
+            if 'multi-line string' in str(error) or 'unterminated string' in str(error):
+                if not re.search(r'''\[\s*['"][^'"\n]*$''', source):
+                    return
         if self.textCursor().hasSelection():
             return
         if getattr(self, '_suppress_autocomplete', False):
@@ -1223,6 +1250,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
     def keyPressEvent(self, event):
         revision = self.document().revision()
+        replacing_selection = self.textCursor().hasSelection()
         # unsuppress autocomplete if alphanumeric or dot/underscore
         text = event.text()
         if text and (text.isalnum() or text in ['.', '_']):
@@ -1424,13 +1452,17 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         if (
             text and (text.isalnum() or text in ['.', '_'])
             and self.document().revision() != revision
+            and not replacing_selection
         ):
             self._schedule_autocomplete()
 
     def inputMethodEvent(self, event):
+        revision = self.document().revision()
+        replacing_selection = self.textCursor().hasSelection()
         QPlainTextEdit.inputMethodEvent(self, event)
         text = event.commitString()
-        if text and (text[-1].isalnum() or text[-1] in '._'):
+        if (text and (text[-1].isalnum() or text[-1] in '._')
+                and self.document().revision() != revision and not replacing_selection):
             self._suppress_autocomplete = False
             self._schedule_autocomplete()
 

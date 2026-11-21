@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_edito
 
 from vendor import Qt as qt
 from vendor.Qt.QtCore import QObject, QProcess, QTimer, Qt
-from vendor.Qt.QtGui import QTextCursor
+from vendor.Qt.QtGui import QTextCursor, QInputMethodEvent
 from vendor.Qt.QtWidgets import QApplication
 from core.autocomplete_process import AutocompleteProcess
 from core.autocomplete_provider import CompletionItem
@@ -103,6 +103,57 @@ class AutocompleteProcessTests(unittest.TestCase):
             self.app.processEvents()
             time.sleep(.001)
         self.assertTrue(condition())
+
+    def test_prose_and_numeric_typing_never_requests_completion(self):
+        for source, typed in (
+            ('# pr', 'i'), ('value = "pr', 'i'), ("value = 'pr", 'i'),
+            ('"""documentation\npr', 'i'), ('value = 12', '3'),
+            ('value = 1.', '2'),
+        ):
+            with self.subTest(source=source):
+                self.prepare(source)
+                with patch.object(self.window._presenter, 'request_autocomplete') as request:
+                    QTest.keyClicks(self.edit, typed)
+                    self.pump(.3)
+                    request.assert_not_called()
+                    self.assertFalse(self.edit.completer.isVisible())
+
+    def test_replacing_selection_and_empty_ime_do_not_request_completion(self):
+        for ime in (False, True):
+            with self.subTest(ime=ime):
+                self.prepare('print')
+                cursor = self.edit.textCursor()
+                cursor.select(QTextCursor.WordUnderCursor)
+                self.edit.setTextCursor(cursor)
+                with patch.object(self.window._presenter, 'request_autocomplete') as request:
+                    if ime:
+                        event = QInputMethodEvent()
+                        event.setCommitString('pr')
+                        QApplication.sendEvent(self.edit, event)
+                    else:
+                        QTest.keyClicks(self.edit, 'p')
+                    self.pump(.3)
+                    request.assert_not_called()
+                    self.assertFalse(self.edit.completer.isVisible())
+        self.prepare('pr')
+        with patch.object(self.window._presenter, 'request_autocomplete') as request:
+            QApplication.sendEvent(self.edit, QInputMethodEvent())
+            self.pump(.3)
+            request.assert_not_called()
+
+    def test_dictionary_keys_and_normal_ime_still_complete(self):
+        self.window.namespace = {'config': {'alpha': 1}}
+        self.window.fuzzy_autocomplete_act.setChecked(False)
+        for quote in ("'", '"'):
+            self.prepare('config[' + quote + 'a')
+            QTest.keyClicks(self.edit, 'l')
+            self.until(lambda: self.edit.completer.isVisible())
+            self.assertIn('alpha', str(self.edit.completer.item(0).text()))
+        self.prepare('pr')
+        event = QInputMethodEvent()
+        event.setCommitString('i')
+        QApplication.sendEvent(self.edit, event)
+        self.until(lambda: self.edit.completer.isVisible())
 
     def test_executable_accepts_maya_python_and_rejects_store_alias(self):
         with patch.object(sys, 'executable', r'C:\maya\bin\mayapy.exe'), \
