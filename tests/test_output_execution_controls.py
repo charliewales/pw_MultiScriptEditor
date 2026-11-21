@@ -11,7 +11,6 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
 
 from scriptEditor import scriptEditorClass
-from vendor.Qt import __binding__
 from vendor.Qt.QtCore import QPoint, Qt
 from vendor.Qt.QtWidgets import QApplication
 
@@ -98,7 +97,7 @@ class OutputExecutionControlsTests(unittest.TestCase):
         self.assertIn('2 active', stop.toolTip())
         self.assertEqual(stop.geometry(), geometry)
         image = stop.icon().pixmap(stop.iconSize()).toImage()
-        if self.app.platformName() != 'offscreen' or __binding__ != 'PySide2':
+        if self.app.platformName() != 'offscreen':
             self.assertNotEqual(image, idle_image)
         self.assertTrue(any(image.pixelColor(x, y).red() > 180 and image.pixelColor(x, y).green() < 120
                             for x in range(image.width()) for y in range(image.height())))
