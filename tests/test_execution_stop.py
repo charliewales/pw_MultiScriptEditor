@@ -54,6 +54,47 @@ class ExecutionStopTests(unittest.TestCase):
         self.assertEqual(messages, ['index {}'.format(index) for index in range(5)])
         self.assertEqual(checkpoints, [1, 4])
 
+    def test_qt_stop_during_multiline_write_preserves_lines_and_only_stops_current_run(self):
+        for nested in (False, True):
+            with self.subTest(nested=nested):
+                manager = ExecutionManager()
+                messages, outer_messages, counts, callbacks, stopped = [], [], [], [], []
+                manager.active_count_changed.connect(counts.append)
+                stdout, trace, hook = sys.stdout, sys.gettrace(), sys.excepthook
+
+                def stop_from_qt():
+                    callbacks.append(list(messages))
+                    sys.stdout.write('UI diagnostic\n')
+                    manager.request_stop()
+
+                namespace = {'sys': sys, 'schedule': lambda: QTimer.singleShot(0, stop_from_qt)}
+                code = ("try:\n    schedule(); sys.stdout.write('first\\nsecond\\n\\nthird\\n')\n"
+                        "finally:\n    print('cleanup')\ncompleted = True")
+
+                def run_inner():
+                    try:
+                        manager.run_command(code, namespace, messages.append, lambda: None)
+                    except ExecutionStopped:
+                        stopped.append('inner')
+
+                if nested:
+                    outer = {'run_inner': run_inner}
+                    self.assertTrue(manager.run_command(
+                        "run_inner()\nprint('outer resumed')\ncompleted = True",
+                        outer, outer_messages.append, lambda: None))
+                    self.assertTrue(outer['completed'])
+                    self.assertEqual(outer_messages, ['outer resumed'])
+                else:
+                    run_inner()
+                self.assertEqual(callbacks, [['first']])
+                self.assertEqual(messages, ['first', 'UI diagnostic', 'second', '', 'third', 'cleanup'])
+                self.assertEqual(stopped, ['inner'])
+                self.assertNotIn('completed', namespace)
+                self.assertEqual(counts, [1, 2, 1, 0] if nested else [1, 0])
+                self.assertIs(sys.stdout, stdout)
+                self.assertIs(sys.gettrace(), trace)
+                self.assertIs(sys.excepthook, hook)
+
     def test_qt_stdout_write_during_finally_keeps_every_cleanup_line(self):
         manager = ExecutionManager()
         messages = []

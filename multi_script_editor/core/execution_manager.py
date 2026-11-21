@@ -32,8 +32,14 @@ class StdoutProxy:
             lines = self.pending.split('\n')
             self.pending = lines.pop()
         frame = sys._getframe(1)
-        for line in lines:
-            self._publish(line, frame)
+        for index, line in enumerate(lines):
+            try:
+                self._publish(line, frame)
+            except ExecutionStopped:
+                # Drain accepted lines before cancellation enters the script's finally.
+                for remaining in lines[index + 1:]:
+                    self._publish(remaining, frame, process_events=False)
+                raise
 
     def _publish(self, text, frame, process_events=True):
         self.write_func(text)
