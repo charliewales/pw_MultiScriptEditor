@@ -16,14 +16,22 @@ class ExecutionStopped(BaseException):
 
 
 class StdoutProxy:
-    def __init__(self, write_func):
+    def __init__(self, write_func, checkpoint=None):
         self.write_func = write_func
+        self.checkpoint = checkpoint
+        self.owner_thread = get_ident()
+        self.next_events = 0
         self.skip = False
 
     def write(self, text):
         if not self.skip:
             stripped_text = text.rstrip('\n')
             self.write_func(stripped_text)
+            if self.checkpoint is not None and get_ident() == self.owner_thread:
+                now = time.monotonic()
+                if now >= self.next_events:
+                    self.next_events = now + .03
+                    self.checkpoint(sys._getframe(1))
         self.skip = not self.skip
 
     def flush(self):
@@ -222,7 +230,7 @@ class ExecutionManager(QObject):
         previous_excepthook = sys.excepthook
         self._executions.append(execution)
         self.active_count_changed.emit(len(self._executions))
-        sys.stdout = StdoutProxy(output_callback)
+        sys.stdout = StdoutProxy(output_callback, checkpoint)
 
         try:
             sys.excepthook = qt_exception

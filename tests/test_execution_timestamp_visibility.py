@@ -55,7 +55,7 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
                          '#1 · {} · Elapsed 00:00:01.250 · Start 14:32:10 · End 14:32:11'.format(label))
         nav.start_button.click()
         self.assertEqual(self.editor.out.textCursor().block().text(), "print('result')")
-        nav.end_button.click()
+        nav.selector.activated.emit(nav.selector.currentIndex())
         self.assertEqual(self.editor.out.textCursor().block().text(), 'result')
 
     def test_visibility_toggle_only_changes_messages_for_subsequent_runs(self):

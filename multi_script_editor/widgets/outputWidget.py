@@ -3,10 +3,10 @@ import time
 
 from core.base_text_widget import BaseTextWidgetMixin, configure_tab_stops
 from core.settings_model import SettingsModel
-from vendor.Qt.QtCore import QEvent, Qt, QTimer, Signal
+from vendor.Qt.QtCore import QEvent, QRectF, QSize, Qt, QTimer, Signal
 from icons import icons
-from vendor.Qt.QtGui import QColor, QFont, QIcon, QTextCursor, QTextDocument, QTextFormat
-from vendor.Qt.QtWidgets import QAction, QComboBox, QHBoxLayout, QPlainTextEdit, QTextEdit, QToolButton, QWidget
+from vendor.Qt.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPalette, QPixmap, QTextCursor, QTextDocument, QTextFormat
+from vendor.Qt.QtWidgets import QAction, QComboBox, QHBoxLayout, QPlainTextEdit, QStyle, QTextEdit, QToolButton, QWidget
 from widgets.pythonSyntax import design, syntaxHighLighter
 
 font_name = 'monospace'
@@ -32,25 +32,84 @@ def execution_summary(record):
     return ' · '.join(parts)
 
 
+class ExecutionStopButton(QToolButton):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.active_count = 0
+        self.setAutoRaise(True)
+        self.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        self.setIconSize(QSize(22, 22))
+        self.set_active_count(0)
+
+    def set_active_count(self, count):
+        self.active_count = count
+        self.setText(str(count))
+        self.setEnabled(count > 0)
+        tip = 'Stop current execution ({} active); paused executions will continue'.format(count)
+        self.setToolTip(tip)
+        self.setStatusTip(tip)
+        self.setAccessibleName(tip)
+        self._refresh_icon()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if hasattr(self, 'active_count') and event.type() in (QEvent.FontChange, QEvent.PaletteChange, QEvent.StyleChange):
+            self._refresh_icon()
+
+    def _refresh_icon(self):
+        base_icon = QIcon(icons['stop_execution'])
+        if self.active_count <= 0:
+            self.setIcon(base_icon)
+            return
+        icon = QIcon()
+        size = self.iconSize()
+        text = str(self.active_count)
+        font = QFont(self.font())
+        font.setBold(True)
+        bounds = QFontMetrics(font).boundingRect(text)
+        inner_width = max(1, size.width() - 10)
+        inner_height = max(1, size.height() - 10)
+        factor = min(1., inner_width / max(1, bounds.width()), inner_height / max(1, bounds.height()))
+        if font.pixelSize() > 0:
+            font.setPixelSize(max(1, int(font.pixelSize() * factor)))
+        else:
+            font.setPointSizeF(max(1., font.pointSizeF() * factor))
+        source = QPixmap(icons['stop_execution'])
+        text_color = self.palette().color(QPalette.ButtonText)
+        for scale in (1, 2, 3):
+            pixmap = QPixmap(size * scale)
+            pixmap.setDevicePixelRatio(scale)
+            pixmap.fill(Qt.transparent)
+            painter = QPainter(pixmap)
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setRenderHint(QPainter.SmoothPixmapTransform)
+            scaled = source.scaled(size * scale, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            scaled.setDevicePixelRatio(scale)
+            painter.drawPixmap(0, 0, scaled)
+            painter.setPen(text_color)
+            painter.setFont(font)
+            painter.drawText(QRectF(0, 0, size.width(), size.height()), Qt.AlignCenter, text)
+            painter.end()
+            icon.addPixmap(pixmap, QIcon.Normal)
+        self.setIcon(icon)
+
+
 class ExecutionNavigation(QWidget):
     def __init__(self, output):
         super().__init__(output)
         self.output = output
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(2, 2, 2, 2)
+        layout.setContentsMargins(6, 3, 6, 3)
         self.previous_button = QToolButton(self)
         self.next_button = QToolButton(self)
         self.start_button = QToolButton(self)
-        self.end_button = QToolButton(self)
         for button, text, tip, callback in (
             (self.previous_button, '', 'Go to the previous execution',
              lambda: self.selector.setCurrentIndex(self.selector.currentIndex() - 1)),
             (self.next_button, '', 'Go to the next execution',
              lambda: self.selector.setCurrentIndex(self.selector.currentIndex() + 1)),
-            (self.start_button, 'Start', 'Go to the start of the selected execution',
+            (self.start_button, '', 'Go to the start of the selected execution',
              lambda: self.output.jump_to_execution(self.selector.currentIndex())),
-            (self.end_button, 'End', 'Go to the end of the selected execution',
-             lambda: self.output.jump_to_execution(self.selector.currentIndex(), end=True)),
         ):
             button.setText(text)
             button.setToolTip(tip)
@@ -59,18 +118,19 @@ class ExecutionNavigation(QWidget):
             button.clicked.connect(callback)
         self.previous_button.setArrowType(Qt.UpArrow)
         self.next_button.setArrowType(Qt.DownArrow)
+        self.start_button.setIcon(self.style().standardIcon(QStyle.SP_MediaSkipBackward))
         self.selector = QComboBox(self)
         self.selector.setMinimumContentsLength(12)
         self.selector.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.selector.setToolTip('Select an execution to navigate to its start')
+        self.selector.setToolTip('Select an execution to navigate to its end')
         self.selector.setStatusTip(self.selector.toolTip())
         self.selector.setAccessibleName('Output executions')
         layout.addWidget(self.previous_button)
         layout.addWidget(self.next_button)
         layout.addWidget(self.selector, 1)
         layout.addWidget(self.start_button)
-        layout.addWidget(self.end_button)
         self.selector.currentIndexChanged.connect(self._select_execution)
+        self.selector.activated.connect(self._select_execution)
         output.execution_changed.connect(self._update_execution)
         self._update_buttons()
 
@@ -90,7 +150,7 @@ class ExecutionNavigation(QWidget):
         self._update_buttons()
 
     def _select_execution(self, index):
-        self.output.jump_to_execution(index)
+        self.output.jump_to_execution(index, end=True)
         self._update_buttons()
 
     def _update_buttons(self):
@@ -99,7 +159,6 @@ class ExecutionNavigation(QWidget):
         self.previous_button.setEnabled(index > 0)
         self.next_button.setEnabled(0 <= index < self.selector.count() - 1)
         self.start_button.setEnabled(index >= 0)
-        self.end_button.setEnabled(index >= 0 and self.output.executions[index]['end'] is not None)
 
 
 class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
@@ -137,19 +196,15 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.selectionChanged.connect(self._on_selection_changed)
         self.execution_navigation = ExecutionNavigation(self)
         self.execution_navigation.installEventFilter(self)
-        self.stop_button = QToolButton(self)
-        self.stop_button.setText('Stop (0)')
-        self.stop_button.setEnabled(False)
-        self.stop_button.setToolTip('Stop the current execution; paused executions will continue')
-        self.stop_button.setStatusTip(self.stop_button.toolTip())
-        self.stop_button.setAccessibleName('Stop current execution')
+        self.stop_button = ExecutionStopButton(self)
+        self.stop_button.hide()
         self.stop_button.clicked.connect(self.stop_requested)
+        self.horizontalScrollBar().installEventFilter(self)
+        self.verticalScrollBar().installEventFilter(self)
         self.sync_navigation_font()
 
     def set_active_execution_count(self, count):
-        self.stop_button.setText('Stop ({})'.format(count))
-        self.stop_button.setEnabled(count > 0)
-        self._layout_execution_navigation()
+        self.stop_button.set_active_count(count)
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -172,6 +227,8 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
             self._layout_execution_navigation()
 
     def eventFilter(self, watched, event):
+        if watched in (self.horizontalScrollBar(), self.verticalScrollBar()) and event.type() in (QEvent.Show, QEvent.Hide):
+            self._layout_execution_navigation()
         if watched is getattr(self, 'execution_navigation', None) and event.type() in (
                 QEvent.LayoutRequest, QEvent.FontChange, QEvent.StyleChange,
                 QEvent.Show, QEvent.Hide):
@@ -181,13 +238,12 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
     def _layout_execution_navigation(self):
         navigation = self.execution_navigation
         height = 0 if navigation.isHidden() else navigation.sizeHint().height()
-        bottom = self.stop_button.sizeHint().height() + 4
-        if self.viewportMargins().top() != height or self.viewportMargins().bottom() != bottom:
-            self.setViewportMargins(0, height, 0, bottom)
+        bottom = 0 if self.horizontalScrollBar().isVisibleTo(self) else self.horizontalScrollBar().sizeHint().height()
+        right = 0 if self.verticalScrollBar().isVisibleTo(self) else self.verticalScrollBar().sizeHint().width()
+        if self.viewportMargins().top() != height or self.viewportMargins().bottom() != bottom or self.viewportMargins().right() != right:
+            self.setViewportMargins(0, height, right, bottom)
         viewport = self.viewport().geometry()
         navigation.setGeometry(viewport.left(), viewport.top() - height, viewport.width(), height)
-        width = self.stop_button.sizeHint().width()
-        self.stop_button.setGeometry(viewport.right() - width + 1, viewport.bottom() + 3, width, bottom - 4)
 
     def clear(self):
         self._execution_generation += 1
@@ -237,6 +293,11 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         if not 0 <= index < len(self.executions):
             return
         cursor = self.executions[index]['end' if end else 'start']
+        if cursor is None and end and self.executions[index]['success'] is None:
+            block = self.document().lastBlock()
+            if not block.text() and block.previous().isValid():
+                block = block.previous()
+            cursor = QTextCursor(block)
         if cursor is None:
             return
         cursor = QTextCursor(cursor.block())

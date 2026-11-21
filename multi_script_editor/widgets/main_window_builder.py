@@ -138,6 +138,12 @@ class ScriptEditorUIBuilder:
         editor.recordExecutionTime_act.toggled.connect(editor.saveSettings)
 
         editor.output_navigation = editor.out.execution_navigation
+        editor.out.stop_button.setIconSize(editor.toolBar.iconSize())
+        editor.stopExecution_act = editor.toolBar.insertWidget(editor.execAll_act, editor.out.stop_button)
+        editor.stopExecution_act.setStatusTip('Stop the current execution; paused executions will continue')
+        editor.stopExecution_act.setVisible(True)
+        editor.out.stop_button.set_active_count(0)
+        editor.out.stop_button.show()
         editor.showExecutionNavigation_act = QAction('Execution navigation', editor)
         editor.showExecutionNavigation_act.setObjectName('showExecutionNavigation_act')
         editor.showExecutionNavigation_act.setCheckable(True)
@@ -147,9 +153,12 @@ class ScriptEditorUIBuilder:
         editor.showExecutionNavigation_act.toggled.connect(editor.output_navigation.setVisible)
         editor.showExecutionNavigation_act.toggled.connect(editor.saveSettings)
         view_actions = editor.view_menu.actions()
-        output_index = view_actions.index(editor.outputBottom_act)
-        for action in (editor.showExecutionNavigation_act, editor.recordExecutionTime_act):
-            editor.view_menu.insertAction(view_actions[output_index + 1], action)
+        output_index = view_actions.index(editor.showOutput_act)
+        output_botton_index = view_actions.index(editor.outputBottom_act)
+
+        editor.view_menu.insertAction(view_actions[output_index], editor.showExecutionNavigation_act)
+        editor.view_menu.insertAction(view_actions[output_botton_index + 1], editor.recordExecutionTime_act)
+
         configure(editor.clear_exec_act, editor.show_clear_exec, shortcut='Ctrl+Alt+C', context=Qt.WindowShortcut, checkable=True)
         configure(editor.whitespace_act, editor.render_whitespace, shortcut='Ctrl+Shift+W', context=Qt.WindowShortcut, checkable=True)
         configure(editor.out_wordWrap_act, editor.out.wordWrap, shortcut='Ctrl+Alt+W', context=Qt.WindowShortcut, checkable=True)

@@ -5,16 +5,16 @@ import sys
 import tempfile
 import time
 import unittest
-from threading import get_ident
+from threading import Thread, get_ident
 from unittest import mock
 from pathlib import Path
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
 
-from core.execution_manager import ExecutionManager, ExecutionStopped
+from core.execution_manager import ExecutionManager, ExecutionStopped, StdoutProxy
 from scriptEditor import scriptEditorClass
-from vendor.Qt.QtCore import QTimer
+from vendor.Qt.QtCore import QEvent, QObject, QTimer
 from vendor.Qt.QtGui import QFont
 from vendor.Qt.QtWidgets import QApplication
 
@@ -42,6 +42,28 @@ class ExecutionStopTests(unittest.TestCase):
         self.assertEqual(counts, [1, 0])
         self.assertIs(sys.stdout, stdout)
         self.assertIs(sys.gettrace(), trace)
+
+    def test_stdout_checkpoints_are_throttled_without_dropping_messages(self):
+        messages = []
+        checkpoints = []
+        proxy = StdoutProxy(messages.append, lambda frame: checkpoints.append(len(messages)))
+        with mock.patch('core.execution_manager.time.monotonic', side_effect=[0., .01, .02, .03, .04]):
+            for index in range(5):
+                proxy.write('index {}'.format(index))
+                proxy.write('\n')
+        self.assertEqual(messages, ['index {}'.format(index) for index in range(5)])
+        self.assertEqual(checkpoints, [1, 4])
+
+    def test_stdout_checkpoints_stay_on_execution_thread(self):
+        checkpoints = []
+        proxy = StdoutProxy(lambda text: None, lambda frame: checkpoints.append(get_ident()))
+        worker = Thread(target=lambda: proxy.write('worker'))
+        worker.start()
+        worker.join()
+        self.assertEqual(checkpoints, [])
+        proxy.write('\n')
+        proxy.write('owner')
+        self.assertEqual(checkpoints, [get_ident()])
 
     def test_stop_only_inner_execution_and_resume_outer(self):
         manager = ExecutionManager()
@@ -394,15 +416,49 @@ class ExecutionStopWidgetTests(unittest.TestCase):
     def execute(self, code):
         self.editor.execute_command_requested.emit(code, False, False)
 
+    def test_prints_repaint_and_stop_while_large_loop_is_running(self):
+        self.editor.show()
+        self.app.processEvents()
+        output = self.editor.out
+        painted = []
+        partial = []
+        editor = self.editor
+
+        class PaintProbe(QObject):
+            def eventFilter(self, watched, event):
+                if event.type() == QEvent.Paint and editor._exec_manager._executions:
+                    if 'index 0\n' in output.toPlainText():
+                        painted.append(True)
+                return False
+
+        probe = PaintProbe(output)
+        output.viewport().installEventFilter(probe)
+
+        def inspect_and_stop():
+            partial.append(output.toPlainText())
+            output.stop_button.click()
+
+        self.editor.namespace['start_probe'] = lambda: QTimer.singleShot(60, inspect_and_stop)
+        self.execute('try:\n    start_probe()\n    for i in range(50000):\n'
+                     '        print(f"index {i}")\nfinally:\n    cleaned = True\ncompleted = True')
+        output.viewport().removeEventFilter(probe)
+        self.assertTrue(painted, 'No output repaint occurred while the script was running')
+        self.assertEqual(len(partial), 1)
+        self.assertIn('index 0\n', partial[0])
+        self.assertNotIn('index 49999\n', partial[0])
+        self.assertEqual(output.executions[-1]['success'], 'stopped')
+        self.assertTrue(self.editor.namespace['cleaned'])
+        self.assertNotIn('completed', self.editor.namespace)
+
     def test_stop_button_cancels_current_run_and_updates_summary(self):
         output = self.editor.out
         button = output.stop_button
         states = []
-        self.editor._exec_manager.active_count_changed.connect(lambda count: states.append(button.text()))
+        self.editor._exec_manager.active_count_changed.connect(lambda count: states.append(button.active_count))
         self.assertFalse(button.isEnabled())
         self.editor.namespace['start_stop_timer'] = lambda: QTimer.singleShot(10, button.click)
         self.execute(LOOP.replace('try:\n', 'try:\n    start_stop_timer()\n'))
-        self.assertEqual(states, ['Stop (1)', 'Stop (0)'])
+        self.assertEqual(states, [1, 0])
         self.assertFalse(button.isEnabled())
         self.assertEqual(output.executions[-1]['success'], 'stopped')
         self.assertIn('Stopped', output.toPlainText())
@@ -413,7 +469,7 @@ class ExecutionStopWidgetTests(unittest.TestCase):
         output = self.editor.out
         button = output.stop_button
         states = []
-        self.editor._exec_manager.active_count_changed.connect(lambda count: states.append(button.text()))
+        self.editor._exec_manager.active_count_changed.connect(lambda count: states.append(button.active_count))
 
         def nested():
             QTimer.singleShot(10, button.click)
@@ -421,7 +477,7 @@ class ExecutionStopWidgetTests(unittest.TestCase):
 
         QTimer.singleShot(0, nested)
         self.execute('for value in range(100000):\n    outer_last = value\nouter_completed = True')
-        self.assertEqual(states, ['Stop (1)', 'Stop (2)', 'Stop (1)', 'Stop (0)'])
+        self.assertEqual(states, [1, 2, 1, 0])
         self.assertEqual([record['success'] for record in output.executions], [True, 'stopped'])
         self.assertTrue(self.editor.namespace['outer_completed'])
 
@@ -435,8 +491,9 @@ class ExecutionStopWidgetTests(unittest.TestCase):
         self.assertEqual(output.stop_button.font().family(), output.font().family())
         self.assertEqual(output.stop_button.font().pointSize(), output.font().pointSize())
         self.assertTrue(output.stop_button.statusTip())
-        self.assertGreater(output.stop_button.y(), output.viewport().geometry().bottom())
-        self.assertTrue(output.contentsRect().contains(output.stop_button.geometry()))
+        self.assertTrue(self.editor.toolBar.isAncestorOf(output.stop_button))
+        actions = self.editor.toolBar.actions()
+        self.assertLess(actions.index(self.editor.stopExecution_act), actions.index(self.editor.execAll_act))
 
 
 if __name__ == '__main__':

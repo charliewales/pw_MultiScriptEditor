@@ -55,7 +55,7 @@ class OutputExecutionReentryTests(unittest.TestCase):
                 self.assertTrue(nav.selector.currentText().startswith('#1 · After clear'))
                 nav.start_button.click()
                 self.assertEqual(output.textCursor().block().text(), '#1 · Start 10:00:00 · After clear')
-                nav.end_button.click()
+                nav.selector.activated.emit(nav.selector.currentIndex())
                 self.assertIn(' · End 10:00:00', output.textCursor().block().text())
             finally:
                 output.textChanged.disconnect(clear_on_footer)
@@ -97,7 +97,7 @@ class OutputExecutionReentryTests(unittest.TestCase):
                     nav.selector.setCurrentIndex(index)
                     nav.start_button.click()
                     self.assertEqual(output.textCursor().block().text(), prefix + 'Start 10:00:00 · ' + label)
-                    nav.end_button.click()
+                    nav.selector.activated.emit(nav.selector.currentIndex())
                     self.assertTrue(output.textCursor().block().text().startswith(prefix + label))
                     self.assertIn(' · End 10:00:00', output.textCursor().block().text())
             finally:
