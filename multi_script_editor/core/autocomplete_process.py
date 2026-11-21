@@ -34,14 +34,16 @@ class AutocompleteProcess(QObject):
 
     @staticmethod
     def _executable():
-        if os.path.basename(sys.executable).lower().startswith(('python', 'pypy')):
+        if (os.path.basename(sys.executable).lower().startswith(('python', 'pypy', 'mayapy'))
+                and os.path.isfile(sys.executable)):
             return sys.executable
         for candidate in (
             os.path.join(sys.base_prefix, 'python.exe'),
             os.path.join(sys.base_prefix, 'bin', 'python3'),
             shutil.which('python3'), shutil.which('python'),
         ):
-            if candidate and os.path.isfile(candidate):
+            if (candidate and os.path.isfile(candidate)
+                    and 'windowsapps' not in os.path.normcase(candidate)):
                 return candidate
         raise RuntimeError('No Python executable available for static autocomplete')
 

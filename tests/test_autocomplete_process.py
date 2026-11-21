@@ -63,6 +63,19 @@ class AutocompleteProcessTests(unittest.TestCase):
             time.sleep(.001)
         self.assertTrue(condition())
 
+    def test_executable_accepts_maya_python_and_rejects_store_alias(self):
+        with patch.object(sys, 'executable', r'C:\maya\bin\mayapy.exe'), \
+                patch('core.autocomplete_process.os.path.isfile', return_value=True):
+            self.assertEqual(AutocompleteProcess._executable(), r'C:\maya\bin\mayapy.exe')
+
+        with patch.object(sys, 'executable', r'C:\maya\bin\maya.exe'), \
+                patch.object(sys, 'base_prefix', r'C:\maya'), \
+                patch('core.autocomplete_process.shutil.which',
+                      return_value=r'C:\WindowsApps\python.exe'), \
+                patch('core.autocomplete_process.os.path.isfile', return_value=False):
+            with self.assertRaisesRegex(RuntimeError, 'No Python executable'):
+                AutocompleteProcess._executable()
+
     def prepare(self, text):
         self.edit._cancel_pending_autocomplete()
         self.edit.multi_cursor_manager.clear()
