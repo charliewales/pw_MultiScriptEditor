@@ -155,6 +155,25 @@ class AutocompleteProcessTests(unittest.TestCase):
         QApplication.sendEvent(self.edit, event)
         self.until(lambda: self.edit.completer.isVisible())
 
+    def test_unclosed_string_on_previous_line_does_not_block_code(self):
+        self.prepare('value = "broken\npr')
+        QTest.keyClicks(self.edit, 'i')
+        self.until(lambda: self.edit.completer.isVisible())
+
+    def test_filter_cost_does_not_grow_with_document_lines(self):
+        for lines in (1000, 5000, 15000):
+            self.prepare('x = 123\n' * lines + 'pr')
+            self.pump(.05)
+            samples = []
+            for _ in range(30):
+                start = time.perf_counter()
+                self.edit._schedule_autocomplete()
+                samples.append((time.perf_counter() - start) * 1000)
+                self.edit.autocomplete_timer.stop()
+            print('FILTER %s %s lines median=%.3fms max=%.3fms' % (
+                qt.__binding__, lines, sorted(samples)[15], max(samples)))
+            self.assertLess(max(samples), 20)
+
     def test_executable_accepts_maya_python_and_rejects_store_alias(self):
         with patch.object(sys, 'executable', r'C:\maya\bin\mayapy.exe'), \
                 patch('core.autocomplete_process.os.path.isfile', return_value=True):

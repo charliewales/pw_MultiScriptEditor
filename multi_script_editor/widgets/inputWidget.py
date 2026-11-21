@@ -163,22 +163,28 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self._cancel_pending_autocomplete()
 
     def _schedule_autocomplete(self):
-        source = self._document_text()[:self.textCursor().position()]
+        cursor = self.textCursor()
+        prefix_cursor = QTextCursor(cursor.block())
+        prefix_cursor.setPosition(cursor.position(), QTextCursor.KeepAnchor)
+        source = prefix_cursor.selectedText()
+        # Reuse the highlighter's multiline state instead of rescanning the document.
+        state = cursor.block().previous().userState()
+        if state in (1, 2):
+            source = ("'''" if state == 1 else '"""') + source
+        end = (1, len(source))
         previous = None
         try:
             for token in tokenize.generate_tokens(io.StringIO(source).readline):
                 if token.type == tokenize.COMMENT:
-                    if token.start[0] == source.count('\n') + 1:
+                    if token.start[0] == 1:
                         return
                 if token.type == tokenize.ERRORTOKEN and token.string in ('"', "'"):
                     if previous is None or previous.string != '[':
                         return
                     break
-                if token.type == tokenize.STRING and token.end == (
-                        source.count('\n') + 1, len(source.rsplit('\n', 1)[-1])):
+                if token.type == tokenize.STRING and token.end == end:
                     return
-                if token.type == tokenize.NUMBER and token.end == (
-                        source.count('\n') + 1, len(source.rsplit('\n', 1)[-1])):
+                if token.type == tokenize.NUMBER and token.end == end:
                     return
                 if token.type not in (tokenize.INDENT, tokenize.DEDENT, tokenize.NL,
                                       tokenize.NEWLINE, tokenize.ENDMARKER):
