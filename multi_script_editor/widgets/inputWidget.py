@@ -201,6 +201,11 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.autocomplete_timer.start(200)
 
     def _cancel_pending_autocomplete(self):
+        self._autocomplete_request_token = None
+        presenter = getattr(getattr(self, 'p', None), '_presenter', None)
+        cancel = getattr(presenter, 'cancel_autocomplete', None)
+        if cancel is not None:
+            cancel(self)
         timer = getattr(self, 'autocomplete_timer', None)
         if timer is not None:
             timer.stop()
@@ -208,6 +213,9 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         completer = getattr(self, 'completer', None)
         if completer is not None:
             completer.hide()
+            tooltip = getattr(completer, 'doc_tooltip', None)
+            if tooltip is not None:
+                tooltip.hide()
 
     @staticmethod
     def _folding_signature(text):
@@ -587,13 +595,11 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             if focus_w and (focus_w == self.completer or self.completer.isAncestorOf(focus_w) or focus_w == getattr(self.completer, 'doc_tooltip', None)):
                 is_completer = True
 
-        if not is_completer and hasattr(self, 'completer') and self.completer:
-            if hasattr(self.completer, 'hideMe'):
-                self.completer.hideMe()
-            else:
-                self.completer.hide()
+        if not is_completer and focus_w is not self:
+            self._cancel_pending_autocomplete()
 
     def hideEvent(self, event):
+        self._cancel_pending_autocomplete()
         self.completer.updateCompleteList()
         try:
             QPlainTextEdit.hideEvent(self,event)
@@ -713,13 +719,34 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
                 try:
                     if hasattr(self.p, '_presenter'):
+                        token = self._autocomplete_request_token = object()
+                        revision = self.document().revision()
+
+                        def ready(items):
+                            try:
+                                if (
+                                    self._autocomplete_request_token is token
+                                    and self.document().revision() == revision
+                                    and self.textCursor().position() == pos
+                                    and not self.textCursor().hasSelection()
+                                    and not self.multi_cursor_manager.has_cursors()
+                                    and self.p.tab.current() is self
+                                    and (self.hasFocus() or self.completer.hasFocus())
+                                    and self._current_file_extension() in PYTHON_COMPLETION_EXTENSIONS
+                                    and (force or self.p.autocomplete_act.isChecked())
+                                ):
+                                    self.completer.updateCompleteList(items)
+                            except RuntimeError:
+                                pass  # The tab may have been deleted while the worker was busy.
+
                         comps = self.p._presenter.request_autocomplete(
                             text=text,
                             line=bl,
                             column=col,
                             namespace=namespace,
                             fuzzy=use_fuzzy,
-                            context=managers.context
+                            context=managers.context,
+                            on_ready=ready,
                         )
                         self.completer.updateCompleteList(comps)
                     else:
@@ -1203,9 +1230,12 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         if text and (text.isalnum() or text in ['.', '_']):
             self._suppress_autocomplete = False
         else:
-            timer = getattr(self, 'autocomplete_timer', None)
-            if timer is not None:
-                timer.stop()
+            completer = getattr(self, 'completer', None)
+            if not (
+                completer and completer.isVisible()
+                and event.key() in (Qt.Key_Tab, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Up, Qt.Key_Down)
+            ):
+                self._cancel_pending_autocomplete()
 
         # Multi-cursor interception
         if self.multi_cursor_manager.handle_key_press(event):

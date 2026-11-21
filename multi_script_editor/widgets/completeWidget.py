@@ -93,6 +93,14 @@ class completeMenuClass(QListWidget):
             comp = current.data(32)
             if hasattr(comp, 'docstring'):
                 try:
+                    if hasattr(comp, 'request_docstring'):
+                        def refresh():
+                            try:
+                                if self.isVisible() and self.currentItem() is current:
+                                    self.onItemChanged(current, None)
+                            except RuntimeError:
+                                pass  # The popup may have been deleted before the reply.
+                        comp.request_docstring(refresh)
                     doc = comp.docstring()
                     if doc and str(doc).strip():
                         # Limit doc length

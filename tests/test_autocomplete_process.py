@@ -1,0 +1,222 @@
+import importlib
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
+
+from vendor import Qt as qt
+from vendor.Qt.QtCore import QProcess, QTimer, Qt
+from vendor.Qt.QtGui import QTextCursor
+from vendor.Qt.QtWidgets import QApplication
+from core.autocomplete_process import AutocompleteProcess
+from core.autocomplete_provider import CompletionItem
+from multi_script_editor import managers
+from scriptEditor import scriptEditorClass
+
+QTest = importlib.import_module(qt.__binding__ + '.QtTest').QTest
+
+
+class AutocompleteProcessTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.window = scriptEditorClass(settings_dir=self.folder.name)
+        self.window.namespace = {}
+        self.window.show()
+        self.window.activateWindow()
+        self.edit = self.window.tab.current()
+        self.window.autocomplete_act.setChecked(True)
+        self.window.highlightAllOccurrences_act.setChecked(False)
+        self.window.show_docstrings_act.setChecked(False)
+        self.pump(.4)
+        self.prepare('pr')
+
+    def tearDown(self):
+        self.edit.blockSignals(True)
+        self.window.close()
+        self.window.saveSession = lambda *args, **kwargs: None
+        self.window.deleteLater()
+        self.app.processEvents()
+        self.folder.cleanup()
+
+    def pump(self, seconds):
+        end = time.perf_counter() + seconds
+        while time.perf_counter() < end:
+            self.app.processEvents()
+            time.sleep(.001)
+
+    def until(self, condition, seconds=10):
+        end = time.perf_counter() + seconds
+        while not condition() and time.perf_counter() < end:
+            self.app.processEvents()
+            time.sleep(.001)
+        self.assertTrue(condition())
+
+    def prepare(self, text):
+        self.edit._cancel_pending_autocomplete()
+        self.edit.multi_cursor_manager.clear()
+        self.edit.setPlainText(text)
+        cursor = self.edit.textCursor()
+        cursor.movePosition(QTextCursor.End)
+        self.edit.setTextCursor(cursor)
+        self.edit.setFocus()
+
+    def test_real_worker_persists_preserves_items_docs_and_uses_no_threads(self):
+        self.window.fuzzy_autocomplete_act.setChecked(False)
+        self.window.namespace = {'unserializable': lambda: None}
+        threads = {t.ident for t in threading.enumerate()}
+        provider = self.window._presenter.autocomplete_provider
+        with patch.object(provider, '_get_jedi', side_effect=AssertionError('Jedi ran in UI')):
+            QTest.keyClicks(self.edit, 'i')
+            self.until(lambda: self.edit.completer.isVisible())
+            service = self.window._presenter._autocomplete_process
+            pid = service.process.processId()
+            self.assertNotEqual(pid, os.getpid())
+            self.assertGreater(pid, 0)
+            names = [self.edit.completer.item(i).text() for i in range(self.edit.completer.count())]
+            self.assertIn('print', names)
+            self.assertEqual({t.ident for t in threading.enumerate()}, threads)
+            comp = self.edit.completer.item(names.index('print')).data(32)
+            self.assertEqual(comp.get_completion_prefix_length(), 3)
+            self.assertEqual(comp.complete, 'nt')
+            self.window.show_docstrings_act.setChecked(True)
+            self.edit.completer.setCurrentRow(names.index('print'))
+            self.edit.completer.onItemChanged(self.edit.completer.currentItem(), None)
+            self.until(lambda: bool(comp.docstring()))
+            self.assertTrue(self.edit.completer.doc_tooltip.isVisible())
+            self.prepare('str.upp')
+            QTest.keyClicks(self.edit, 'e')
+            self.until(lambda: self.edit.completer.isVisible())
+            self.assertEqual(service.process.processId(), pid)
+            self.assertIn('upper', [self.edit.completer.item(i).text() for i in range(self.edit.completer.count())])
+            self.window.namespace['printer'] = object()
+            self.prepare('pr')
+            QTest.keyClicks(self.edit, 'i')
+            self.until(lambda: any(self.edit.completer.item(i).text() == 'print'
+                                  for i in range(self.edit.completer.count())))
+            self.assertIn('printer', [self.edit.completer.item(i).text() for i in range(self.edit.completer.count())])
+            service.close()
+            self.assertEqual(service.process.state(), QProcess.NotRunning)
+
+    def test_real_inflight_completion_is_discarded_after_copy(self):
+        self.prepare('\n'.join('v%d = %d' % (i, i) for i in range(3000)) + '\npri')
+        self.edit.parseText(force=True)
+        service = self.window._presenter._autocomplete_process
+        self.until(lambda: service._active is not None)
+        responsive = []
+        QTimer.singleShot(0, lambda: responsive.append(service._active is not None))
+        self.until(lambda: bool(responsive))
+        self.assertTrue(responsive[0])
+        self.edit.copy()
+        self.until(lambda: service._active is None)
+        self.assertFalse(self.edit.completer.isVisible())
+        self.assertFalse(self.edit.completer.doc_tooltip.isVisible())
+
+    def test_delayed_replies_cannot_reopen_cancelled_popup(self):
+        presenter = self.window._presenter
+        with patch.object(AutocompleteProcess, 'submit') as submit:
+            for action in ('copy', 'cut', 'paste', 'move', 'select', 'multi', 'tab', 'escape', 'change_tab'):
+                with self.subTest(action=action):
+                    self.prepare('pri')
+                    self.edit.parseText(force=True)
+                    callback = submit.call_args.args[1]
+                    if action in ('copy', 'cut', 'paste'):
+                        self.app.clipboard().setText('text')
+                        getattr(self.edit, action)()
+                    elif action == 'move':
+                        QTest.keyClick(self.edit, Qt.Key_Left)
+                    elif action == 'select':
+                        self.edit.selectAll()
+                    elif action == 'multi':
+                        cursor = self.edit.textCursor()
+                        cursor.setPosition(0)
+                        self.edit.multi_cursor_manager.add_cursor_at(cursor)
+                    elif action == 'tab':
+                        QTest.keyClick(self.edit, Qt.Key_Tab)
+                    elif action == 'escape':
+                        QTest.keyClick(self.edit, Qt.Key_Escape)
+                    elif action == 'change_tab':
+                        self.window.tab.addNewTab('Other', '')
+                    callback([CompletionItem('print', 'nt', 'function', prefix_length=3)])
+                    self.assertFalse(self.edit.completer.isVisible())
+                    if action == 'change_tab':
+                        self.window.tab.setCurrentIndex(0)
+            self.prepare('pri')
+            self.edit.parseText(force=True)
+            first = submit.call_args.args[1]
+            self.edit.parseText(force=True)
+            latest = submit.call_args.args[1]
+            first([CompletionItem('old', '', 'statement')])
+            self.assertFalse(self.edit.completer.isVisible())
+            latest([CompletionItem('new', '', 'statement')])
+            self.assertEqual(self.edit.completer.item(0).text(), 'new')
+
+    def test_runtime_objects_and_dcc_completers_stay_in_ui(self):
+        calls = []
+
+        class Live:
+            @property
+            def __dict__(self):
+                calls.append(threading.get_ident())
+                return {'member': 1}
+
+            def __dir__(self):
+                calls.append(threading.get_ident())
+                return ['member']
+
+        self.window.namespace = {'live': Live()}
+        self.prepare('live.me')
+        with patch.object(AutocompleteProcess, 'submit') as submit:
+            self.edit.parseText(force=True)
+            self.assertEqual(self.edit.completer.item(0).text(), 'member')
+            self.assertTrue(calls)
+            self.assertEqual(set(calls), {threading.get_ident()})
+            submit.assert_not_called()
+            self.window.namespace['config'] = {'alpha': 1}
+            self.prepare("config['al")
+            self.edit.parseText(force=True)
+            self.assertTrue(any('alpha' in self.edit.completer.item(i).text()
+                                for i in range(self.edit.completer.count())))
+            submit.assert_not_called()
+            def dcc(line, namespace):
+                self.assertEqual(threading.get_ident(), calls[0])
+                return [('Node', 'de', None)], []
+            with patch.dict(managers.contextCompleters, test=dcc), patch.object(managers, 'context', 'test'):
+                self.prepare('No')
+                self.edit.parseText(force=True)
+                self.assertEqual(self.edit.completer.item(0).text(), 'Node')
+                submit.assert_not_called()
+
+    def test_queue_keeps_only_latest_request_and_restarts_after_failure(self):
+        service = AutocompleteProcess(self.window)
+        errors = []
+        service.failed.connect(errors.append)
+        responses = []
+        args = dict(text='pri', line=1, column=3)
+        service.submit(args, lambda items: responses.append('old'))
+        self.until(lambda: service._active is not None)
+        service.submit(args, lambda items: responses.append('discarded'))
+        service.submit(args, lambda items: responses.append('latest'))
+        self.until(lambda: bool(responses))
+        self.assertEqual(responses, ['latest'])
+        service.process.kill()
+        self.until(lambda: service.process.state() == QProcess.NotRunning)
+        self.pump(.1)
+        self.assertTrue(errors)
+        service.submit(args, lambda items: responses.append('restarted' if items else 'empty'))
+        self.until(lambda: len(responses) == 2)
+        self.assertEqual(responses[-1], 'restarted')
+        service.close()
+
+
+if __name__ == '__main__':
+    unittest.main()

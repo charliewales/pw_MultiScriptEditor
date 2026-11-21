@@ -745,6 +745,9 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
             return
 
         self._save_session_on_app_quit()
+        process = getattr(self._presenter, '_autocomplete_process', None)
+        if process is not None:
+            process.close()
         event.accept()
 
     def _save_session_on_app_quit(self):

@@ -58,6 +58,8 @@ class AutocompleteProvider:
         source = '\n'.join(text.splitlines()[:max(line - 1, 0)])
         if not source.strip():
             return resolved
+        if not re.search(r'(?:^|;)\s*(?:import|from)\s', source, re.M):
+            return resolved
 
         try:
             statements = ast.parse(source).body
@@ -166,7 +168,7 @@ class AutocompleteProvider:
             ))
         return items
 
-    def get_completions(self, text, line, column, namespace=None, fuzzy=True, context=None, prefer_single_quotes=False):
+    def get_completions(self, text, line, column, namespace=None, fuzzy=True, context=None, prefer_single_quotes=False, runtime_only=False, static_only=False):
         """
         Returns a list of CompletionItem objects.
         """
@@ -175,7 +177,17 @@ class AutocompleteProvider:
 
         preferred_quote = "'" if prefer_single_quotes else '"'
         other_quote = '"' if prefer_single_quotes else "'"
-        namespace = self._completion_namespace(text, line, namespace)
+        if runtime_only and context not in managers.contextCompleters:
+            runtime_items = self._runtime_completions(text, line, column, namespace or {})
+            if runtime_items:
+                return runtime_items
+        current_line = text.split('\n')[line - 1][:column] if text else ''
+        needs_runtime = context or re.search(r'\.|^\s*from\s', current_line)
+        namespace = (
+            self._completion_namespace(text, line, namespace)
+            if not static_only and (not runtime_only or needs_runtime)
+            else dict(namespace or {})
+        )
 
         def format_quotes(name, complete, comp_type):
             if comp_type == 'string' or (len(name) >= 2 and name[0] in ('"', "'") and name[-1] in ('"', "'")):
@@ -193,7 +205,7 @@ class AutocompleteProvider:
             return name, complete
 
         # 1. Try Context-Specific Completers (e.g., Maya, Nuke specific cmds)
-        if context and context in managers.contextCompleters:
+        if not static_only and context and context in managers.contextCompleters:
             current_line_text = text.split('\n')[line - 1] if text else ''
             # We don't have exact cursor offset here easily, but managers used it roughly
             # The original code passed `line` string to contextCompleters.
@@ -216,7 +228,7 @@ class AutocompleteProvider:
                 if comp_items:
                     return comp_items
 
-        runtime_items = self._runtime_completions(
+        runtime_items = [] if static_only else self._runtime_completions(
             text,
             line,
             column,
@@ -224,6 +236,11 @@ class AutocompleteProvider:
         )
         if runtime_items:
             return runtime_items
+
+        # Complex live expressions must stay in the application's interpreter.
+        live_roots = re.findall(r'\b([A-Za-z_]\w*)(?=[.\[(])', current_line)
+        if runtime_only and not any(name in namespace for name in live_roots):
+            return []
 
         # 2. Fallback to Jedi Autocompletion
         if not context_completer:

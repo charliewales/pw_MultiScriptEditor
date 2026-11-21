@@ -1,4 +1,5 @@
 import os
+import re
 import time
 from datetime import datetime
 
@@ -8,9 +9,13 @@ from core.settings_model import SettingsModel
 from core.session_model import SessionModel
 from core.autocomplete_provider import (
     AutocompleteProvider,
+    CompletionItem,
     PYTHON_COMPLETION_EXTENSIONS,
 )
 from core.linter_provider import LinterProvider
+from core.autocomplete_process import AutocompleteProcess
+from multi_script_editor import managers
+from vendor.Qt.QtWidgets import QApplication
 
 class MainPresenter:
     def __init__(self, view, execution_manager):
@@ -127,10 +132,10 @@ class MainPresenter:
             if close_requested:
                 self.view.close()
 
-    def request_autocomplete(self, text, line, column, namespace, fuzzy, context):
+    def request_autocomplete(self, text, line, column, namespace, fuzzy, context, on_ready=None):
         """
-        Delegates the autocomplete request to the model (AutocompleteProvider).
-        Returns a list of CompletionItem objects.
+        Return live completions immediately; deliver static results through on_ready.
+        Calls without on_ready retain the synchronous provider API.
         """
         ext = '.py'
         edit = self.view.tab.widget(self.view.tab.currentIndex())
@@ -143,7 +148,7 @@ class MainPresenter:
         # Check if the user prefers single quotes
         prefer_single_quotes = self.view.preferSingleQuotes_act.isChecked() if hasattr(self.view, 'preferSingleQuotes_act') else False
 
-        return self.autocomplete_provider.get_completions(
+        arguments = dict(
             text=text,
             line=line,
             column=column,
@@ -152,6 +157,56 @@ class MainPresenter:
             context=context,
             prefer_single_quotes=prefer_single_quotes
         )
+        if on_ready is None:
+            return self.autocomplete_provider.get_completions(**arguments)
+
+        self.cancel_autocomplete()
+        local = self.autocomplete_provider.get_completions(**arguments, runtime_only=True)
+        if local:
+            return local
+
+        current_line = text.split('\n')[line - 1][:column] if text else ''
+        prefix = re.search(r'\b([A-Za-z_]\w*)$', current_line)
+        live_names = []
+        if prefix and not re.search(r'\.\w*$', current_line) and not current_line.lstrip().startswith(('import ', 'from ')):
+            prefix = prefix.group(1)
+            for name, value in (namespace or {}).items():
+                if not isinstance(name, str):
+                    continue
+                letters = iter(name.lower())
+                matches = all(char in letters for char in prefix.lower()) if fuzzy else name.startswith(prefix)
+                if matches:
+                    live_names.append(CompletionItem(
+                        name, name[len(prefix):],
+                        'class' if isinstance(value, type) else 'function' if callable(value) else 'statement',
+                        prefix_length=len(prefix),
+                        docstring_loader=lambda obj=value: getattr(obj, '__doc__', '') or '',
+                    ))
+        process = getattr(self, '_autocomplete_process', None)
+        if process is None:
+            process = self._autocomplete_process = AutocompleteProcess(self.view)
+            process.failed.connect(lambda message: self.view.out.showMessage(
+                'Autocomplete: ' + message))
+            QApplication.instance().aboutToQuit.connect(process.close)
+        self._autocomplete_editor = edit.edit if hasattr(edit, 'edit') else edit
+        auto_import = managers.autoImport.get(context, '')
+        static_arguments = dict(
+            text=auto_import + text,
+            line=line + auto_import.count('\n'), column=column,
+            fuzzy=fuzzy, prefer_single_quotes=prefer_single_quotes,
+        )
+
+        def completed(items):
+            live_keys = {item.name for item in live_names}
+            on_ready(live_names + [item for item in items if item.name not in live_keys])
+
+        process.submit(static_arguments, completed)
+        return live_names
+
+    def cancel_autocomplete(self, editor=None):
+        process = getattr(self, '_autocomplete_process', None)
+        if process is not None and (editor is None or getattr(self, '_autocomplete_editor', None) is editor):
+            process.cancel()
 
     def request_lint(self, code):
         """
