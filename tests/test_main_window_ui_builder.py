@@ -11,6 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = PROJECT_ROOT / 'multi_script_editor'
 sys.path.insert(0, str(PACKAGE_ROOT))
 
+from core.shortcut_model import ShortcutProfilesModel  # noqa: E402
 from scriptEditor import scriptEditorClass  # noqa: E402
 from vendor.Qt.QtWidgets import QApplication  # noqa: E402
 
@@ -142,6 +143,40 @@ class MainWindowUIBuilderTests(unittest.TestCase):
         self.assertFalse(hasattr(self.editor, 'exit_act'))
         self.assertFalse(hasattr(self.editor, 'quickHelp_act'))
         self.assertFalse(hasattr(self.editor, 'setupUi'))
+
+    def test_all_shortcut_entries_have_defaults_and_survive_profile_apply(self):
+        defaults = self.editor.defaultShortcutMapping()
+        entry_ids = {entry['id'] for entry in self.editor.shortcutEntries()}
+
+        self.assertTrue(entry_ids.issubset(defaults.keys()))
+        self.assertEqual(defaults['manageSnippet_act'], ['Alt+S'])
+        self.assertEqual(defaults['saveSeccion_act'], ['Ctrl+Alt+S'])
+
+        # Applying Default profile must preserve Alt+S and Ctrl+Alt+S
+        self.editor.applyShortcutProfile(ShortcutProfilesModel.DEFAULT_PROFILE)
+        self.assertEqual(
+            [seq.toString() for seq in self.editor.manageSnippet_act.shortcuts()],
+            ['Alt+S'],
+        )
+        self.assertEqual(
+            [seq.toString() for seq in self.editor.saveSeccion_act.shortcuts()],
+            ['Ctrl+Alt+S'],
+        )
+
+        # Custom bindings for manageSnippet_act and saveSeccion_act must persist across profile apply
+        custom = self.editor.defaultShortcutMapping()
+        custom['manageSnippet_act'] = ['Alt+Shift+S']
+        custom['saveSeccion_act'] = ['Ctrl+Alt+Shift+S']
+        self.editor.saveShortcutProfile('Custom', custom, activate=True)
+        self.editor.applyShortcutProfile('Custom')
+        self.assertEqual(
+            [seq.toString() for seq in self.editor.manageSnippet_act.shortcuts()],
+            ['Alt+Shift+S'],
+        )
+        self.assertEqual(
+            [seq.toString() for seq in self.editor.saveSeccion_act.shortcuts()],
+            ['Ctrl+Alt+Shift+S'],
+        )
 
 
 if __name__ == '__main__':

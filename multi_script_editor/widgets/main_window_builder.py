@@ -797,6 +797,21 @@ class ScriptEditorUIBuilder:
             ),
         )
 
+        # Register static session/snippet actions before captureDefaultShortcuts() runs
+        cls._add_menu_items(
+            editor.sessions_menu,
+            (
+                editor.saveSeccion_act,
+            ),
+        )
+
+        cls._add_menu_items(
+            editor.snippets_menu,
+            (
+                editor.manageSnippet_act,
+            ),
+        )
+
         cls._add_menu_items(
             editor.theme_menu,
             (
