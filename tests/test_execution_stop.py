@@ -95,6 +95,52 @@ class ExecutionStopTests(unittest.TestCase):
                 self.assertIs(sys.gettrace(), trace)
                 self.assertIs(sys.excepthook, hook)
 
+    def test_multiline_drain_with_debugger_keeps_script_qt_callback_and_outer_run_alive(self):
+        manager = ExecutionManager()
+        messages, callbacks, stopped, counts = [], [], [], []
+        manager.active_count_changed.connect(counts.append)
+        original_trace = sys.gettrace()
+
+        def debugger(frame, event, arg):
+            return debugger if frame.f_code.co_filename == '<string>' else None
+
+        def stop_from_qt():
+            manager.request_stop()
+            QTimer.singleShot(0, inner['ui_callback'])
+
+        def publish(text):
+            messages.append(text)
+            time.sleep(.001)
+
+        inner = {'sys': sys, 'callbacks': callbacks, 'request_stop': manager.request_stop,
+                 'schedule': lambda: QTimer.singleShot(0, stop_from_qt), 'payload': 'line\n' * 100}
+        code = ("def ui_callback():\n    callbacks.append(True)\n"
+                "    sys.stdout.write('UI diagnostic\\n')\n    request_stop()\n"
+                "try:\n    schedule(); sys.stdout.write(payload)\nfinally:\n    print('cleanup')")
+
+        def nested():
+            try:
+                manager.run_command(code, inner, publish, lambda: None)
+            except ExecutionStopped:
+                stopped.append('inner')
+
+        outer = {'nested': nested}
+        try:
+            sys.settrace(debugger)
+            with mock.patch.object(sys, 'monitoring', None, create=True):
+                self.assertTrue(manager.run_command('nested()\ncompleted = True', outer,
+                                                    lambda text: None, lambda: None))
+            self.assertIs(sys.gettrace(), debugger)
+        finally:
+            sys.settrace(original_trace)
+        self.assertEqual(callbacks, [True])
+        self.assertEqual(messages.count('line'), 100)
+        self.assertEqual(messages.count('UI diagnostic'), 1)
+        self.assertEqual(messages[-1], 'cleanup')
+        self.assertEqual(stopped, ['inner'])
+        self.assertTrue(outer['completed'])
+        self.assertEqual(counts, [1, 2, 1, 0])
+
     def test_qt_stdout_write_during_finally_keeps_every_cleanup_line(self):
         manager = ExecutionManager()
         messages = []
@@ -618,6 +664,87 @@ class ExecutionStopWidgetTests(unittest.TestCase):
 
     def execute(self, code):
         self.editor.execute_command_requested.emit(code, False, False)
+
+    def test_multiline_stop_drains_all_lines_with_qt_events_and_nested_runs(self):
+        self.editor.show()
+        self.app.processEvents()
+        output = self.editor.out
+        manager = self.editor._exec_manager
+        messages, outer_messages, callback_messages, counts, progress, painted, stopped = [], [], [], [], [], [], []
+        manager.active_count_changed.connect(counts.append)
+        line_count = 12000
+        lines = ['index {}'.format(index) for index in range(line_count)]
+        draining = False
+
+        class PaintProbe(QObject):
+            def eventFilter(self, watched, event):
+                if event.type() == QEvent.Paint and draining and len(messages) < line_count:
+                    painted.append(len(messages))
+                return False
+
+        probe = PaintProbe(output)
+        output.viewport().installEventFilter(probe)
+        heartbeat = QTimer()
+        heartbeat.setInterval(1)
+
+        def inspect_drain():
+            if len(messages) >= line_count:
+                return
+            progress.append(len(messages))
+            if not callback_messages:
+                manager.run_command("print('callback execution')", {}, callback_messages.append, lambda: None)
+            sys.stdout.write('UI diagnostic\n')
+            manager.request_stop()
+
+        heartbeat.timeout.connect(inspect_drain)
+
+        def stop_from_qt():
+            nonlocal draining
+            draining = True
+            manager.request_stop()
+            heartbeat.start()
+
+        def publish(text):
+            if text != 'UI diagnostic':
+                messages.append(text)
+            output.showMessage(text)
+
+        inner = {'sys': sys, 'payload': '\n'.join(lines) + '\n',
+                 'schedule': lambda: QTimer.singleShot(0, stop_from_qt)}
+
+        def nested():
+            try:
+                manager.run_command("try:\n    schedule(); sys.stdout.write(payload)\n"
+                                    "finally:\n    print('cleanup')\ncompleted = True",
+                                    inner, publish, lambda: None)
+            except ExecutionStopped:
+                stopped.append('inner')
+            finally:
+                heartbeat.stop()
+
+        outer = {'nested': nested}
+        stdout, trace, hook = sys.stdout, sys.gettrace(), sys.excepthook
+        try:
+            self.assertTrue(manager.run_command("nested()\nprint('outer resumed')\ncompleted = True",
+                                                outer, outer_messages.append, lambda: None))
+        finally:
+            heartbeat.stop()
+            output.viewport().removeEventFilter(probe)
+        self.assertTrue(progress, 'Qt callbacks were blocked throughout the drain')
+        self.assertTrue(all(0 < count < line_count for count in progress))
+        self.assertTrue(painted, 'Output did not repaint during the drain')
+        self.assertEqual(messages, lines + ['cleanup'])
+        self.assertEqual([line for line in output.toPlainText().splitlines() if line != 'UI diagnostic'],
+                         lines + ['cleanup'])
+        self.assertEqual(callback_messages, ['callback execution'])
+        self.assertEqual(outer_messages, ['outer resumed'])
+        self.assertEqual(stopped, ['inner'])
+        self.assertTrue(outer['completed'])
+        self.assertNotIn('completed', inner)
+        self.assertEqual(counts, [1, 2, 3, 2, 1, 0])
+        self.assertIs(sys.stdout, stdout)
+        self.assertIs(sys.gettrace(), trace)
+        self.assertIs(sys.excepthook, hook)
 
     def test_prints_repaint_and_stop_while_large_loop_is_running(self):
         self.editor.show()

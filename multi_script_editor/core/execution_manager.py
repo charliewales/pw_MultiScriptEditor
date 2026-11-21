@@ -36,9 +36,9 @@ class StdoutProxy:
             try:
                 self._publish(line, frame)
             except ExecutionStopped:
-                # Drain accepted lines before cancellation enters the script's finally.
+                # The unwinding guard keeps event processing safe while draining accepted lines.
                 for remaining in lines[index + 1:]:
-                    self._publish(remaining, frame, process_events=False)
+                    self._publish(remaining, frame)
                 raise
 
     def _publish(self, text, frame, process_events=True):
@@ -140,7 +140,7 @@ class ExecutionManager(QObject):
                 return sample
 
         def stop(frame):
-            if execution['stop']:
+            if execution['stop'] and not unwinding:
                 while frame is not None:
                     unwinding.add(frame)
                     if frame.f_code is execution_code:
