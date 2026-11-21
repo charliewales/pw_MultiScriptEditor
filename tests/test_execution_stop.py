@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import nullcontext
 from threading import Thread, get_ident
 from unittest import mock
 from pathlib import Path
@@ -87,13 +88,65 @@ class ExecutionStopTests(unittest.TestCase):
                 else:
                     run_inner()
                 self.assertEqual(callbacks, [['first']])
-                self.assertEqual(messages, ['first', 'UI diagnostic', 'second', '', 'third', 'cleanup'])
+                self.assertEqual(messages, ['first', 'second', '', 'third', 'UI diagnostic', 'cleanup'])
                 self.assertEqual(stopped, ['inner'])
                 self.assertNotIn('completed', namespace)
                 self.assertEqual(counts, [1, 2, 1, 0] if nested else [1, 0])
                 self.assertIs(sys.stdout, stdout)
                 self.assertIs(sys.gettrace(), trace)
                 self.assertIs(sys.excepthook, hook)
+
+    def test_qt_reentrant_tail_preserves_order_with_nested_stop_and_debugger(self):
+        for mode in ('normal', 'debugger', 'debugger_fallback'):
+            debug = mode != 'normal'
+            for stop in (False, True):
+                for flush in (False, True):
+                    with self.subTest(mode=mode, stop=stop, flush=flush):
+                        manager = ExecutionManager()
+                        messages, outer_messages, callbacks, counts, stopped = [], [], [], [], []
+                        manager.active_count_changed.connect(counts.append)
+                        stdout, trace, hook = sys.stdout, sys.gettrace(), sys.excepthook
+
+                        def debugger(frame, event, arg):
+                            return debugger if frame.f_code.co_filename == '<string>' else None
+
+                        inner = {'sys': sys, 'callbacks': callbacks, 'stop_requested': stop,
+                                 'flush_requested': flush, 'request_stop': manager.request_stop}
+                        inner['schedule'] = lambda: QTimer.singleShot(0, inner['ui_callback'])
+                        code = ("def ui_callback():\n    callbacks.append(True)\n"
+                                "    sys.stdout.write('UI ')\n"
+                                "    if flush_requested:\n        sys.stdout.flush()\n"
+                                "    sys.stdout.write('diagnostic\\n')\n"
+                                "    if stop_requested:\n        request_stop()\n"
+                                "try:\n    schedule(); sys.stdout.write('first\\nsecond\\npartial ')\n"
+                                "finally:\n    print('cleanup')\ncompleted = True")
+
+                        def nested():
+                            try:
+                                manager.run_command(code, inner, messages.append, lambda: None)
+                            except ExecutionStopped:
+                                stopped.append('inner')
+
+                        outer = {'nested': nested}
+                        try:
+                            if debug:
+                                sys.settrace(debugger)
+                            with mock.patch.object(sys, 'monitoring', None, create=True) if mode == 'debugger_fallback' else nullcontext():
+                                self.assertTrue(manager.run_command("nested()\nprint('outer resumed')",
+                                                                    outer, outer_messages.append, lambda: None))
+                            self.assertIs(sys.gettrace(), debugger if debug else trace)
+                        finally:
+                            sys.settrace(trace)
+                        expected = ['first', 'second']
+                        expected += ['partial UI ', 'diagnostic'] if flush else ['partial UI diagnostic']
+                        self.assertEqual(messages, expected + ['cleanup'])
+                        self.assertEqual(callbacks, [True])
+                        self.assertEqual(stopped, ['inner'] if stop else [])
+                        self.assertEqual(inner.get('completed', False), not stop)
+                        self.assertEqual(outer_messages, ['outer resumed'])
+                        self.assertEqual(counts, [1, 2, 1, 0])
+                        self.assertIs(sys.stdout, stdout)
+                        self.assertIs(sys.excepthook, hook)
 
     def test_multiline_drain_with_debugger_keeps_script_qt_callback_and_outer_run_alive(self):
         manager = ExecutionManager()
@@ -203,7 +256,7 @@ class ExecutionStopTests(unittest.TestCase):
 
         proxy = StdoutProxy(publish)
         proxy.write('outer first\nouter second\n')
-        self.assertEqual(messages, ['outer first', 'callback first', 'callback second', 'outer second'])
+        self.assertEqual(messages, ['outer first', 'outer second', 'callback first', 'callback second'])
 
     def test_partial_stdout_precedes_evaluated_result_even_when_repr_writes(self):
         class Result:

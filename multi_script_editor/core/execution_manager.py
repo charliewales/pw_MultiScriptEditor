@@ -2,6 +2,7 @@ import os
 import sys
 import time
 import traceback
+from collections import deque
 from threading import Event, Lock, Thread, get_ident
 
 from vendor.Qt.QtCore import QCoreApplication, QObject, Signal
@@ -22,6 +23,7 @@ class StdoutProxy:
         self.owner_thread = get_ident()
         self.next_events = 0
         self.pending = ''
+        self.lines = deque()
         self.buffer_lock = Lock()
 
     def write(self, text):
@@ -31,14 +33,20 @@ class StdoutProxy:
                 return
             lines = self.pending.split('\n')
             self.pending = lines.pop()
-        frame = sys._getframe(1)
-        for index, line in enumerate(lines):
+            self.lines.extend(lines)
+        self._drain(sys._getframe(1))
+
+    def _drain(self, frame, process_events=True):
+        while True:
+            with self.buffer_lock:
+                if not self.lines:
+                    return
+                line = self.lines.popleft()
             try:
-                self._publish(line, frame)
+                self._publish(line, frame, process_events)
             except ExecutionStopped:
                 # The unwinding guard keeps event processing safe while draining accepted lines.
-                for remaining in lines[index + 1:]:
-                    self._publish(remaining, frame)
+                self._drain(frame, process_events)
                 raise
 
     def _publish(self, text, frame, process_events=True):
@@ -50,10 +58,12 @@ class StdoutProxy:
                 self.checkpoint(frame)
 
     def flush(self, process_events=True):
+        frame = sys._getframe(1)
+        self._drain(frame, process_events)
         with self.buffer_lock:
             text, self.pending = self.pending, ''
         if text:
-            self._publish(text, sys._getframe(1), process_events)
+            self._publish(text, frame, process_events)
 
 
 class ExecutionManager(QObject):
