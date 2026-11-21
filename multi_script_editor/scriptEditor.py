@@ -30,7 +30,7 @@ from core.settings_model import FileStateModel, SettingsModel, SnippetsModel, Th
 from icons import icons
 from presenters.main_presenter import MainPresenter
 from style.links import links
-from vendor.Qt.QtCore import QEvent, QPoint, QSize, Qt, QTimer, Signal
+from vendor.Qt.QtCore import QEvent, QPoint, Qt, QTimer, Signal
 from vendor.Qt.QtGui import QColor, QFont, QIcon, QKeySequence, QPalette, QTextCursor
 from vendor.Qt.QtWidgets import (
     QAction,
@@ -49,22 +49,12 @@ from vendor.Qt.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
-    QSplitter,
     QStyle,
-    QTabWidget,
-    QToolBar,
     QToolTip,
     QVBoxLayout,
     QWidget,
 )
-from widgets import (
-    explorerWidget,
-    outlineWidget,
-    outputWidget,
-    shortcuts,
-    tabWidget,
-)
-from widgets import scriptEditor_UIs as ui
+from widgets import shortcuts
 from widgets.main_window_builder import ScriptEditorUIBuilder
 from widgets.pythonSyntax import design, syntaxHighLighter
 from core.git_manager import GitManager
@@ -130,7 +120,7 @@ _LANGUAGE_BY_EXTENSION = {
 }
 
 
-class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
+class scriptEditorClass(QMainWindow):
     execute_command_requested = Signal(str, bool, bool)
     update_outline_requested = Signal(str, str)
     save_settings_requested = Signal(dict)
@@ -140,89 +130,23 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
         super(scriptEditorClass, self).__init__(parent)
         self.settings_dir = settings_dir or os.environ.get('MSE_SETTINGS_DIR')
         self.compact = bool(compact)
-        # ui
         py_ver = sys.version.split(' ')[0]
         self.ver = f"{__version__} · Python-{py_ver} · {vendor.Qt.__binding__}-{vendor.Qt.__binding_version__}"
-        self.setupUi(self)
         self.icon_path = os.path.dirname(__file__)
 
-        self.setWindowTitle('Multi Script Editor v%s' % self.ver)
-        self.setObjectName('pw_scriptEditor')
-        # widgets
-        self.out = outputWidget.outputClass(settings_dir=self.settings_dir)
-        self.out_ly.addWidget(self.out)
-        self.tab = tabWidget.tabWidgetClass(self)
-        self.tab.execute_selected_requested.connect(self.executeSelected)
-
-        # Horizontal QSplitter for outline sidebar and editor tabs
-        self.horizontal_splitter = QSplitter(Qt.Horizontal)
-        self.outline_panel = QWidget()
-        self.outline_panel.setObjectName("outlinePanel")
-        self.outline_ly = QVBoxLayout(self.outline_panel)
-        self.outline_ly.setContentsMargins(0, 0, 0, 0)
-        self.outline_ly.setSpacing(0)
-
-        self.outline_widget = outlineWidget.OutlineWidget(self)
-        self.outline_widget.symbolSelected.connect(self._on_outline_symbol_selected)
-        self.outline_ly.addWidget(self.outline_widget)
-
-        # Create container for editor toolbar and tab widget
-        self.editor_container = QWidget()
-        self.editor_container.setObjectName("editorContainer")
-        self.editor_ly = QVBoxLayout(self.editor_container)
-        self.editor_ly.setContentsMargins(0, 0, 0, 0)
-        self.editor_ly.setSpacing(0)
-
-        # Create the editor toolbar
-        self.editor_toolbar = QToolBar(self.editor_container)
-        self.editor_toolbar.setObjectName("editorToolBar")
-        self.editor_toolbar.setMovable(False)
-        self.editor_toolbar.setFloatable(False)
-        self.editor_toolbar.setIconSize(QSize(22, 22))
-
-        self.editor_ly.addWidget(self.editor_toolbar)
-        self.editor_ly.addWidget(self.tab)
-
-        # Hamburger menu button action for when menu is hidden
-        self.menu_toggle_act = QAction("Show menus", self)
-        self.menu_toggle_act.setObjectName("menu_toggle_act")
-        self.menu_toggle_act.setIcon(QIcon(icons.get('menu', '')))
-        self.menu_toggle_act.setToolTip("Show Menus")
-        self.menu_toggle_act.triggered.connect(lambda: self.toggleMenuBar(True))
-
-        # Explorer Panel
-        self.explorer_widget = explorerWidget.ExplorerWidget(self)
-        self.explorer_widget.file_selected.connect(self.loadScript)
-        self.explorer_widget.sync_to_current_tab_requested.connect(self._sync_explorer_to_tab)
-
-        # Left Sidebar TabWidget (combines Explorer and Outline)
-        self.sidebar_tab_widget = QTabWidget()
-        self.sidebar_tab_widget.setObjectName("sidebarTabWidget")
-        self.sidebar_tab_widget.setTabPosition(QTabWidget.North)
-        self.sidebar_tab_widget.setIconSize(QSize(14, 14))
-        self.sidebar_tab_widget.addTab(self.explorer_widget, QIcon(icons.get("explorer_panel", icons.get("open", ""))), "Explorer")
-        self.sidebar_tab_widget.addTab(self.outline_panel, QIcon(icons.get("outline", "")), "Outline")
-        self.sidebar_tab_widget.currentChanged.connect(self._on_sidebar_tab_changed)
-
-        self.horizontal_splitter.addWidget(self.sidebar_tab_widget)
-        self.horizontal_splitter.addWidget(self.editor_container)
-        self.in_ly.addWidget(self.horizontal_splitter)
-        self.horizontal_splitter.setStretchFactor(0, 0)
-        self.horizontal_splitter.setStretchFactor(1, 1)
-        self.horizontal_splitter.setSizes([0, 800])  # Start with sidebar collapsed
-
-        for m in self.file_menu, self.tools_menu, self.options_menu, self.run_menu, self.help_menu:
-            m.setWindowTitle('MSE {0}'.format(self.ver))
-
-        # variables
+        # State variables initialized before building the UI
         self._current_settings = {}
         self._shortcut_profiles_model = ShortcutProfilesModel(
             folder=SettingsModel(owner=self)._get_user_pref_folder()
         )
         self._default_shortcut_mapping = {}
         self._session_shutdown_saved = False
+        self._pending_status_bar_updates = 0
         self.namespace = __import__('__main__').__dict__
         self.dial = None
+
+        # Build and wire the entire main window UI
+        ScriptEditorUIBuilder.setup_ui(self)
 
         self.updateNamespace(
             {
@@ -233,15 +157,23 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
                 'self_context': managers.context,
             }
         )
-        ScriptEditorUIBuilder.setup_ui(self)
 
-        # Auto-Save timer (every 60 seconds)
+        # Runtime timers
+        self.outline_timer = QTimer(self)
+        self.outline_timer.setSingleShot(True)
+        self.outline_timer.timeout.connect(self._updateOutlineNow)
+
         self.autosave_timer = QTimer(self)
         self.autosave_timer.timeout.connect(self.autoSave)
         self.autosave_timer.start(60000)
+
         self.session_save_timer = QTimer(self)
         self.session_save_timer.setSingleShot(True)
         self.session_save_timer.timeout.connect(self.autoSave)
+
+        self.status_bar_timer = QTimer(self)
+        self.status_bar_timer.setSingleShot(True)
+        self.status_bar_timer.timeout.connect(self._updateStatusBarInfo)
 
         app = QApplication.instance()
         if app and hasattr(app, 'aboutToQuit'):
@@ -251,8 +183,6 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
             self.explorer_widget.options_changed.connect(self.saveSettings)
         if hasattr(self, 'outline_widget'):
             self.outline_widget.options_changed.connect(self.saveSettings)
-
-        self.setupStatusBarWidgets()
 
         self.tab.currentChanged.connect(self.statusBar().clearMessage)
         self.tab.currentChanged.connect(self.updateStatusBarInfo)
@@ -313,24 +243,6 @@ class scriptEditorClass(QMainWindow, ui.Ui_scriptEditor):
             self.tab.widget(index).breadcrumbs.setVisible(
                 not self.compact and self.showBreadcrumbs_act.isChecked()
             )
-
-    def setupStatusBarWidgets(self):
-        self.lbl_msg = QLabel("")
-        self.lbl_git = QLabel("")
-        self.lbl_git.setVisible(False)
-        self.lbl_lang = QLabel("Language")
-        self.lbl_wrap = QLabel("Wrap: OFF")
-        self.lbl_lines = QLabel("0 lines")
-        self.lbl_cursor = QLabel("Ln 1, Col 1")
-
-        for lbl in (self.lbl_msg, self.lbl_git, self.lbl_cursor, self.lbl_lines, self.lbl_lang, self.lbl_wrap):
-            lbl.setStyleSheet("padding: 0 5px;")
-            self.statusBar().addPermanentWidget(lbl)
-
-        self.status_bar_timer = QTimer(self)
-        self.status_bar_timer.setSingleShot(True)
-        self.status_bar_timer.timeout.connect(self._updateStatusBarInfo)
-        self._pending_status_bar_updates = 0
 
     def changeEvent(self, event):
         if event.type() == QEvent.ActivationChange and self.isActiveWindow():
