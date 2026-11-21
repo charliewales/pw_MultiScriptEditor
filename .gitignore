@@ -16,5 +16,6 @@ scratch/
 AGENTS.md
 CLAUDE.md
 .claude/
-tests/
+tests/*
+!tests/test_output_execution_reentry.py
 .tokensave/

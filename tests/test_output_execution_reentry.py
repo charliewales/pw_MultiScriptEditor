@@ -1,0 +1,66 @@
+"""Synchronous output signals must not duplicate execution numbers or lose entries."""
+
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
+
+from vendor.Qt.QtWidgets import QApplication
+from widgets.outputWidget import outputClass
+
+
+class OutputExecutionReentryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_text_changed_reentry_keeps_both_execution_numbers_and_navigation_targets(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = outputClass(settings_dir=folder)
+            nested_started = False
+            now = datetime(2026, 11, 21, 10, 0, 0)
+
+            def execute_nested_once():
+                nonlocal nested_started
+                if not nested_started:
+                    nested_started = True
+                    nested = output.begin_execution(now, 'Nested')
+                    output.showMessage('nested code')
+                    output.finish_execution(nested, now, .01, True)
+
+            output.textChanged.connect(execute_nested_once)
+            try:
+                outer = output.begin_execution(now, 'Outer')
+                output.showMessage('outer code')
+                output.finish_execution(outer, now, .02, True)
+                output.textChanged.disconnect(execute_nested_once)
+
+                self.assertTrue(nested_started)
+                self.assertEqual([record['index'] for record in output.executions], [0, 1])
+                labels = [line.split()[0] for line in output.toPlainText().splitlines()
+                          if line.startswith('#')]
+                self.assertEqual(labels, ['#1', '#2', '#2', '#1'])
+                nav = output.execution_navigation
+                self.assertEqual(nav.selector.count(), 2)
+                for index, label in enumerate(('Outer', 'Nested')):
+                    prefix = '#{} · '.format(index + 1)
+                    self.assertTrue(nav.selector.itemText(index).startswith(prefix + label))
+                    nav.selector.setCurrentIndex(index)
+                    nav.start_button.click()
+                    self.assertEqual(output.textCursor().block().text(), prefix + 'Start 10:00:00 · ' + label)
+                    nav.end_button.click()
+                    self.assertTrue(output.textCursor().block().text().startswith(prefix + label))
+                    self.assertIn(' · End 10:00:00', output.textCursor().block().text())
+            finally:
+                output.close()
+                output.deleteLater()
+                self.app.processEvents()
+
+
+if __name__ == '__main__':
+    unittest.main()
