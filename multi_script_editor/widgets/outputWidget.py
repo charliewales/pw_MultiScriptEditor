@@ -198,17 +198,17 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         super().clear()
         self.execution_changed.emit(-1)
 
-    def begin_execution(self, start, tab_label):
+    def begin_execution(self, start, tab_label, show_timestamps=True):
         index = len(self.executions)
         cursor = QTextCursor(self.document().lastBlock())
         cursor.setKeepPositionOnInsert(True)
         # Register first: textChanged handlers can start another execution.
         record = dict(generation=self._execution_generation, index=index,
                       start=cursor, end=None, time=start, end_time=None, elapsed=None, success=None,
-                      tab_label=tab_label)
+                      tab_label=tab_label, show_timestamps=show_timestamps)
         self.executions.append(record)
         self.execution_changed.emit(record['index'])
-        if start is not None:
+        if show_timestamps and start is not None:
             self.showMessage('#{} · Start {} · {}'.format(
                 index + 1, start.strftime('%H:%M:%S'), tab_label))
         return record
@@ -218,7 +218,7 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
             return
         record.update(end_time=end, elapsed=elapsed, success=success)
         block = self.document().lastBlock()
-        if end is not None or elapsed is not None:
+        if record['show_timestamps'] and (end is not None or elapsed is not None):
             cursor = QTextCursor(block)
             cursor.setKeepPositionOnInsert(True)
             self.showMessage('#{} · {}\n'.format(record['index'] + 1, execution_summary(record)))

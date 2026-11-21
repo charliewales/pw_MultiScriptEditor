@@ -95,11 +95,11 @@ class MainPresenter:
 
         if not command:
             return
-        record_hours = self.view.recordExecutionTime_act.isChecked()
+        show_timestamps = self.view.recordExecutionTime_act.isChecked()
         output = self.view.out
-        start = datetime.now() if record_hours else None
+        start = datetime.now()
         tab_label = self.view.tab.tabText(self.view.tab.currentIndex())
-        record = output.begin_execution(start, tab_label)
+        record = output.begin_execution(start, tab_label, show_timestamps=show_timestamps)
         self.view.append_output_message(command)
 
         namespace = self.view.get_namespace()
@@ -113,7 +113,7 @@ class MainPresenter:
             nonlocal close_requested
             close_requested = True
 
-        clock_start = time.perf_counter() if record_hours else None
+        clock_start = time.perf_counter()
         success = False
         try:
             success = self.execution_manager.run_command(
@@ -121,8 +121,8 @@ class MainPresenter:
         except ExecutionStopped:
             success = 'stopped'
         finally:
-            elapsed = time.perf_counter() - clock_start if record_hours else None
-            end = datetime.now() if record_hours else None
+            elapsed = time.perf_counter() - clock_start
+            end = datetime.now()
             output.finish_execution(record, end, elapsed, success)
             if close_requested:
                 self.view.close()

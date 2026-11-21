@@ -1,0 +1,120 @@
+"""Output timestamp visibility never disables execution history measurements."""
+
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
+
+from scriptEditor import scriptEditorClass
+from vendor.Qt.QtCore import QTimer
+from vendor.Qt.QtWidgets import QApplication
+
+
+class ExecutionTimestampVisibilityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.editor = scriptEditorClass(settings_dir=self.folder.name)
+        self.editor.clear_output()
+        self.editor.recordExecutionTime_act.setChecked(False)
+
+    def tearDown(self):
+        for index in range(self.editor.tab.count()):
+            self.editor.tab.widget(index).edit.document().setModified(False)
+        self.editor.close()
+        self.editor.saveSession = lambda *args, **kwargs: None
+        self.editor.deleteLater()
+        self.app.processEvents()
+        self.folder.cleanup()
+
+    def execute(self, command):
+        self.editor.execute_command_requested.emit(command, False, False)
+
+    def test_hidden_messages_keep_exact_times_in_combo_and_navigation(self):
+        start = datetime(2026, 11, 21, 14, 32, 10)
+        end = datetime(2026, 11, 21, 14, 32, 11)
+        with patch('presenters.main_presenter.time.perf_counter', side_effect=[10., 11.25]), \
+                patch('presenters.main_presenter.datetime') as clock:
+            clock.now.side_effect = [start, end]
+            self.execute("print('result')")
+        self.assertEqual(self.editor.out.toPlainText(), "print('result')\nresult\n")
+        record = self.editor.out.executions[0]
+        self.assertEqual((record['time'], record['end_time'], record['elapsed']), (start, end, 1.25))
+        label = self.editor.tab.tabText(self.editor.tab.currentIndex())
+        nav = self.editor.output_navigation
+        self.assertEqual(nav.selector.itemText(0),
+                         '#1 · {} · Elapsed 00:00:01.250 · Start 14:32:10 · End 14:32:11'.format(label))
+        nav.start_button.click()
+        self.assertEqual(self.editor.out.textCursor().block().text(), "print('result')")
+        nav.end_button.click()
+        self.assertEqual(self.editor.out.textCursor().block().text(), 'result')
+
+    def test_visibility_toggle_only_changes_messages_for_subsequent_runs(self):
+        self.execute('pass')
+        first_summary = self.editor.output_navigation.selector.itemText(0)
+        self.editor.recordExecutionTime_act.setChecked(True)
+        self.execute('pass')
+        self.assertNotIn('#1 ·', self.editor.out.toPlainText())
+        self.assertIn('#2 · Start ', self.editor.out.toPlainText())
+        self.assertIn(self.editor.output_navigation.selector.itemText(1), self.editor.out.toPlainText())
+        self.assertEqual(self.editor.output_navigation.selector.itemText(0), first_summary)
+        self.assertIn('Elapsed ', first_summary)
+
+    def test_hidden_nested_runs_keep_separate_measurements(self):
+        self.editor.namespace['nested_run'] = lambda: self.execute('pass')
+        with patch('presenters.main_presenter.time.perf_counter', side_effect=[10., 11., 12., 13.]), \
+                patch('presenters.main_presenter.datetime') as clock:
+            clock.now.side_effect = [datetime(2026, 11, 21, 14, 32, second) for second in (10, 11, 12, 13)]
+            self.execute('nested_run()')
+        self.assertEqual(self.editor.out.toPlainText(), 'nested_run()\npass\n')
+        self.assertEqual([record['elapsed'] for record in self.editor.out.executions], [3., 1.])
+        nav = self.editor.output_navigation
+        self.assertIn('Elapsed 00:00:03.000 · Start 14:32:10 · End 14:32:13', nav.selector.itemText(0))
+        self.assertIn('Elapsed 00:00:01.000 · Start 14:32:11 · End 14:32:12', nav.selector.itemText(1))
+
+    def test_hidden_navigation_still_collects_times(self):
+        self.editor.showExecutionNavigation_act.setChecked(False)
+        self.execute('pass')
+        record = self.editor.out.executions[0]
+        self.assertIsNotNone(record['time'])
+        self.assertIsNotNone(record['end_time'])
+        self.assertIsNotNone(record['elapsed'])
+        self.assertEqual(self.editor.out.toPlainText(), 'pass\n')
+        self.editor.showExecutionNavigation_act.setChecked(True)
+        self.assertIn('Elapsed ', self.editor.output_navigation.selector.itemText(0))
+
+    def test_hidden_failed_run_keeps_times_and_status_in_combo(self):
+        self.execute("raise ValueError('failure')")
+        summary = self.editor.output_navigation.selector.itemText(0)
+        self.assertIn('Elapsed ', summary)
+        self.assertIn('Start ', summary)
+        self.assertIn('End ', summary)
+        self.assertTrue(summary.endswith(' · Failed'))
+        self.assertNotIn('#1 ·', self.editor.out.toPlainText())
+        self.assertIn('ValueError: failure', self.editor.out.toPlainText())
+
+    def test_hidden_stopped_run_keeps_times_and_status_in_combo(self):
+        self.editor.namespace['start_stop_timer'] = lambda: QTimer.singleShot(10, self.editor.out.stop_button.click)
+        self.execute('try:\n    start_stop_timer()\n    for value in range(3000000):\n'
+                     '        last = value\nfinally:\n    cleaned = True\ncompleted = True')
+        summary = self.editor.output_navigation.selector.itemText(0)
+        self.assertIn('Elapsed ', summary)
+        self.assertIn('Start ', summary)
+        self.assertIn('End ', summary)
+        self.assertTrue(summary.endswith(' · Stopped'))
+        self.assertNotIn('#1 ·', self.editor.out.toPlainText())
+        self.assertTrue(self.editor.namespace['cleaned'])
+        self.assertNotIn('completed', self.editor.namespace)
+
+
+if __name__ == '__main__':
+    unittest.main()
