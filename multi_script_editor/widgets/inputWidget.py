@@ -738,7 +738,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                                     and self._current_file_extension() in PYTHON_COMPLETION_EXTENSIONS
                                     and (force or self.p.autocomplete_act.isChecked())
                                 ):
-                                    self.completer.updateCompleteList(items)
+                                    self.completer.updateCompleteList(items, preserve_selection=True)
                             except RuntimeError:
                                 pass  # The tab may have been deleted while the worker was busy.
 

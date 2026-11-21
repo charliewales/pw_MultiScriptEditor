@@ -169,7 +169,9 @@ class completeMenuClass(QListWidget):
             return QBrush(QColor(*color_value))
         return QBrush(color_value)
 
-    def updateCompleteList(self, lines=None, extra=None):
+    def updateCompleteList(self, lines=None, extra=None, preserve_selection=False):
+        current = self.currentItem() if preserve_selection and self.isVisible() else None
+        selected_name = current.text() if current is not None else None
         self.setUpdatesEnabled(False)
         try:
             self.clear()
@@ -182,9 +184,12 @@ class completeMenuClass(QListWidget):
             odd_brush = self._make_brush(self._completion_colors.get('completer_alt_background'))
             icon_cache = self._icon_cache
             max_len = 0
+            selected_row = 0
 
             for row, i in enumerate(all_items):
                 name = i.name
+                if name == selected_name:
+                    selected_row = row
                 if len(name) > max_len:
                     max_len = len(name)
                 item = QListWidgetItem(name)
@@ -217,7 +222,7 @@ class completeMenuClass(QListWidget):
             width = char_width * max_len + 40
 
             self.resize(max(250, width), 250)
-            self.setCurrentRow(0)
+            self.setCurrentRow(selected_row)
         finally:
             self.setUpdatesEnabled(True)
         self.showMe()

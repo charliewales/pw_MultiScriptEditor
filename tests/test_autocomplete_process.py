@@ -42,6 +42,8 @@ class AutocompleteProcessTests(unittest.TestCase):
 
     def tearDown(self):
         self.edit.blockSignals(True)
+        for index in range(self.window.tab.count()):
+            self.window.tab.widget(index).edit.document().setModified(False)
         self.window.close()
         self.window.saveSession = lambda *args, **kwargs: None
         self.window.deleteLater()
@@ -85,7 +87,7 @@ class AutocompleteProcessTests(unittest.TestCase):
             names = [self.edit.completer.item(i).text() for i in range(self.edit.completer.count())]
             self.assertIn('print', names)
             self.assertEqual({t.ident for t in threading.enumerate()}, threads)
-            comp = self.edit.completer.item(names.index('print')).data(32)
+            comp = self.edit.completer.item(names.index('print')).data(Qt.UserRole)
             self.assertEqual(comp.get_completion_prefix_length(), 3)
             self.assertEqual(comp.complete, 'nt')
             self.window.show_docstrings_act.setChecked(True)
@@ -120,6 +122,27 @@ class AutocompleteProcessTests(unittest.TestCase):
         self.until(lambda: service._active is None)
         self.assertFalse(self.edit.completer.isVisible())
         self.assertFalse(self.edit.completer.doc_tooltip.isVisible())
+
+    def test_delayed_results_preserve_keyboard_selection_and_insertion(self):
+        self.window.namespace = {'printer': object(), 'private': object()}
+        self.window.fuzzy_autocomplete_act.setChecked(False)
+        self.prepare('pri')
+        with patch.object(AutocompleteProcess, 'submit') as submit:
+            self.edit.parseText(force=True)
+            callback = submit.call_args.args[1]
+            completer = self.edit.completer
+            QTest.keyClick(self.edit, Qt.Key_Down)
+            self.app.setActiveWindow(completer)
+            completer.setFocus()
+            self.assertTrue(completer.hasFocus())
+            self.assertEqual(completer.currentItem().text(), 'private')
+
+            callback([CompletionItem('print', 'nt', 'function', prefix_length=3)])
+
+            self.assertEqual(completer.count(), 3)
+            self.assertEqual(completer.currentItem().text(), 'private')
+            QTest.keyClick(completer, Qt.Key_Return)
+            self.assertEqual(self.edit.toPlainText(), 'private')
 
     def test_delayed_replies_cannot_reopen_cancelled_popup(self):
         presenter = self.window._presenter

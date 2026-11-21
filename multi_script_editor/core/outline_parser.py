@@ -35,7 +35,8 @@ class OutlineParser:
             try:
                 if tree is None:
                     tree = ast.parse(code)
-                return OutlineParser._parse_ast(tree)
+                symbols = OutlineParser._parse_ast(tree)
+                return symbols or OutlineParser._parse_regex(code, ext)
             except Exception:
                 return OutlineParser._parse_regex(code, ext)
         return OutlineParser._parse_regex(code, ext)
