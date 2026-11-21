@@ -21,21 +21,33 @@ class StdoutProxy:
         self.checkpoint = checkpoint
         self.owner_thread = get_ident()
         self.next_events = 0
-        self.skip = False
+        self.pending = ''
+        self.buffer_lock = Lock()
 
     def write(self, text):
-        if not self.skip:
-            stripped_text = text.rstrip('\n')
-            self.write_func(stripped_text)
-            if self.checkpoint is not None and get_ident() == self.owner_thread:
-                now = time.monotonic()
-                if now >= self.next_events:
-                    self.next_events = now + .03
-                    self.checkpoint(sys._getframe(1))
-        self.skip = not self.skip
+        with self.buffer_lock:
+            self.pending += text
+            if '\n' not in text:
+                return
+            lines = self.pending.split('\n')
+            self.pending = lines.pop()
+        frame = sys._getframe(1)
+        for line in lines:
+            self._publish(line, frame)
 
-    def flush(self):
-        pass
+    def _publish(self, text, frame, process_events=True):
+        self.write_func(text)
+        if process_events and self.checkpoint is not None and get_ident() == self.owner_thread:
+            now = time.monotonic()
+            if now >= self.next_events:
+                self.next_events = now + .03
+                self.checkpoint(frame)
+
+    def flush(self, process_events=True):
+        with self.buffer_lock:
+            text, self.pending = self.pending, ''
+        if text:
+            self._publish(text, sys._getframe(1), process_events)
 
 
 class ExecutionManager(QObject):
@@ -212,17 +224,23 @@ class ExecutionManager(QObject):
         def execute():
             nonlocal execution_code
             try:
-                code = compile(command, '<string>', 'eval')
-            except SyntaxError:
-                code = None
-            if code is None:
-                code = compile(command, '<string>', 'exec')
-            execution_code = code
-            if tool_id is not None:
-                arm(code)
-            result = eval(code, namespace, namespace)
-            if result is not None:
-                output_callback(repr(result))
+                try:
+                    code = compile(command, '<string>', 'eval')
+                except SyntaxError:
+                    code = None
+                if code is None:
+                    code = compile(command, '<string>', 'exec')
+                execution_code = code
+                if tool_id is not None:
+                    arm(code)
+                result = eval(code, namespace, namespace)
+                if result is not None:
+                    rendered = repr(result)
+                    stdout_proxy.flush(process_events=False)
+                    output_callback(rendered)
+            finally:
+                # Publish partial lines without dispatching Qt while unwinding.
+                stdout_proxy.flush(process_events=False)
 
         tmp_stdout = sys.stdout
         previous_trace = sys.gettrace()
@@ -231,7 +249,8 @@ class ExecutionManager(QObject):
         previous_excepthook = sys.excepthook
         self._executions.append(execution)
         self.active_count_changed.emit(len(self._executions))
-        sys.stdout = StdoutProxy(output_callback, checkpoint)
+        stdout_proxy = StdoutProxy(output_callback, checkpoint)
+        sys.stdout = stdout_proxy
 
         try:
             sys.excepthook = qt_exception
@@ -266,7 +285,9 @@ class ExecutionManager(QObject):
             error_traceback = error.__traceback__
             while error_traceback is not None and error_traceback.tb_frame.f_code.co_filename == __file__:
                 error_traceback = error_traceback.tb_next
-            output_callback(''.join(traceback.format_exception(type(error), error, error_traceback)).rstrip())
+            formatted_error = ''.join(traceback.format_exception(type(error), error, error_traceback)).rstrip()
+            stdout_proxy.flush(process_events=False)
+            output_callback(formatted_error)
             return False
         finally:
             pulse_done.set()
@@ -282,10 +303,13 @@ class ExecutionManager(QObject):
             sys.settrace(previous_trace)
             if sys.excepthook is qt_exception:
                 sys.excepthook = previous_excepthook
-            sys.stdout = tmp_stdout
-            frames.clear()
-            inherited_traces.clear()
-            unwinding.clear()
-            self._executions.pop()
-            self.active_count_changed.emit(len(self._executions))
+            try:
+                stdout_proxy.flush(process_events=False)
+            finally:
+                sys.stdout = tmp_stdout
+                frames.clear()
+                inherited_traces.clear()
+                unwinding.clear()
+                self._executions.pop()
+                self.active_count_changed.emit(len(self._executions))
         return True

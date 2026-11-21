@@ -54,16 +54,178 @@ class ExecutionStopTests(unittest.TestCase):
         self.assertEqual(messages, ['index {}'.format(index) for index in range(5)])
         self.assertEqual(checkpoints, [1, 4])
 
+    def test_qt_stdout_write_during_finally_keeps_every_cleanup_line(self):
+        manager = ExecutionManager()
+        messages = []
+        callback_counts = []
+        counts = []
+        manager.active_count_changed.connect(counts.append)
+        stdout = sys.stdout
+
+        def ui_write():
+            callback_counts.append(len(messages))
+            sys.stdout.write('UI diagnostic\n')
+            sys.stdout.write('UI fragment ')
+            sys.stdout.write('continued\n')
+
+        namespace = {'QTimer': QTimer, 'ui_write': ui_write,
+                     'arm_stop': lambda: QTimer.singleShot(10, manager.request_stop)}
+        code = ('try:\n    arm_stop()\n    for value in range(10000000):\n        last = value\n'
+                'finally:\n    QTimer.singleShot(0, ui_write)\n'
+                '    for index in range(5):\n        print(f"cleanup {index}")\n    cleaned = True')
+        try:
+            with self.assertRaises(ExecutionStopped):
+                manager.run_command(code, namespace, messages.append, lambda: None)
+        finally:
+            self.app.processEvents()
+        self.assertEqual(callback_counts, [1])
+        self.assertEqual(messages, ['cleanup 0', 'UI diagnostic', 'UI fragment continued',
+                                    'cleanup 1', 'cleanup 2', 'cleanup 3', 'cleanup 4'])
+        self.assertTrue(namespace['cleaned'])
+        self.assertEqual(counts, [1, 0])
+        self.assertIs(sys.stdout, stdout)
+
     def test_stdout_checkpoints_stay_on_execution_thread(self):
         checkpoints = []
         proxy = StdoutProxy(lambda text: None, lambda frame: checkpoints.append(get_ident()))
-        worker = Thread(target=lambda: proxy.write('worker'))
+        worker = Thread(target=lambda: proxy.write('worker\n'))
         worker.start()
         worker.join()
         self.assertEqual(checkpoints, [])
-        proxy.write('\n')
-        proxy.write('owner')
+        proxy.write('owner\n')
         self.assertEqual(checkpoints, [get_ident()])
+
+    def test_stdout_preserves_fragments_blank_lines_and_explicit_flush(self):
+        messages = []
+        proxy = StdoutProxy(messages.append)
+        with mock.patch.object(sys, 'stdout', proxy):
+            print('first', 'second', sep=' / ')
+            print()
+            sys.stdout.write('fragment ')
+            sys.stdout.write('continued\n')
+            print('partial', end='', flush=True)
+        self.assertEqual(messages, ['first / second', '', 'fragment continued', 'partial'])
+
+    def test_stdout_callback_can_write_reentrantly_without_corrupting_lines(self):
+        messages = []
+
+        def publish(text):
+            messages.append(text)
+            if text == 'outer first':
+                proxy.write('callback first\ncallback second\n')
+
+        proxy = StdoutProxy(publish)
+        proxy.write('outer first\nouter second\n')
+        self.assertEqual(messages, ['outer first', 'callback first', 'callback second', 'outer second'])
+
+    def test_partial_stdout_precedes_evaluated_result_even_when_repr_writes(self):
+        class Result:
+            def __repr__(self):
+                sys.stdout.write('repr-tail')
+                return 'Result'
+
+        messages = []
+        namespace = {'sys': sys, 'result': Result()}
+        self.assertTrue(ExecutionManager().run_command('(sys.stdout.write("prefix "), result)[1]',
+                                                     namespace, messages.append, lambda: None))
+        self.assertEqual(messages, ['prefix repr-tail', 'Result'])
+
+    def test_partial_stdout_is_flushed_before_error_and_after_close_callback(self):
+        class LoggedError(Exception):
+            def __str__(self):
+                sys.stdout.write('error diagnostic')
+                return 'failure'
+
+        manager = ExecutionManager()
+        messages = []
+        self.assertFalse(manager.run_command('raise error()', {'error': LoggedError}, messages.append, lambda: None))
+        self.assertEqual(messages[0], 'error diagnostic')
+        self.assertIn('LoggedError: failure', messages[1])
+        messages.clear()
+        self.assertTrue(manager.run_command('raise SystemExit()', {}, messages.append,
+                                            lambda: sys.stdout.write('close diagnostic')))
+        self.assertEqual(messages, ['close diagnostic'])
+
+    def test_failed_partial_stdout_flush_still_restores_execution_state(self):
+        manager = ExecutionManager()
+        counts = []
+        manager.active_count_changed.connect(counts.append)
+        stdout, trace, hook = sys.stdout, sys.gettrace(), sys.excepthook
+
+        def failed_output(text):
+            raise OSError('output failure')
+
+        with self.assertRaises(OSError):
+            manager.run_command('import sys\nsys.stdout.write("tail")', {}, failed_output, lambda: None)
+        self.assertEqual(counts, [1, 0])
+        self.assertIs(sys.stdout, stdout)
+        self.assertIs(sys.gettrace(), trace)
+        self.assertIs(sys.excepthook, hook)
+
+    def test_partial_stdout_is_flushed_on_success_failure_exit_and_stop(self):
+        cases = (
+            ('success', 'pass', True),
+            ('failure', 'raise ValueError("failure")', False),
+            ('exit', 'raise SystemExit()', True),
+            ('stop', 'try:\n    arm_stop()\n    for value in range(10000000):\n'
+                     '        last = value\nfinally:\n    cleaned = True', None),
+        )
+        for name, code, expected in cases:
+            with self.subTest(case=name):
+                manager = ExecutionManager()
+                messages, counts, closed = [], [], []
+                manager.active_count_changed.connect(counts.append)
+                namespace = {'arm_stop': lambda: QTimer.singleShot(10, manager.request_stop)}
+                stdout, trace, hook = sys.stdout, sys.gettrace(), sys.excepthook
+                command = 'import sys\nsys.stdout.write("tail")\n' + code
+                if name == 'stop':
+                    with self.assertRaises(ExecutionStopped):
+                        manager.run_command(command, namespace, messages.append, lambda: closed.append(True))
+                    self.assertTrue(namespace['cleaned'])
+                else:
+                    result = manager.run_command(command, namespace, messages.append, lambda: closed.append(True))
+                    self.assertIs(result, expected)
+                self.assertEqual(messages[0], 'tail')
+                if name == 'failure':
+                    self.assertIn('ValueError: failure', messages[1])
+                else:
+                    self.assertEqual(messages, ['tail'])
+                self.assertEqual(closed, [True] if name == 'exit' else [])
+                self.assertEqual(counts, [1, 0])
+                self.assertIs(sys.stdout, stdout)
+                self.assertIs(sys.gettrace(), trace)
+                self.assertIs(sys.excepthook, hook)
+
+    def test_nested_stop_keeps_qt_callback_logs_and_outer_partial_line_separate(self):
+        manager = ExecutionManager()
+        outer_messages, inner_messages, counts, stopped = [], [], [], []
+        manager.active_count_changed.connect(counts.append)
+        inner = {'QTimer': QTimer, 'ui_write': lambda: sys.stdout.write('UI diagnostic\n'),
+                 'arm_stop': lambda: QTimer.singleShot(10, manager.request_stop)}
+
+        def nested():
+            code = ('try:\n    arm_stop()\n    for value in range(10000000):\n        last = value\n'
+                    'finally:\n    QTimer.singleShot(0, ui_write)\n'
+                    '    for index in range(5):\n        print(f"cleanup {index}")\n    cleaned = True')
+            try:
+                manager.run_command(code, inner, inner_messages.append, lambda: None)
+            except ExecutionStopped:
+                stopped.append('inner')
+
+        outer = {'nested_run': nested}
+        code = ('import sys\nsys.stdout.write("outer-prefix ")\nnested_run()\n'
+                'print("outer-tail")\nouter_completed = True')
+        try:
+            self.assertTrue(manager.run_command(code, outer, outer_messages.append, lambda: None))
+        finally:
+            self.app.processEvents()
+        self.assertEqual(outer_messages, ['outer-prefix outer-tail'])
+        self.assertEqual(inner_messages, ['cleanup 0', 'UI diagnostic', 'cleanup 1',
+                                         'cleanup 2', 'cleanup 3', 'cleanup 4'])
+        self.assertEqual(stopped, ['inner'])
+        self.assertTrue(inner['cleaned'])
+        self.assertTrue(outer['outer_completed'])
+        self.assertEqual(counts, [1, 2, 1, 0])
 
     def test_stop_only_inner_execution_and_resume_outer(self):
         manager = ExecutionManager()
@@ -466,6 +628,7 @@ class ExecutionStopWidgetTests(unittest.TestCase):
 
         probe = PaintProbe(output)
         output.viewport().installEventFilter(probe)
+        self.editor.namespace['cleaned'] = False
         self.editor.namespace['start_stop_timer'] = lambda: QTimer.singleShot(10, output.stop_button.click)
         self.execute('try:\n    start_stop_timer()\n    for i in range(3000000):\n    '
                      '    last = i\nfinally:\n    cleaning = True\n    for i in range(1000):\n'
