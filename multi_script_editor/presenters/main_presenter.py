@@ -2,6 +2,7 @@ import os
 import time
 from datetime import datetime
 
+from core.execution_manager import ExecutionStopped
 from core.outline_parser import OutlineParser
 from core.settings_model import SettingsModel
 from core.session_model import SessionModel
@@ -22,6 +23,8 @@ class MainPresenter:
 
         # Connect view signals to presenter slots
         self.view.execute_command_requested.connect(self.handle_execute_command)
+        self.view.out.stop_requested.connect(self.execution_manager.request_stop)
+        self.execution_manager.active_count_changed.connect(self.view.out.set_active_execution_count)
         self.view.update_outline_requested.connect(self.handle_update_outline)
         if hasattr(self.view, 'save_settings_requested'):
             self.view.save_settings_requested.connect(self.handle_save_settings)
@@ -115,6 +118,8 @@ class MainPresenter:
         try:
             success = self.execution_manager.run_command(
                 command, namespace, output_callback, close_callback)
+        except ExecutionStopped:
+            success = 'stopped'
         finally:
             elapsed = time.perf_counter() - clock_start if record_hours else None
             end = datetime.now() if record_hours else None

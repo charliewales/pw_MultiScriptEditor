@@ -25,6 +25,8 @@ def execution_summary(record):
         parts.append('End ' + record['end_time'].strftime('%H:%M:%S'))
     if record['success'] is None:
         parts.append('Running…')
+    elif record['success'] == 'stopped':
+        parts.append('Stopped')
     elif not record['success']:
         parts.append('Failed')
     return ' · '.join(parts)
@@ -102,6 +104,7 @@ class ExecutionNavigation(QWidget):
 
 class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
     execution_changed = Signal(int)
+    stop_requested = Signal()
 
     def __init__(self, theme='Multi Script Editor', settings_dir=None):
         self.settings_dir = settings_dir
@@ -134,7 +137,19 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.selectionChanged.connect(self._on_selection_changed)
         self.execution_navigation = ExecutionNavigation(self)
         self.execution_navigation.installEventFilter(self)
+        self.stop_button = QToolButton(self)
+        self.stop_button.setText('Stop (0)')
+        self.stop_button.setEnabled(False)
+        self.stop_button.setToolTip('Stop the current execution; paused executions will continue')
+        self.stop_button.setStatusTip(self.stop_button.toolTip())
+        self.stop_button.setAccessibleName('Stop current execution')
+        self.stop_button.clicked.connect(self.stop_requested)
         self.sync_navigation_font()
+
+    def set_active_execution_count(self, count):
+        self.stop_button.setText('Stop ({})'.format(count))
+        self.stop_button.setEnabled(count > 0)
+        self._layout_execution_navigation()
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -148,6 +163,8 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         for widget in navigation.findChildren(QWidget):
             widget.setFont(font)
         navigation.selector.view().setFont(font)
+        self.stop_button.setFont(font)
+        self._layout_execution_navigation()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -164,10 +181,13 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
     def _layout_execution_navigation(self):
         navigation = self.execution_navigation
         height = 0 if navigation.isHidden() else navigation.sizeHint().height()
-        if self.viewportMargins().top() != height:
-            self.setViewportMargins(0, height, 0, 0)
+        bottom = self.stop_button.sizeHint().height() + 4
+        if self.viewportMargins().top() != height or self.viewportMargins().bottom() != bottom:
+            self.setViewportMargins(0, height, 0, bottom)
         viewport = self.viewport().geometry()
         navigation.setGeometry(viewport.left(), viewport.top() - height, viewport.width(), height)
+        width = self.stop_button.sizeHint().width()
+        self.stop_button.setGeometry(viewport.right() - width + 1, viewport.bottom() + 3, width, bottom - 4)
 
     def clear(self):
         self._execution_generation += 1
