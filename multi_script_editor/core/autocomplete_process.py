@@ -75,8 +75,9 @@ class AutocompleteProcess(QObject):
             self._stderr = ''
             environment = QProcessEnvironment.systemEnvironment()
             environment.insert('PYTHONIOENCODING', 'utf-8')
-            environment.insert('PYTHONPATH', os.pathsep.join(
-                path for path in sys.path if isinstance(path, str)))
+            # Do not leak Maya's host Python paths into the standalone worker.
+            environment.remove('PYTHONPATH')
+            environment.remove('PYTHONHOME')
             self.process.setProcessEnvironment(environment)
             self.process.start(executable, ['-u', '-B', os.path.join(
                 os.path.dirname(__file__), 'autocomplete_worker.py')])
