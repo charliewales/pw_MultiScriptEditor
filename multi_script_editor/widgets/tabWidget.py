@@ -273,7 +273,7 @@ class tabWidgetClass(QTabWidget):
             self.right_corner_layout.addWidget(self.p.toolBar)
             self.setCornerWidget(self.right_corner_widget, Qt.TopRightCorner)
 
-        self.desk = QApplication.desktop() if hasattr(QApplication, 'desktop') else None
+        self.desk = None
 
         # We will render whitespace initially based on presenter, but for now we default to False
         # and wait for apply_settings to trigger it.

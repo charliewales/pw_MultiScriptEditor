@@ -2,10 +2,8 @@ import ast
 import re
 import sys
 
+from core.language_registry import PYTHON_COMPLETION_EXTENSIONS
 from multi_script_editor import managers
-
-
-PYTHON_COMPLETION_EXTENSIONS = frozenset(('.py', '.pyw', '.pyx'))
 
 
 class CompletionItem:

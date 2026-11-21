@@ -614,30 +614,57 @@ def editorStyle(theme=None, owner=None):
     return applyColorToMainStyle(colors)
 
 
+_STYLE_CSS_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+    'style',
+    'style.css',
+)
+_ICONS_DIR_CSS = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+    'icons',
+).replace('\\', '/')
+_STYLE_TOKEN_RE = re.compile(r'(rgb)?\[([A-Za-z0-9_]+)\]')
+
+
 @lru_cache(maxsize=1)
 def _read_style_css(path):
-    with open(path) as style_file:
-        return style_file.read()
+    with open(path, encoding='utf-8') as style_file:
+        return style_file.read().replace('../icons', _ICONS_DIR_CSS)
+
+
+def _freeze_style_colors(colors):
+    items = []
+    for key, value in sorted(colors.items()):
+        if isinstance(value, (list, tuple)) and len(value) >= 3:
+            items.append((key, (int(value[0]), int(value[1]), int(value[2]))))
+        elif isinstance(value, (int, float, str, bool)):
+            items.append((key, value))
+    return tuple(items)
+
+
+@lru_cache(maxsize=32)
+def _render_main_style(style_path, frozen_colors):
+    if not os.path.exists(style_path):
+        return ''
+    template = _read_style_css(style_path)
+    color_map = dict(frozen_colors)
+
+    def _replace_token(match):
+        has_rgb = match.group(1) is not None
+        name = match.group(2)
+        if name in color_map:
+            value = color_map[name]
+            if isinstance(value, tuple):
+                return '#%02x%02x%02x' % value[:3]
+            return f'rgb{value}' if has_rgb else str(value)
+        if name == 'textsize' and not has_rgb:
+            return '10'
+        return match.group(0)
+
+    return _STYLE_TOKEN_RE.sub(_replace_token, template)
 
 
 def applyColorToMainStyle(colors=None):
-    StyleCss = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'style', 'style.css')
-    icons_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'icons').replace('\\', '/')
-    if os.path.exists(StyleCss):
-        text = _read_style_css(StyleCss)
-        text = text.replace("../icons", icons_dir)
-        proxys = re.findall(r'\[.*\]', text)
-        for p in proxys:
-            name = p[1:-1]
-            if name in colors:
-                c = colors[name]
-                if isinstance(c, (list, tuple)):
-                    val = '#%02x%02x%02x' % (c[0], c[1], c[2])
-                    text = text.replace(f'rgb{p}', val)
-                else:
-                    val = str(c)
-                    text = text.replace(p, val)
-            elif name == 'textsize':
-                text = text.replace(p, '10')
-        return text
-    return ''
+    if not colors:
+        return ''
+    return _render_main_style(_STYLE_CSS_PATH, _freeze_style_colors(colors))

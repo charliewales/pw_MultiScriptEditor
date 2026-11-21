@@ -1,13 +1,9 @@
-from __future__ import with_statement
-
-import codecs
-import json
 import os
 from copy import deepcopy
 from uuid import uuid4
 
 from core.settings_model import SettingsModel
-from core.json_store import locked_json, write_json
+from core.json_store import locked_json, read_json, write_json
 
 sessionFilename = 'pw_scriptEditor_session.json'
 backupFilename = 'pw_scriptEditor_session_backup.json'
@@ -54,11 +50,10 @@ class SessionModel(object):
         if fallback is None:
             fallback = []
         if os.path.exists(path):
-            with codecs.open(path, "r", "utf-16") as stream:
-                try:
-                    return json.load(stream)
-                except Exception:
-                    return fallback
+            try:
+                return read_json(path)
+            except Exception:
+                return fallback
         return fallback
 
     def _write_json(self, path, data):
@@ -67,8 +62,10 @@ class SessionModel(object):
 
     def readSession(self):
         with locked_json(self.path):
-            session = self._normalize_session_tabs(self._read_json(self.path))
-            self._write_json(self.path, session)
+            raw = self._read_json(self.path)
+            session = self._normalize_session_tabs(raw)
+            if session != raw:
+                self._write_json(self.path, session)
         self._session_snapshot = deepcopy(session)
         return session
 

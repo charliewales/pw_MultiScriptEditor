@@ -555,6 +555,14 @@ class ScriptEditorUIBuilder:
 
         # View actions
         action('always_ontop_act', 'Always on top', object_name='ontop_act', callback=editor.always_ontop, context=Qt.WidgetShortcut, checkable=True, status_tip='Keep the application window always on top')
+        action(
+            'highDpiScaling_act',
+            'High DPI scaling',
+            checkable=True,
+            checked=False,
+            toggled_callbacks=(editor.toggleHighDpiScaling,),
+            status_tip='Enable High DPI scaling in standalone mode (takes effect on next restart)',
+        )
         action('showExplorer_act', 'Explorer', callback=editor.toggleExplorer, shortcut='Ctrl+Alt+E', context=Qt.WindowShortcut, checkable=True, status_tip='Show or hide the file explorer panel')
         action('showOutline_act', 'Outline', callback=editor.toggleOutline, shortcut='Ctrl+Alt+O', context=Qt.WindowShortcut, checkable=True, status_tip='Show or hide the code outline panel')
         action('showBreadcrumbs_act', 'Breadcrumbs', callback=editor.toggleBreadcrumbs, shortcut='Ctrl+Alt+B', context=Qt.WindowShortcut, checkable=True, status_tip='Show or hide the breadcrumbs bar at the top of the editor')
@@ -825,6 +833,7 @@ class ScriptEditorUIBuilder:
             editor.view_menu,
             (
                 editor.always_ontop_act,
+                editor.highDpiScaling_act,
                 None,
                 editor.showExplorer_act,
                 editor.showOutline_act,

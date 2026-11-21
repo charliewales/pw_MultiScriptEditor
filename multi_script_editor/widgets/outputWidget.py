@@ -353,13 +353,15 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         selections = []
         if highlight_all:
             cursor = QTextCursor(doc)
-            while True:
+            highlight_color = QColor(128, 128, 255, 180)
+            max_occurrences = 500
+            while len(selections) < max_occurrences:
                 cursor = doc.find(word, cursor)
                 if cursor.isNull():
                     break
                 sel = QTextEdit.ExtraSelection()
                 sel.cursor = cursor
-                sel.format.setBackground(QColor(128, 128, 255, 180))
+                sel.format.setBackground(highlight_color)
                 selections.append(sel)
         self.setExtraSelections(selections)
         self._highlight_word_cache = cache_key
@@ -452,17 +454,6 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
                 cursor.movePosition(QTextCursor.Start)
                 self.setTextCursor(cursor)
                 self.find(text, options)
-
-    def setTextEditFontSize(self, size):
-        style = '''QPlainTextEdit
-    {
-        font-size: %spx;
-    }''' % size
-        self.setStyleSheet(style)
-        f = self.font()
-        f.setPointSize(size)
-        self.setFont(f)
-
 
     def wheelEvent(self, event):
         if event.modifiers() == Qt.ControlModifier:

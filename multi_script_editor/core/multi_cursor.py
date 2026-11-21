@@ -3,6 +3,9 @@ from vendor.Qt.QtGui import QColor, QTextCursor, QTextDocument
 from vendor.Qt.QtWidgets import QTextEdit
 
 
+_MAX_AUTO_OCCURRENCES = 500
+
+
 class MultiCursorManager:
     def __init__(self, editor):
         self.editor = editor
@@ -292,7 +295,10 @@ class MultiCursorManager:
         options = QTextDocument.FindCaseSensitively if case_sensitive else QTextDocument.FindFlags()
 
         start_pos = 0
+        max_matches = _MAX_AUTO_OCCURRENCES if is_auto_populated else None
         while True:
+            if max_matches is not None and len(self.multi_cursors) >= max_matches:
+                break
             found_cursor = document.find(target_text, start_pos, options)
             if found_cursor.isNull() or found_cursor.position() <= start_pos:
                 break

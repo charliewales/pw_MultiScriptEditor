@@ -71,7 +71,7 @@ class completeMenuClass(QListWidget):
         @self.itemDoubleClicked.connect
         def insertSelected(item):
             if item:
-                comp = item.data(32)
+                comp = item.data(Qt.UserRole)
                 self.sendText(comp)
                 self.hideMe()
         self.currentItemChanged.connect(self.onItemChanged)
@@ -90,7 +90,7 @@ class completeMenuClass(QListWidget):
             pass
 
         if show_docstrings:
-            comp = current.data(32)
+            comp = current.data(Qt.UserRole)
             if hasattr(comp, 'docstring'):
                 try:
                     if hasattr(comp, 'request_docstring'):
@@ -161,51 +161,71 @@ class completeMenuClass(QListWidget):
             self.setStyleSheet(self._pending_style)
             self._pending_style = None
 
-    def updateCompleteList(self, lines=None, extra=None):
-        self.clear()
-        if lines or extra:
-            self.showMe()
-            all_items = (lines or []) + (extra or [])
-            for row, i in enumerate(all_items):
-                item = QListWidgetItem(i.name)
-                item.setData(32, i)
-                color_key = (
-                    'completer_background'
-                    if row % 2 == 0
-                    else 'completer_alt_background'
-                )
-                background = self._completion_colors.get(color_key)
-                if background is not None:
-                    if isinstance(background, (list, tuple)):
-                        background = QColor(*background)
-                    item.setBackground(QBrush(background))
+    @staticmethod
+    def _make_brush(color_value):
+        if color_value is None:
+            return None
+        if isinstance(color_value, (list, tuple)):
+            return QBrush(QColor(*color_value))
+        return QBrush(color_value)
 
-                if hasattr(i, 'type') and i.type:
+    def updateCompleteList(self, lines=None, extra=None):
+        self.setUpdatesEnabled(False)
+        try:
+            self.clear()
+            if not (lines or extra):
+                self.hideMe()
+                return
+
+            all_items = (lines or []) + (extra or [])
+            even_brush = self._make_brush(self._completion_colors.get('completer_background'))
+            odd_brush = self._make_brush(self._completion_colors.get('completer_alt_background'))
+            icon_cache = self._icon_cache
+            max_len = 0
+
+            for row, i in enumerate(all_items):
+                name = i.name
+                if len(name) > max_len:
+                    max_len = len(name)
+                item = QListWidgetItem(name)
+                item.setData(Qt.UserRole, i)
+                brush = even_brush if row % 2 == 0 else odd_brush
+                if brush is not None:
+                    item.setBackground(brush)
+
+                item_type = getattr(i, 'type', None)
+                if item_type:
                     symbol_type = _COMPLETION_SYMBOL_TYPES.get(
-                        i.type,
+                        item_type,
                         'variable',
                     )
-                    if symbol_type not in self._icon_cache:
-                        self._icon_cache[symbol_type] = get_symbol_type_icon(
+                    icon = icon_cache.get(symbol_type)
+                    if icon is None:
+                        icon = icon_cache[symbol_type] = get_symbol_type_icon(
                             symbol_type
                         )
-                    item.setIcon(self._icon_cache[symbol_type])
+                    item.setIcon(icon)
 
                 self.addItem(item)
 
-            font = self.font()
-            fm = QFontMetrics(font)
-            width = fm.horizontalAdvance(' ') * max([len(x.name) for x in all_items]) + 40
+            fm = QFontMetrics(self.font())
+            char_width = (
+                fm.horizontalAdvance(' ')
+                if hasattr(fm, 'horizontalAdvance')
+                else fm.width(' ')
+            )
+            width = char_width * max_len + 40
 
-            self.resize(max(250,width), 250)
+            self.resize(max(250, width), 250)
             self.setCurrentRow(0)
-        else:
-            self.hideMe()
+        finally:
+            self.setUpdatesEnabled(True)
+        self.showMe()
 
     def applyCurrentComplete(self):
         i = self.selectedItems()
         if i:
-            comp = i[0].data(32)
+            comp = i[0].data(Qt.UserRole)
             self.sendText(comp)
         self.hideMe()
 

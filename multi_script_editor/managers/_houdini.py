@@ -15,16 +15,6 @@ def getMainWindow():
 
 def show(*args, **kwargs):
     global _houdini_window
-    kwargs.pop('clear', None)
-    kwargs.pop('ontop', None)
-    kwargs.pop('replacePyPanel', None)
-    kwargs.pop('hideTitleMenu', None)
-    kwargs.pop('name', None)
-    kwargs.pop('floating', None)
-    kwargs.pop('dialog', None)
-    kwargs.pop('pane', None)
-    kwargs.pop('size', None)
-    kwargs.pop('position', None)
 
     if _houdini_window is None:
         parent = getMainWindow()
@@ -78,15 +68,34 @@ def get_widget():
 #     definition.sections()["PythonCook"].setContents(code)
 # saveToNode('import hou',hou.selectedNodes()[0])
 
-def getAllDifinitions():
-    names = []
-    for key in hou.nodeTypeCategories().keys():
-        names += hou.nodeTypeCategories()[key].nodeTypes().keys()
-    names = list(set(names))
-    return names
+def get_all_definitions():
+    names = set()
+    for category in hou.nodeTypeCategories().values():
+        names.update(category.nodeTypes().keys())
+    return list(names)
 
-roots = ['obj', 'shop', 'ch', 'vex', 'img', 'out']
-nodes = list(set(getAllDifinitions()))
+
+getAllDifinitions = get_all_definitions
+
+roots = ['obj', 'stage', 'mat', 'ch', 'vex', 'img', 'cop', 'tasks', 'out']
+_nodes = None
+
+
+def _get_node_types():
+    global _nodes
+    if _nodes is None:
+        _nodes = get_all_definitions()
+    return _nodes
+
+
+def _get_root_contexts():
+    root_node = hou.node('/')
+    if root_node is not None:
+        children = [child.name() for child in root_node.children()]
+        if children:
+            return children
+    return roots
+
 
 def completer(line, ns):
     # node types
@@ -96,10 +105,11 @@ def completer(line, ns):
         m = re.search(p, line)
         if m:
             name = m.group(1)
+            node_types = _get_node_types()
             if name:
-                auto = [x for x in nodes if x.lower().startswith(name.lower())]
+                auto = [x for x in node_types if x.lower().startswith(name.lower())]
             else:
-                auto = nodes
+                auto = node_types
             prefix_len = len(name)
             return [(x, x[prefix_len:], True) for x in auto], None
     # absolute path
@@ -115,11 +125,12 @@ def completer(line, ns):
 def getChildrenFromPath(path):
     sp = path.rsplit('/', 1)
     if not sp[0]: # rootOnly
+        root_contexts = _get_root_contexts()
         if sp[1]:
-            nodes = [(x, x[len(sp[1]):], None) for x in roots if x.startswith(sp[1])]
+            nodes = [(x, x[len(sp[1]):], None) for x in root_contexts if x.startswith(sp[1])]
             return nodes, None
         else:
-            nodes = [(x, x, None) for x in roots]
+            nodes = [(x, x, None) for x in root_contexts]
             return nodes, None
     # add parms
     else:
@@ -152,7 +163,7 @@ class houdiniMenuClass(QMenu):
 
         self.addSeparator()
 
-        act_read_session = QAction('Read from hou.session Sourse', parent, triggered=self.readFromSession)
+        act_read_session = QAction('Read from hou.session Source', parent, triggered=self.readFromSession)
         act_read_session.setStatusTip("Read code from hou.session module source")
         self.addAction(act_read_session)
 
@@ -167,9 +178,9 @@ class houdiniMenuClass(QMenu):
         if sel:
             res = self.getSectionsFromNode(sel[0])
             if not res:
-                hou.ui.displayMessage('Sections not found1')
+                hou.ui.displayMessage('Sections not found')
                 return
-            keys = res.keys()
+            keys = list(res.keys())
             s = hou.ui.selectFromList(keys, exclusive=1)
             if s:
                 source = res[keys[s[0]]]
@@ -190,7 +201,7 @@ class houdiniMenuClass(QMenu):
                 text = self.par.tab.getCurrentText()
                 curr = self.par.tab.currentTabName()
                 section = curr.split('|')[-1]
-                keys = res.keys()
+                keys = list(res.keys())
                 if section in keys:
                     d = (keys.index(section),)
                 else:

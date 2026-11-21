@@ -2,6 +2,7 @@ import os
 import shutil
 
 from core.diff_manager import DiffManager
+from core.language_registry import FILE_TYPE_COLORS
 from icons import icons
 from vendor.Qt.QtCore import (
     QDir,
@@ -32,22 +33,6 @@ from vendor.Qt.QtWidgets import (
 )
 
 DIRECTORY_COLOR = "#e5c07b"
-
-FILE_TYPE_COLORS = {
-    # Python
-    ".py": "#61afef", ".pyw": "#61afef", ".pyx": "#61afef",
-    # Data / Config
-    ".json": "#d19a66", ".yaml": "#d19a66", ".yml": "#d19a66",
-    ".xml": "#d19a66", ".ini": "#d19a66", ".toml": "#d19a66", ".csv": "#d19a66",
-    # Docs / Text
-    ".md": "#98c379", ".txt": "#98c379", ".rst": "#98c379", ".log": "#abb2bf",
-    # Web
-    ".html": "#e06c75", ".htm": "#e06c75", ".css": "#56b6c2", ".js": "#e5c07b",
-    # Shell / Scripts / Batch
-    ".sh": "#98c379", ".bat": "#98c379", ".cmd": "#98c379", ".ps1": "#98c379",
-    # USD
-    ".usd": "#e5c07b", ".usda": "#e5c07b",
-}
 
 SUPPORTED_EXTENSIONS_EXTRA = set()
 FILTERED_DIRECTORY_NAMES = {"__pycache__"}
@@ -117,10 +102,19 @@ class FileSystemFilterProxyModel(QSortFilterProxyModel):
     def __init__(self, parent=None):
         super(FileSystemFilterProxyModel, self).__init__(parent)
         self.setFilterCaseSensitivity(Qt.CaseInsensitive)
+        if hasattr(self, 'setRecursiveFilteringEnabled'):
+            self.setRecursiveFilteringEnabled(True)
         self._filter_text = ""
         self._filter_supported_only = True
         self._supported_extensions = set()
         self._supported_extensions_version = -1
+
+    def _invalidate_filter(self):
+        if hasattr(self, 'beginFilterChange') and hasattr(self, 'endFilterChange'):
+            self.beginFilterChange()
+            self.endFilterChange()
+        else:
+            self.invalidateFilter()
 
     def _get_supported_extensions(self):
         if self._supported_extensions_version != _SUPPORTED_EXTENSIONS_VERSION:
@@ -140,7 +134,7 @@ class FileSystemFilterProxyModel(QSortFilterProxyModel):
         self._filter_supported_only = bool(enabled)
         global _SUPPORTED_FILES_FILTER_ENABLED
         _SUPPORTED_FILES_FILTER_ENABLED = self._filter_supported_only
-        self.invalidateFilter()
+        self._invalidate_filter()
 
     def filterAcceptsRow(self, source_row, source_parent):
         source_model = self.sourceModel()
@@ -157,30 +151,22 @@ class FileSystemFilterProxyModel(QSortFilterProxyModel):
                 and file_name.lower() in FILTERED_DIRECTORY_NAMES
             ):
                 return False
-        else:
-            ext = os.path.splitext(file_name)[1].lower()
-            # If _filter_supported_only is True (Checked button), filter to supported extensions only
-            if self._filter_supported_only:
-                if ext not in self._get_supported_extensions():
-                    return False
-
-            # Check if name text filter matches
             if self._filter_text:
-                if self._filter_text not in file_name.lower():
-                    return False
-
+                return self._filter_text in file_name.lower()
             return True
 
-        # If it's a directory, check if any child item matches recursively
-        num_children = source_model.rowCount(index)
-        if num_children == 0:
-            return True
+        ext = os.path.splitext(file_name)[1].lower()
+        # If _filter_supported_only is True (Checked button), filter to supported extensions only
+        if self._filter_supported_only:
+            if ext not in self._get_supported_extensions():
+                return False
 
-        for i in range(num_children):
-            if self.filterAcceptsRow(i, index):
-                return True
+        # Check if name text filter matches
+        if self._filter_text:
+            if self._filter_text not in file_name.lower():
+                return False
 
-        return False
+        return True
 
     def lessThan(self, left_index, right_index):
         source_model = self.sourceModel()

@@ -46,7 +46,9 @@ dockName = 'pw_scriptEditorDock'
 name = 'pw_scriptEditor'
 
 def clearDoc():
-    if cmds.dockControl(dockName, q=1, ex=1):
+    if hasattr(cmds, 'workspaceControl') and cmds.workspaceControl(dockName, query=True, exists=True):
+        cmds.deleteUI(dockName, control=True)
+    elif hasattr(cmds, 'dockControl') and cmds.dockControl(dockName, q=1, ex=1):
         cmds.deleteUI(dockName)
 
 def showDockControl():
@@ -54,28 +56,44 @@ def showDockControl():
         cmds.deleteUI(name)
 
     from multi_script_editor import scriptEditor
-    editor = scriptEditor.create_editor_instance(parent=getMayaWindow())
     clearDoc()
-    cmds.dockControl(dockName, area='left',
-                content=editor.objectName(),
-                width=700,
-                label='Multi Script Editor',
-                allowedArea=['right', 'left']
-            )
+    if hasattr(cmds, 'workspaceControl'):
+        control = cmds.workspaceControl(
+            dockName,
+            label='Multi Script Editor',
+            initialWidth=700,
+            retain=False,
+        )
+        control_ptr = omui.MQtUtil.findControl(control)
+        if control_ptr is not None:
+            container = wrapInstance(int(control_ptr), QWidget)
+            layout = container.layout() or QVBoxLayout(container)
+            layout.setContentsMargins(0, 0, 0, 0)
+            editor = scriptEditor.create_editor_instance(parent=container)
+            layout.addWidget(editor)
+            return editor
+
+    editor = scriptEditor.create_editor_instance(parent=getMayaWindow())
+    cmds.dockControl(
+        dockName,
+        area='left',
+        content=editor.objectName(),
+        width=700,
+        label='Multi Script Editor',
+        allowedArea=['right', 'left'],
+    )
+    return editor
 
 
-# Shelf button example
-# import sys
-# path = 'path/to/MultiScriptEditor_module'
-# # example c:/maya/python/lib
-# if not path in sys.path:
-#     sys.path.append(path)
-# import multi_script_editor
-# reload(multi_script_editor)
-# multi_script_editor.showMaya(dock=False)
+_nodes = None
 
 
-nodes = cmds.allNodeTypes()
+def _get_node_types():
+    global _nodes
+    if _nodes is None:
+        _nodes = cmds.allNodeTypes()
+    return _nodes
+
 
 def completer(line, ns):
     # create node
@@ -84,7 +102,8 @@ def completer(line, ns):
     if m:
         name = m.group(1)
         if name:
-            auto = [x for x in nodes if x.lower().startswith(name.lower())]
+            node_types = _get_node_types()
+            auto = [x for x in node_types if x.lower().startswith(name.lower())]
             prefix_len = len(name)
             return [(x, x[prefix_len:], True) for x in auto], None
     # exists nodes
@@ -190,13 +209,13 @@ class mayaIconsClass(QListWidget):
         for ico in sorted(res):
             item = QListWidgetItem(self)
             item.setIcon(QIcon(':/'+ico))
-            item.setData(32, ':/'+ico)
+            item.setData(Qt.UserRole, ':/'+ico)
             item.setToolTip(ico)
             self.addItem(item)
         for f in sorted(files, key=lambda x: os.path.splitext(x)[0]):
             item = QListWidgetItem(self)
             item.setIcon(QIcon(f))
-            item.setData(32, f)
+            item.setData(Qt.UserRole, f)
             item.setToolTip(f)
             self.addItem(item)
 
@@ -220,7 +239,7 @@ class mayaIconsClass(QListWidget):
         return result
 
     def print_name(self, item):
-        print(item.data(32))
+        print(item.data(Qt.UserRole))
 
 class saveToShelfClass(QDialog):
     def __init__(self, parent):
@@ -239,6 +258,7 @@ class saveToShelfClass(QDialog):
         self.listWidget = mayaIconsClass(parent)
         self.verticalLayout.addWidget(self.listWidget)
         self.pushButton = QPushButton('Save to shelf')
+        self.pushButton.setStatusTip('Create a Maya shelf button from the current script')
         self.verticalLayout.addWidget(self.pushButton)
 
         self.pushButton.clicked.connect(self.createButton)
@@ -256,7 +276,7 @@ class saveToShelfClass(QDialog):
         label = self.lineEdit.text()
         sel = self.listWidget.selectedItems()
         if sel:
-            icon = sel[0].data(32)
+            icon = sel[0].data(Qt.UserRole)
         else:
             icon = 'pythonFamily.png'
         command = self.par.tab.getCurrentText()

@@ -6,6 +6,7 @@ from bisect import bisect_right
 from multi_script_editor import managers
 from core.autocomplete_provider import PYTHON_COMPLETION_EXTENSIONS
 from core.base_text_widget import BaseTextWidgetMixin, configure_tab_stops, resolve_font_family
+from core.language_registry import get_language_spec
 from core.multi_cursor import MultiCursorManager
 from core.search_service import SearchService
 from core.settings_model import FileStateModel, SettingsModel
@@ -48,21 +49,6 @@ class BlockUserData(QTextBlockUserData):
 class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
     executeSignal = Signal()
     messageSignal = Signal(str)
-
-    HIGHLIGHTER_CONFIG = (
-        (('.js',), extraSyntaxes.JavascriptHighlighterClass, '//', ''),
-        (('.html', '.htm', '.xml'), extraSyntaxes.HtmlHighlighterClass, '<!--', '-->'),
-        (('.yaml', '.yml'), extraSyntaxes.YamlHighlighterClass, '#', ''),
-        (('.md',), extraSyntaxes.MarkdownHighlighterClass, '<!--', '-->'),
-        (('.css',), extraSyntaxes.CssHighlighterClass, '/*', '*/'),
-        (('.txt',), extraSyntaxes.TextHighlighterClass, '#', ''),
-        (('.log',), extraSyntaxes.LogHighlighterClass, '#', ''),
-        (('.usd', '.usda'), extraSyntaxes.UsdHighlighterClass, '#', ''),
-        (('.json',), extraSyntaxes.JsonHighlighterClass, '//', ''),
-        (('.bat', '.cmd'), extraSyntaxes.BatchHighlighterClass, 'REM ', ''),
-        (('.sh',), extraSyntaxes.BashHighlighterClass, '#', ''),
-        (('.ini',), extraSyntaxes.IniHighlighterClass, ';', ''),
-    )
 
     def __init__(self, parent, desk=None, file_extension=None):
 
@@ -166,7 +152,6 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         )
 
         # Initialize Clipboard Manager
-        from widgets.clipboardWidget import ClipboardManager
         self.clipboard_manager = ClipboardManager.for_owner(self)
         self.clipboard_manager.init()
 
@@ -606,12 +591,30 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         except Exception:
             pass
 
+    _HIGHLIGHTER_CLASSES = {
+        'PythonHighlighterClass': syntaxHighLighter.PythonHighlighterClass,
+        'JavascriptHighlighterClass': extraSyntaxes.JavascriptHighlighterClass,
+        'HtmlHighlighterClass': extraSyntaxes.HtmlHighlighterClass,
+        'YamlHighlighterClass': extraSyntaxes.YamlHighlighterClass,
+        'MarkdownHighlighterClass': extraSyntaxes.MarkdownHighlighterClass,
+        'CssHighlighterClass': extraSyntaxes.CssHighlighterClass,
+        'TextHighlighterClass': extraSyntaxes.TextHighlighterClass,
+        'LogHighlighterClass': extraSyntaxes.LogHighlighterClass,
+        'UsdHighlighterClass': extraSyntaxes.UsdHighlighterClass,
+        'JsonHighlighterClass': extraSyntaxes.JsonHighlighterClass,
+        'BatchHighlighterClass': extraSyntaxes.BatchHighlighterClass,
+        'BashHighlighterClass': extraSyntaxes.BashHighlighterClass,
+        'IniHighlighterClass': extraSyntaxes.IniHighlighterClass,
+    }
+
     def _get_highlighter_config(self, ext):
-        if ext:
-            ext = ext.lower()
-            for extensions, highlighter_class, comment_prefix, comment_suffix in self.HIGHLIGHTER_CONFIG:
-                if ext in extensions:
-                    return highlighter_class, comment_prefix, comment_suffix
+        spec = get_language_spec(ext)
+        if spec is not None:
+            highlighter_class = self._HIGHLIGHTER_CLASSES.get(
+                spec.highlighter_name,
+                syntaxHighLighter.PythonHighlighterClass,
+            )
+            return highlighter_class, spec.comment_prefix, spec.comment_suffix
         return syntaxHighLighter.PythonHighlighterClass, '#', ''
 
     def applyHightLighter(
@@ -811,13 +814,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         pt = self.mapToGlobal(rec.bottomRight())
         y=x=0
         if self.completer.isVisible():
-            if self.desk:
-                currentScreen = self.desk.screenGeometry(self.mapToGlobal(rec.bottomRight()))
-            else:
-                screen = QGuiApplication.screenAt(self.mapToGlobal(rec.bottomRight()))
-                if screen is None:
-                    screen = QGuiApplication.primaryScreen()
-                currentScreen = screen.geometry()
+            screen = QGuiApplication.screenAt(pt) or QGuiApplication.primaryScreen()
+            currentScreen = screen.geometry() if screen is not None else self.geometry()
             futureCompGeo = self.completer.geometry()
             futureCompGeo.moveTo(pt)
             if not currentScreen.contains(futureCompGeo):

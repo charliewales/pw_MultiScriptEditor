@@ -3,35 +3,46 @@ import os
 
 from core.settings_model import SettingsModel, ThemesModel
 from vendor.Qt.QtCore import QSize, Qt
-from vendor.Qt.QtGui import QColor, QFont, QFontMetrics, QIcon, QPixmap
+from vendor.Qt.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QPixmap
 from vendor.Qt.QtWidgets import (
     QAction,
     QApplication,
+    QCheckBox,
     QColorDialog,
+    QComboBox,
     QDialog,
     QFileDialog,
     QFontDialog,
+    QFormLayout,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
     QInputDialog,
     QLabel,
+    QListWidget,
     QListWidgetItem,
     QMainWindow,
     QMenu,
     QMenuBar,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
+    QSpacerItem,
+    QSpinBox,
+    QSplitter,
     QStatusBar,
+    QVBoxLayout,
     QWidget,
 )
-from widgets import themeEditor_UIs as ui
 from widgets.tabWidget import tabWidgetClass
 
 from .pythonSyntax import design
 
 
-class themeEditorClass(QDialog, ui.Ui_themeEditor):
-    def __init__(self, parent = None, desk=None):
+class themeEditorClass(QDialog):
+    def __init__(self, parent=None, desk=None):
         super(themeEditorClass, self).__init__(parent)
-        self.setupUi(self)
+        self._build_ui()
         self.preview_main_window = QMainWindow(self)
         self.preview_main_window.setWindowFlags(Qt.Widget)
 
@@ -97,6 +108,8 @@ class themeEditorClass(QDialog, ui.Ui_themeEditor):
         self.apply_btn.setText('Ok')
 
         self.cancel_btn = QPushButton("Cancel", self)
+        self.cancel_btn.setStatusTip("Discard unsaved theme changes and close")
+        self.cancel_btn.setToolTip(self.cancel_btn.statusTip())
         self.horizontalLayout_2.addWidget(self.cancel_btn)
         self.cancel_btn.clicked.connect(self.cancel)
 
@@ -140,9 +153,8 @@ class themeEditorClass(QDialog, ui.Ui_themeEditor):
 
         ideal_width = 1100
         ideal_height = 720
-        desk = QApplication.desktop() if hasattr(QApplication, 'desktop') else None
-        if desk:
-            screen_rect = desk.availableGeometry(self.parent() if self.parent() else self)
+        screen_rect = self._available_screen_geometry(self.parent() if self.parent() else self)
+        if screen_rect is not None:
             ideal_width = min(ideal_width, screen_rect.width() - 40)
             ideal_height = min(ideal_height, screen_rect.height() - 40)
         self.resize(ideal_width, ideal_height)
@@ -161,6 +173,179 @@ class themeEditorClass(QDialog, ui.Ui_themeEditor):
 
         # Finish sizing and styling before the dialog becomes visible.
         self.updateExample()
+
+    def _build_ui(self):
+        self.setObjectName("themeEditor")
+        self.setWindowTitle("Theme Editor")
+        self.resize(724, 461)
+
+        self.verticalLayout_3 = QVBoxLayout(self)
+        self.verticalLayout_3.setObjectName("verticalLayout_3")
+        self.splitter = QSplitter(self)
+        self.splitter.setOrientation(Qt.Horizontal)
+        self.splitter.setObjectName("splitter")
+
+        self.widget = QWidget(self.splitter)
+        self.widget.setObjectName("widget")
+        self.verticalLayout_2 = QVBoxLayout(self.widget)
+        self.verticalLayout_2.setContentsMargins(0, 0, 0, 0)
+        self.verticalLayout_2.setObjectName("verticalLayout_2")
+
+        self.horizontalLayout_font = QHBoxLayout()
+        self.horizontalLayout_font.setObjectName("horizontalLayout_font")
+        self.choose_font_btn = QPushButton("Choose Font", self.widget)
+        self.choose_font_btn.setObjectName("choose_font_btn")
+        self.choose_font_btn.setStatusTip("Select a custom font family")
+        self.choose_font_btn.setToolTip(self.choose_font_btn.statusTip())
+        self.horizontalLayout_font.addWidget(self.choose_font_btn)
+
+        self.font_name_label = QLabel("Default", self.widget)
+        self.font_name_label.setObjectName("font_name_label")
+        self.horizontalLayout_font.addWidget(self.font_name_label)
+        self.horizontalLayout_font.addItem(
+            QSpacerItem(40, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
+        )
+        self.verticalLayout_2.addLayout(self.horizontalLayout_font)
+
+        self.colors_lwd = QListWidget(self.widget)
+        self.colors_lwd.setObjectName("colors_lwd")
+        self.verticalLayout_2.addWidget(self.colors_lwd)
+
+        self.formLayout = QFormLayout()
+        self.formLayout.setObjectName("formLayout")
+
+        self.fontSize_groupBox = QGroupBox("Font size", self.widget)
+        self.fontSize_groupBox.setObjectName("fontSize_groupBox")
+        self.fontSize_groupBox.setAlignment(Qt.AlignLeft)
+        self.fontSize_layout = QGridLayout(self.fontSize_groupBox)
+        self.fontSize_layout.setObjectName("fontSize_layout")
+
+        font_size_specs = (
+            ("label", "Completer", "textSize_spb", 6, 25, "Set the font size for the completer list", 0, 0),
+            ("label_lineNumbersSize", "Line numbers", "lineNumbersSize_spb", 6, 25, "Set the font size for the line numbers", 0, 2),
+            ("label_menuSize", "Menu", "menuSize_spb", 6, 25, "Set the font size for the menus", 1, 0),
+            ("label_outlineSize", "Outline", "outlineSize_spb", 6, 30, "Set the font size for the outline view", 1, 2),
+            ("label_outputSize", "Output", "outputSize_spb", 6, 25, "Set the font size for the output console", 2, 0),
+            ("label_statusBarSize", "Status bar", "statusBarSize_spb", 6, 25, "Set the font size for the status bar", 2, 2),
+            ("label_symbolsSize", "Symbols", "symbolsSize_spb", 6, 25, "Set the font size for the symbols", 3, 0),
+            ("label_tabSize", "Tab labels", "tabSize_spb", 6, 30, "Set the font size for the tab labels", 3, 2),
+        )
+        for lbl_attr, lbl_text, spb_attr, min_val, max_val, tip, row, col in font_size_specs:
+            lbl = QLabel(lbl_text, self.fontSize_groupBox)
+            lbl.setObjectName(lbl_attr)
+            setattr(self, lbl_attr, lbl)
+            spb = QSpinBox(self.fontSize_groupBox)
+            spb.setMinimum(min_val)
+            spb.setMaximum(max_val)
+            spb.setValue(10)
+            spb.setObjectName(spb_attr)
+            spb.setStatusTip(tip)
+            spb.setToolTip(tip)
+            setattr(self, spb_attr, spb)
+            self.fontSize_layout.addWidget(lbl, row, col)
+            self.fontSize_layout.addWidget(spb, row, col + 1)
+        self.fontSize_layout.setColumnStretch(4, 1)
+        self.formLayout.addRow(self.fontSize_groupBox)
+
+        self.label_radius = QLabel("Tab border radius", self.widget)
+        self.label_radius.setObjectName("label_radius")
+        self.tabRadius_spb = QSpinBox(self.widget)
+        self.tabRadius_spb.setMinimum(0)
+        self.tabRadius_spb.setMaximum(50)
+        self.tabRadius_spb.setValue(12)
+        self.tabRadius_spb.setObjectName("tabRadius_spb")
+        self.tabRadius_spb.setStatusTip("Set the border radius (roundness) for the tabs")
+        self.tabRadius_spb.setToolTip(self.tabRadius_spb.statusTip())
+        self.formLayout.addRow(self.label_radius, self.tabRadius_spb)
+
+        self.useThemeFont_groupBox = QGroupBox("Use theme font", self.widget)
+        self.useThemeFont_groupBox.setObjectName("useThemeFont_groupBox")
+        self.useThemeFont_groupBox.setAlignment(Qt.AlignLeft)
+        self.useThemeFont_layout = QGridLayout(self.useThemeFont_groupBox)
+        self.useThemeFont_layout.setObjectName("useThemeFont_layout")
+
+        checkbox_specs = (
+            ("completerFont_cb", "Completer", "Use the custom theme font for the completer list", 0, 0),
+            ("menuFont_cb", "Menus", "Use the custom theme font for the menus", 0, 1),
+            ("outlineFont_cb", "Outline", "Use the custom theme font for the outline view", 1, 0),
+            ("statusBarFont_cb", "Status bar", "Use the custom theme font for the status bar", 1, 1),
+            ("symbolsFont_cb", "Symbols", "Use the custom theme font for the symbols", 2, 0),
+            ("tabFont_cb", "Tab labels", "Use the custom theme font for the tab labels", 2, 1),
+        )
+        for cb_attr, cb_text, tip, row, col in checkbox_specs:
+            cb = QCheckBox(cb_text, self.useThemeFont_groupBox)
+            cb.setObjectName(cb_attr)
+            cb.setStatusTip(tip)
+            cb.setToolTip(tip)
+            setattr(self, cb_attr, cb)
+            self.useThemeFont_layout.addWidget(cb, row, col)
+        self.useThemeFont_layout.setColumnStretch(2, 1)
+        self.formLayout.addRow(self.useThemeFont_groupBox)
+
+        self.horizontalLayout_formContainer = QHBoxLayout()
+        self.horizontalLayout_formContainer.addLayout(self.formLayout)
+        self.horizontalLayout_formContainer.addItem(
+            QSpacerItem(40, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
+        )
+        self.verticalLayout_2.addLayout(self.horizontalLayout_formContainer)
+
+        self.layoutWidget = QWidget(self.splitter)
+        self.layoutWidget.setObjectName("layoutWidget")
+        self.verticalLayout = QVBoxLayout(self.layoutWidget)
+        self.verticalLayout.setContentsMargins(0, 0, 0, 0)
+        self.verticalLayout.setObjectName("verticalLayout")
+
+        self.horizontalLayout = QHBoxLayout()
+        self.horizontalLayout.setObjectName("horizontalLayout")
+        self.themeList_cbb = QComboBox(self.layoutWidget)
+        self.themeList_cbb.setObjectName("themeList_cbb")
+        self.themeList_cbb.setStatusTip("Select a theme to edit or apply")
+        self.themeList_cbb.setToolTip(self.themeList_cbb.statusTip())
+        self.horizontalLayout.addWidget(self.themeList_cbb)
+
+        top_buttons = (
+            ("save_btn", "Save", "Save current settings to a new theme"),
+            ("del_btn", "Delete", "Delete the selected theme"),
+            ("export_btn", "Export", "Export the selected theme to a JSON file"),
+            ("import_btn", "Import", "Import a theme from a JSON file"),
+        )
+        for btn_attr, btn_text, tip in top_buttons:
+            btn = QPushButton(btn_text, self.layoutWidget)
+            btn.setObjectName(btn_attr)
+            btn.setStatusTip(tip)
+            btn.setToolTip(tip)
+            setattr(self, btn_attr, btn)
+            self.horizontalLayout.addWidget(btn)
+        self.horizontalLayout.setStretch(0, 1)
+        self.verticalLayout.addLayout(self.horizontalLayout)
+
+        self.preview_ly = QVBoxLayout()
+        self.preview_ly.setObjectName("preview_ly")
+        self.verticalLayout.addLayout(self.preview_ly)
+        self.verticalLayout.setStretch(1, 1)
+        self.verticalLayout_3.addWidget(self.splitter)
+
+        self.horizontalLayout_2 = QHBoxLayout()
+        self.horizontalLayout_2.setObjectName("horizontalLayout_2")
+        self.horizontalLayout_2.addItem(
+            QSpacerItem(40, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
+        )
+        self.apply_btn = QPushButton("Save", self)
+        self.apply_btn.setObjectName("apply_btn")
+        self.apply_btn.setStatusTip("Apply the selected theme to the editor")
+        self.apply_btn.setToolTip(self.apply_btn.statusTip())
+        self.horizontalLayout_2.addWidget(self.apply_btn)
+        self.verticalLayout_3.addLayout(self.horizontalLayout_2)
+        self.verticalLayout_3.setStretch(0, 1)
+
+    def _available_screen_geometry(self, target=None):
+        widget = target or self
+        screen = None
+        if hasattr(widget, 'screen'):
+            screen = widget.screen()
+        if screen is None:
+            screen = QGuiApplication.primaryScreen()
+        return screen.availableGeometry() if screen is not None else None
 
     def get_settings(self):
         if self.parent() and hasattr(self.parent(), '_current_settings'):
@@ -295,7 +480,7 @@ class themeEditorClass(QDialog, ui.Ui_themeEditor):
             pix = QPixmap(QSize(16,16))
             pix.fill(QColor(*colors[x]))
             item.setIcon(QIcon(pix))
-            item.setData(32, colors[x])
+            item.setData(Qt.UserRole, colors[x])
             self.colors_lwd.addItem(item)
         self.updateExample()
 
@@ -411,9 +596,8 @@ class themeEditorClass(QDialog, ui.Ui_themeEditor):
         code_width = max(measure(line) for line in defaultText.splitlines())
         controls_width = self.widget.sizeHint().width()
         desired_width = controls_width + code_width + 180
-        desk = QApplication.desktop() if hasattr(QApplication, 'desktop') else None
-        if desk:
-            available = desk.availableGeometry(self.parent() if self.parent() else self)
+        available = self._available_screen_geometry(self.parent() if self.parent() else self)
+        if available is not None:
             desired_width = min(desired_width, available.width() - 40)
         if not self._restored_size and desired_width > self.width():
             self.resize(desired_width, self.height())
@@ -422,15 +606,14 @@ class themeEditorClass(QDialog, ui.Ui_themeEditor):
 
     def _center_on_parent(self):
         parent = self.parentWidget()
-        desk = QApplication.desktop() if hasattr(QApplication, 'desktop') else None
+        available = self._available_screen_geometry(parent or self)
         if parent is not None:
             target = parent.frameGeometry().center() - self.rect().center()
-        elif desk:
-            target = desk.availableGeometry(self).center() - self.rect().center()
+        elif available is not None:
+            target = available.center() - self.rect().center()
         else:
             return
-        if desk:
-            available = desk.availableGeometry(parent or self)
+        if available is not None:
             target.setX(max(available.left(), min(target.x(), available.right() - self.width() + 1)))
             target.setY(max(available.top(), min(target.y(), available.bottom() - self.height() + 1)))
         self.move(target)
@@ -439,7 +622,7 @@ class themeEditorClass(QDialog, ui.Ui_themeEditor):
         colors = getattr(self, '_current_colors_cache', {}).copy()
         for i in range(self.colors_lwd.count()):
             item = self.colors_lwd.item(i)
-            colors[item.text()] = item.data(32)
+            colors[item.text()] = item.data(Qt.UserRole)
         colors['textsize'] = max(1, self.textSize_spb.value())
         colors['line_numbers_text_size'] = max(1, self.lineNumbersSize_spb.value())
         colors['menu_text_size'] = max(1, self.menuSize_spb.value())
@@ -535,11 +718,11 @@ class themeEditorClass(QDialog, ui.Ui_themeEditor):
         items = self.colors_lwd.selectedItems()
         if items:
             item = items[0]
-            init = QColor(*item.data(32))
+            init = QColor(*item.data(Qt.UserRole))
             color = QColorDialog.getColor(init ,self)
             if color.isValid():
                 newColor = (color.red(), color.green(), color.blue())
-                item.setData(32, newColor)
+                item.setData(Qt.UserRole, newColor)
                 pix = QPixmap(QSize(16,16))
                 pix.fill(QColor(*newColor))
                 item.setIcon(QIcon(pix))
@@ -558,7 +741,7 @@ class themeEditorClass(QDialog, ui.Ui_themeEditor):
         color_name = item.text()
         if color_name in design.defaultColors:
             default_color = design.defaultColors[color_name]
-            item.setData(32, default_color)
+            item.setData(Qt.UserRole, default_color)
             pix = QPixmap(QSize(16,16))
             pix.fill(QColor(*default_color))
             item.setIcon(QIcon(pix))

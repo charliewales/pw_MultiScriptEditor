@@ -347,9 +347,14 @@ class shortcutsClass(QDialog):
         """Match the Theme Editor's initial dimensions."""
         ideal_width = 1372
         ideal_height = 720
-        desk = QApplication.desktop() if hasattr(QApplication, 'desktop') else None
-        if desk:
-            screen_rect = desk.availableGeometry(self.parent() if self.parent() else self)
+        target = self.parent() if self.parent() else self
+        screen = (
+            target.screen()
+            if hasattr(target, 'screen') and target.screen() is not None
+            else QApplication.primaryScreen()
+        )
+        if screen is not None:
+            screen_rect = screen.availableGeometry()
             ideal_width = min(ideal_width, screen_rect.width() - 40)
             ideal_height = min(ideal_height, screen_rect.height() - 40)
         self.resize(ideal_width, ideal_height)

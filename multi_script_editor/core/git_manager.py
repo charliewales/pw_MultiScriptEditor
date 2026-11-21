@@ -18,24 +18,26 @@ class GitManager(object):
         return flags
 
     @classmethod
-    def run_git_cmd(cls, args, cwd=None):
+    def run_git_cmd(cls, args, cwd=None, timeout=10):
         """
         Executes a git command and returns (returncode, stdout, stderr).
         Preserves leading whitespace in stdout (essential for `git status --porcelain`).
         """
         try:
             cmd = ['git'] + args
-            proc = subprocess.Popen(
+            completed = subprocess.run(
                 cmd,
                 cwd=cwd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                creationflags=cls._get_subprocess_flags()
+                timeout=timeout,
+                creationflags=cls._get_subprocess_flags(),
             )
-            stdout_bytes, stderr_bytes = proc.communicate()
-            stdout = stdout_bytes.decode('utf-8', errors='replace').rstrip('\r\n')
-            stderr = stderr_bytes.decode('utf-8', errors='replace').strip()
-            return proc.returncode, stdout, stderr
+            stdout = completed.stdout.decode('utf-8', errors='replace').rstrip('\r\n')
+            stderr = completed.stderr.decode('utf-8', errors='replace').strip()
+            return completed.returncode, stdout, stderr
+        except subprocess.TimeoutExpired:
+            return -1, '', f'Git command timed out after {timeout}s'
         except Exception as e:
             return -1, '', str(e)
 
@@ -146,6 +148,24 @@ class GitManager(object):
             return root
         return None
 
+    @staticmethod
+    def _parse_porcelain_branch(header):
+        """Parse branch name from a `git status --porcelain=v1 -b` header record."""
+        if not header.startswith('## '):
+            return ''
+        body = header[3:].strip()
+        if body.startswith('HEAD ('):
+            return 'HEAD'
+        for prefix in ('No commits yet on ', 'Initial commit on '):
+            if body.startswith(prefix):
+                body = body[len(prefix):]
+                break
+        if '...' in body:
+            body = body.split('...', 1)[0]
+        elif ' ' in body:
+            body = body.split(' ', 1)[0]
+        return body.strip()
+
     @classmethod
     def get_files_status(cls, file_paths):
         """Return Git status data for multiple files, grouped by repository."""
@@ -189,28 +209,24 @@ class GitManager(object):
             )
 
         for repo_root, entries in repo_groups.items():
-            code, branch, _ = cls.run_git_cmd(
-                ['rev-parse', '--abbrev-ref', 'HEAD'],
-                cwd=repo_root,
-            )
-            branch = branch.strip() if code == 0 else ''
-            for cache_path, _ in entries:
-                results[cache_path]['branch'] = branch
-
             rel_paths = [rel_path for _, rel_path in entries]
             code, stdout, _ = cls.run_git_cmd(
-                ['status', '--porcelain=v1', '-z', '--'] + rel_paths,
+                ['status', '--porcelain=v1', '-z', '-b', '--'] + rel_paths,
                 cwd=repo_root,
             )
             if code != 0 or not stdout:
                 continue
 
+            branch = ''
             statuses = {}
             records = stdout.split('\0')
             index = 0
             while index < len(records):
                 record = records[index]
                 index += 1
+                if record.startswith('## '):
+                    branch = cls._parse_porcelain_branch(record)
+                    continue
                 if len(record) < 4:
                     continue
                 x, y = record[0], record[1]
@@ -223,6 +239,7 @@ class GitManager(object):
                     index += 1
 
             for cache_path, rel_path in entries:
+                results[cache_path]['branch'] = branch
                 status = statuses.get(
                     os.path.normcase(os.path.normpath(rel_path))
                 )

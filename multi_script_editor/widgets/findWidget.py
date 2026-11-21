@@ -1,18 +1,24 @@
+from icons import icons
 from vendor.Qt.QtCore import QEvent, Qt, QTimer, Signal
 from vendor.Qt.QtGui import QIcon
-from vendor.Qt.QtWidgets import QCheckBox, QWidget
-from icons import icons
-from widgets import findWidget_UIs as ui
+from vendor.Qt.QtWidgets import (
+    QCheckBox,
+    QGridLayout,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 
-class findWidgetClass(QWidget, ui.Ui_findReplace):
+class findWidgetClass(QWidget):
     searchSignal = Signal(str, bool)
     replaceSignal = Signal(list, bool)
     replaceAllSignal = Signal(list, bool)
 
     def __init__(self, parent, anchor_widget=None, font=None):
         super(findWidgetClass, self).__init__(parent)
-        self.setupUi(self)
+        self._build_ui()
         self._anchor_widget = anchor_widget or parent
         self._font = font
         self.setWindowFlags(Qt.Widget)
@@ -24,7 +30,7 @@ class findWidgetClass(QWidget, ui.Ui_findReplace):
         self.find_le.installEventFilter(self)
         self.replace_le.installEventFilter(self)
 
-        #connect
+        # Connections
         self.find_btn.clicked.connect(self.search)
         self.replace_btn.clicked.connect(self.replace)
         self.replaceAll_btn.clicked.connect(self.replaceAll)
@@ -36,6 +42,41 @@ class findWidgetClass(QWidget, ui.Ui_findReplace):
 
         self._apply_theme_font()
         self._move_to_anchor()
+
+    def _build_ui(self):
+        self.setWindowTitle("Find and Replace")
+        self.resize(246, 101)
+        self.verticalLayout = QVBoxLayout(self)
+        self.verticalLayout.setObjectName("verticalLayout")
+        self.gridLayout = QGridLayout()
+        self.gridLayout.setObjectName("gridLayout")
+
+        self.find_le = QLineEdit(self)
+        self.find_le.setObjectName("find_le")
+        self.gridLayout.addWidget(self.find_le, 0, 0, 1, 1)
+
+        self.replace_le = QLineEdit(self)
+        self.replace_le.setObjectName("replace_le")
+        self.gridLayout.addWidget(self.replace_le, 1, 0, 1, 1)
+
+        self.find_btn = QPushButton(self)
+        self.find_btn.setObjectName("find_btn")
+        self.gridLayout.addWidget(self.find_btn, 0, 1, 1, 1)
+
+        self.replace_btn = QPushButton(self)
+        self.replace_btn.setObjectName("replace_btn")
+        self.gridLayout.addWidget(self.replace_btn, 1, 1, 1, 1)
+
+        self.replaceAll_btn = QPushButton(self)
+        self.replaceAll_btn.setObjectName("replaceAll_btn")
+        self.gridLayout.addWidget(self.replaceAll_btn, 2, 1, 1, 1)
+
+        self.verticalLayout.addLayout(self.gridLayout)
+
+        self.setTabOrder(self.find_le, self.replace_le)
+        self.setTabOrder(self.replace_le, self.find_btn)
+        self.setTabOrder(self.find_btn, self.replace_btn)
+        self.setTabOrder(self.replace_btn, self.replaceAll_btn)
 
     def _setup_vscode_style(self):
         self.verticalLayout.setContentsMargins(8, 8, 8, 8)

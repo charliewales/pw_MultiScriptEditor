@@ -6,11 +6,8 @@ from ._version import __version__ as __version__
 # Set preferred binding
 if not os.environ.get("QT_PREFERRED_BINDING"):
     os.environ["QT_PREFERRED_BINDING"] = os.pathsep.join(
-        ["PySide2", "PySide6", "PyQt5", "PySide", "PyQt4"]
+        ["PySide2", "PySide6", "PyQt5"]
     )
-
-# Disable High Dpi Scaling in PySide6
-os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"
 
 root = os.path.dirname(__file__)
 if root not in sys.path:

@@ -1,6 +1,5 @@
 links = dict(
-    donate="http://paypal.me/CRicoA",
-    tutorials="http://paulwinex.com/portfolio/multi-script-editor",
+    donate="https://paypal.me/CRicoA",
     manual="https://github.com/charliewales/pw_MultiScriptEditor",
     blender_python_api="https://docs.blender.org/api/current/",
     qt5_docs="https://doc.qt.io/qtforpython-5/contents.html",
@@ -11,7 +10,5 @@ links = dict(
     houdini_hou="https://www.sidefx.com/docs/houdini/hom/hou/index.html",
     houdini_envs="https://www.sidefx.com/docs/houdini/ref/env.html",
     nuke_dev_guide="https://learn.foundry.com/nuke/developers/17.0/pythondevguide/#",
-    site="http://www.paulwinex.com",
-    python2="https://docs.python.org/2",
     python3="https://docs.python.org/3",
 )

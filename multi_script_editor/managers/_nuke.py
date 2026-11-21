@@ -80,7 +80,7 @@ def completer(line, ns):
     # p2 = r"nuke\.allNodes\(.*(filter=)*['\"](\w*)$"
     funcs = ['allNodes', 'selectedNodes']
     for f in funcs:
-        p2 = r"nuke\."+f+"\(\w*(filter=)*['\"]{1}(\w*)$"
+        p2 = r"nuke\." + f + r"\(\w*(filter=)*['\"]{1}(\w*)$"
         m = re.search(p2, line)# or re.search(p2, line)
         if m:
             name = m.group(2)
@@ -222,7 +222,7 @@ class selectDialog(QDialog):
         selected = None
         for i in items:
             item = QListWidgetItem(i)
-            item.setData(32, i)
+            item.setData(Qt.UserRole, i)
             self.list.addItem(item)
             if i == sel:
                 selected = item

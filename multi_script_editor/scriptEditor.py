@@ -1,4 +1,3 @@
-import codecs
 import ctypes
 import json
 import os
@@ -19,6 +18,7 @@ from multi_script_editor import __version__, managers
 import vendor.Qt
 from core.execution_manager import ExecutionManager
 from core.file_utils import read_file_text
+from core.json_store import read_json
 from core.outline_parser import OutlineParser
 from core.shortcut_model import ShortcutProfilesModel
 from core.session_model import (
@@ -30,6 +30,7 @@ from core.settings_model import FileStateModel, SettingsModel, SnippetsModel, Th
 from icons import icons
 from presenters.main_presenter import MainPresenter
 from style.links import links
+from vendor.help import get_help
 from vendor.Qt.QtCore import QEvent, QPoint, Qt, QTimer, Signal
 from vendor.Qt.QtGui import QColor, QFont, QIcon, QKeySequence, QPalette, QTextCursor
 from vendor.Qt.QtWidgets import (
@@ -58,38 +59,12 @@ from widgets import shortcuts
 from widgets.main_window_builder import ScriptEditorUIBuilder
 from widgets.pythonSyntax import design, syntaxHighLighter
 from core.git_manager import GitManager
-
-SUPPORTED_FILE_TYPES = {
-    'Bash': ['.sh'],
-    'Batch': ['.bat', '.cmd'],
-    'CSS': ['.css'],
-    'HTML': ['.html', '.htm'],
-    'INI': ['.ini'],
-    'JavaScript': ['.js'],
-    'JSON': ['.json'],
-    'Log': ['.log'],
-    'Markdown': ['.md'],
-    'Python': ['.py', '.pyw', '.pyx'],
-    'Text': ['.txt'],
-    'USD': ['.usd', '.usda'],
-    'XML': ['.xml'],
-    'YAML': ['.yaml', '.yml'],
-}
-
-SUPPORTED_EXTENSIONS = set()
-for _exts in SUPPORTED_FILE_TYPES.values():
-    SUPPORTED_EXTENSIONS.update(_exts)
-
-
-def build_file_dialog_filter():
-    all_ext_str = " ".join(f"*{ext}" for ext in sorted(SUPPORTED_EXTENSIONS))
-    category_filters = [f"All Supported Files ({all_ext_str})"]
-    for cat_name in sorted(SUPPORTED_FILE_TYPES.keys()):
-        exts_str = " ".join(f"*{ext}" for ext in sorted(SUPPORTED_FILE_TYPES[cat_name]))
-        category_filters.append(f"{cat_name} Files ({exts_str})")
-    category_filters.append("All Files (*.*)")
-    return ";;".join(category_filters)
-
+from core.language_registry import (
+    LANGUAGE_NAME_BY_EXTENSION as _LANGUAGE_BY_EXTENSION,
+    SUPPORTED_EXTENSIONS,
+    SUPPORTED_FILE_TYPES,
+    build_file_dialog_filter,
+)
 
 FILE_DIALOG_FILTER_STRING = build_file_dialog_filter()
 
@@ -101,23 +76,6 @@ _STATUS_UPDATE_ALL = (
     | _STATUS_UPDATE_DOCUMENT
     | _STATUS_UPDATE_CONTEXT
 )
-
-_LANGUAGE_BY_EXTENSION = {
-    '.py': 'Python',
-    '.js': 'JavaScript',
-    '.html': 'HTML',
-    '.htm': 'HTML',
-    '.yaml': 'YAML',
-    '.yml': 'YAML',
-    '.md': 'Markdown',
-    '.css': 'CSS',
-    '.txt': 'Plain Text',
-    '.json': 'JSON',
-    '.ini': 'INI',
-    '.xml': 'XML',
-    '.sh': 'Shell',
-    '.bat': 'Batch',
-}
 
 
 class scriptEditorClass(QMainWindow):
@@ -803,7 +761,7 @@ class scriptEditorClass(QMainWindow):
 
         self._current_colors_cache = colors
 
-        main_css = design.applyColorToMainStyle(colors)
+        main_css = design.applyColorToMainStyle(colors) if zoom_delta else qss
         if main_css:
             self.menubar.setStyleSheet(main_css)
             for menu in self.findChildren(QMenu):
@@ -1501,7 +1459,6 @@ class scriptEditorClass(QMainWindow):
             self.tab.widget(i).edit.duplicate()
 
     def get_word_help(self):
-        from vendor.help import get_help
         i = self.tab.currentIndex()
         text = self.tab.widget(i).edit.get_current_word()
         get_help(text)
@@ -2077,11 +2034,20 @@ class scriptEditorClass(QMainWindow):
         self.setWindowFlags(flags)
         self.show()
 
+    def toggleHighDpiScaling(self, state=None):
+        """Persist High DPI scaling preference for standalone restarts."""
+        if getattr(self, '_loading_settings', False):
+            return
+        self.saveSettings()
+        if self.statusBar():
+            self.statusBar().showMessage(
+                'High DPI scaling will take effect on next restart',
+                5000,
+            )
+
     def apply_settings(self, settings):
         self._current_settings = settings
         self.applyShortcutProfile(settings.get('shortcut_profile'))
-        if hasattr(self, 's') and hasattr(self.s, 'write_settings'):
-            self.s.write_settings(settings)
         self.loadSettings()
     def loadSettings(self):
         self._loading_settings = True
@@ -2090,6 +2056,7 @@ class scriptEditorClass(QMainWindow):
             self.recordExecutionTime_act.setChecked(data.get('record_execution_time', True))
             self.showExecutionNavigation_act.setChecked(data.get('show_execution_navigation', True))
             self.output_navigation.setVisible(self.showExecutionNavigation_act.isChecked())
+            self.highDpiScaling_act.setChecked(bool(data.get('high_dpi_scaling', False)))
 
             always_ontop = data.get('always_ontop', False)
             center = data.get('center', None)
@@ -2388,6 +2355,7 @@ class scriptEditorClass(QMainWindow):
             show_execution_navigation=self.showExecutionNavigation_act.isChecked(),
             clear_execute=clear_execute,
             always_ontop=always_ontop,
+            high_dpi_scaling=self.highDpiScaling_act.isChecked(),
             show_whitespace=show_whitespace,
             font=font_data,
             show_outline=show_outline,
@@ -3128,24 +3096,16 @@ class scriptEditorClass(QMainWindow):
             return
 
         try:
-            with codecs.open(path, "r", "utf-16") as stream:
-                data = json.load(stream)
-            imported_snippets = data.get("snippets", {})
-            if not imported_snippets:
-                raise ValueError("Empty or invalid format")
-        except Exception:
-            try:
-                with codecs.open(path, "r", "utf-8") as stream:
-                    data = json.load(stream)
-                imported_snippets = data.get("snippets", {})
-            except Exception as e:
-                msg_box = QMessageBox(self)
-                msg_box.setIcon(QMessageBox.Critical)
-                msg_box.setWindowTitle("Error")
-                msg_box.setText(f"Could not read the file:\n{e}")
-                self._apply_dialog_font(msg_box)
-                msg_box.exec_()
-                return
+            data = read_json(path)
+            imported_snippets = data.get("snippets", {}) if isinstance(data, dict) else {}
+        except Exception as e:
+            msg_box = QMessageBox(self)
+            msg_box.setIcon(QMessageBox.Critical)
+            msg_box.setWindowTitle("Error")
+            msg_box.setText(f"Could not read the file:\n{e}")
+            self._apply_dialog_font(msg_box)
+            msg_box.exec_()
+            return
 
         if not imported_snippets:
             msg_box = QMessageBox(self)
@@ -3362,15 +3322,19 @@ class scriptEditorClass(QMainWindow):
                 return True
         return super(scriptEditorClass, self).event(e)
 
-try:
-    from PySide2.QtCore import QTextCodec
-    QTextCodec.setCodecForCStrings(QTextCodec.codecForName("UTF-8"))
-except (ImportError, AttributeError):
+def _configure_standalone_high_dpi(settings_dir=None):
+    if os.environ.get('QT_ENABLE_HIGHDPI_SCALING') is not None:
+        return
+    enabled = False
     try:
-        from PySide.QtCore import QTextCodec
-        QTextCodec.setCodecForCStrings(QTextCodec.codecForName("UTF-8"))
-    except (ImportError, AttributeError):
-        pass
+        settings = SettingsModel(
+            settings_dir=settings_dir,
+            read_only=True,
+        ).read_settings_from_disk()
+        enabled = bool((settings or {}).get('high_dpi_scaling', False))
+    except Exception:
+        enabled = False
+    os.environ['QT_ENABLE_HIGHDPI_SCALING'] = '1' if enabled else '0'
 
 
 def create_editor_instance(parent=None, *, settings_dir=None, compact=False):
@@ -3379,6 +3343,7 @@ def create_editor_instance(parent=None, *, settings_dir=None, compact=False):
 
 
 def show():
+    _configure_standalone_high_dpi()
     app = QApplication.instance()
     if not app:
         app = QApplication()

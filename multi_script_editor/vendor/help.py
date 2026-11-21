@@ -1,128 +1,109 @@
 import builtins
 import re
 import sys
+import threading
 import webbrowser
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
-try:
-    from urllib.request import urlopen
-except:
-    from urllib2 import urlopen
+import vendor.Qt
+from multi_script_editor import managers
 
-QtWidgets_url = 'https://doc.qt.io/qtforpython-{}/PySide{}/QtWidgets'
-QtGui_url = 'https://doc.qt.io/qtforpython-{}/PySide{}/QtGui'
-QtCore_url = 'https://doc.qt.io/qtforpython-{}/PySide{}/QtCore'
+_QT_DOC_VERSION, _PYSIDE_MAJOR = ("6", "6") if vendor.Qt.IsPySide6 else ("5", "2")
+QtWidgets_url = f"https://doc.qt.io/qtforpython-{_QT_DOC_VERSION}/PySide{_PYSIDE_MAJOR}/QtWidgets"
+QtGui_url = f"https://doc.qt.io/qtforpython-{_QT_DOC_VERSION}/PySide{_PYSIDE_MAJOR}/QtGui"
+QtCore_url = f"https://doc.qt.io/qtforpython-{_QT_DOC_VERSION}/PySide{_PYSIDE_MAJOR}/QtCore"
 
-try:
-    try:
-        QtCore_url = QtCore_url.format("5", "2")
-        QtWidgets_url = QtWidgets_url.format("5", "2")
-        QtGui_url = QtGui_url.format("5", "2")
-    except:
-        QtCore_url = QtCore_url.format("6", "6")
-        QtWidgets_url = QtWidgets_url.format("6", "6")
-        QtGui_url = QtGui_url.format("6", "6")
-except:
-    QtWidgets_url = 'https://pyside.github.io/docs/pyside/PySide/QtGui'
-    QtGui_url = 'https://pyside.github.io/docs/pyside/PySide/QtGui'
-    QtCore_url = 'https://pyside.github.io/docs/pyside/PySide/QtCore'
-
+_MAYA_API_CLASS_URL = "https://help.autodesk.com/cloudhelp/2027/ENU/MAYA-API-REF/cpp_ref/class_{0}.html"
+_MAYA_API_GROUPS = {
+    "OpenMaya": "https://help.autodesk.com/cloudhelp/2027/ENU/MAYA-API-REF/cpp_ref/group___open_maya.html",
+    "OpenMayaAnim": "https://help.autodesk.com/cloudhelp/2027/ENU/MAYA-API-REF/cpp_ref/group___open_maya_anim.html",
+    "OpenMayaRender": "https://help.autodesk.com/cloudhelp/2027/ENU/MAYA-API-REF/cpp_ref/group___open_maya_render.html",
+    "OpenMayaUI": "https://help.autodesk.com/cloudhelp/2027/ENU/MAYA-API-REF/cpp_ref/group___open_maya_u_i.html",
+}
+_MAYA_CMD_URL = "https://help.autodesk.com/cloudhelp/2027/ENU/Maya-Tech-Docs/CommandsPython/{0}.html"
+_CAMEL_PARTS_RE = re.compile(r"[A-Z][^A-Z]*")
 
 PYTHON_VERSION = f"{sys.version_info.major}.{sys.version_info.minor}"
-
-built_ins = []
-builtins_list = dir(builtins)
-
-# store built-in functions
-for bi in builtins_list:
-    if bi.startswith('_') or bi[0].isupper():
-        continue
-    built_ins.append(bi)
+built_ins = frozenset(
+    name for name in dir(builtins) if not name.startswith("_") and not name[0].isupper()
+)
+_URL_TIMEOUT = 2.0
 
 
-def url_exists(url):
-    found = False
-    try:
-        ret = urlopen(url)
-        if ret.code == 200:
-            found = True
-    except Exception as e:
-        print(e.__class__,  e, url)
-    return found
+def url_exists(url, timeout=_URL_TIMEOUT):
+    for method in ("HEAD", "GET"):
+        request = Request(url, method=method)
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                return getattr(response, "status", getattr(response, "code", None)) == 200
+        except HTTPError as exc:
+            if method == "HEAD" and exc.code in (403, 405):
+                continue
+            return False
+        except Exception:
+            return False
+    return False
 
 
-def get_help(text):
-    text = text.strip()
-    if text == 'QtWidgets':
-        webbrowser.open('{}/index.html'.format(QtWidgets_url))
-    elif text == 'QtGui':
-        webbrowser.open('{}/index.html'.format(QtGui_url))
-    elif text == 'QtCore':
-        webbrowser.open('{}/index.html'.format(QtCore_url))
+def _resolve_help_url(text):
+    text = (text or "").strip()
+    if not text:
+        return None
+
+    direct_modules = {
+        "QtWidgets": f"{QtWidgets_url}/index.html",
+        "QtGui": f"{QtGui_url}/index.html",
+        "QtCore": f"{QtCore_url}/index.html",
+    }
+    if text in direct_modules:
+        return direct_modules[text]
+
+    if text in _MAYA_API_GROUPS:
+        return _MAYA_API_GROUPS[text]
+
+    if text.startswith("Q"):
+        for base in (QtWidgets_url, QtGui_url, QtCore_url):
+            candidate = f"{base}/{text}.html"
+            if url_exists(candidate):
+                return candidate
+        return None
+
+    if text.startswith("M"):
+        class_html_name = "_".join(_CAMEL_PARTS_RE.findall(text)).lower()
+        candidate = _MAYA_API_CLASS_URL.format(class_html_name)
+        if url_exists(candidate):
+            return candidate
+
+    candidates = []
+    if managers.context == "maya":
+        candidates.append(_MAYA_CMD_URL.format(text))
+    candidates.append(f"https://docs.python.org/{PYTHON_VERSION}/library/{text}.html")
+    if text in built_ins:
+        candidates.append(f"https://docs.python.org/{PYTHON_VERSION}/library/functions.html#{text}")
+
+    for candidate in candidates:
+        if url_exists(candidate):
+            return candidate
+    return None
+
+
+def _open_resolved_help(text):
+    url = _resolve_help_url(text)
+    if url:
+        webbrowser.open(url)
+
+
+def get_help(text, background=True):
+    text = (text or "").strip()
+    if not text:
+        return
+    if background:
+        threading.Thread(
+            target=_open_resolved_help,
+            args=(text,),
+            name="MSE Quick Help",
+            daemon=True,
+        ).start()
     else:
-        if text.startswith('Q'):
-            QtWidgets_class = '{}/{}.html'.format(QtWidgets_url, text)
-            QtGui_class = '{}/{}.html'.format(QtGui_url, text)
-            QtCore_class = '{}/{}.html'.format(QtCore_url, text)
-
-            if url_exists(QtWidgets_class):
-                webbrowser.open(QtWidgets_class)
-                return
-            elif url_exists(QtGui_class):
-                webbrowser.open(QtGui_class)
-                return
-            elif url_exists(QtCore_class):
-                webbrowser.open(QtCore_class)
-                return
-
-        elif text.startswith('M'):
-            class_parts = re.findall('[A-Z][^A-Z]*', text)
-            class_parts = '_'.join(class_parts)
-            class_html_name = class_parts.lower()
-
-            OpenMaya = 'https://help.autodesk.com/cloudhelp/2027/ENU/MAYA-API-REF/cpp_ref/class_{0}.html'.format(class_html_name)
-            OpenMayaAnim = 'https://help.autodesk.com/cloudhelp/2027/ENU/MAYA-API-REF/cpp_ref/class_{0}.html'.format(class_html_name)
-            OpenMayaRender = 'https://help.autodesk.com/cloudhelp/2027/ENU/MAYA-API-REF/cpp_ref/class_{0}.html'.format(class_html_name)
-            OpenMayaUI = 'https://help.autodesk.com/cloudhelp/2027/ENU/MAYA-API-REF/cpp_ref/class_{0}.html'.format(class_html_name)
-
-            if url_exists(OpenMaya):
-                webbrowser.open(OpenMaya)
-                return
-            elif url_exists(OpenMayaUI):
-                webbrowser.open(OpenMayaUI)
-                return
-            elif url_exists(OpenMayaAnim):
-                webbrowser.open(OpenMayaAnim)
-                return
-            elif url_exists(OpenMayaRender):
-                webbrowser.open(OpenMayaRender)
-                return
-
-        elif text == 'OpenMaya':
-            OpenMaya = 'https://help.autodesk.com/cloudhelp/2027/ENU/MAYA-API-REF/cpp_ref/group___open_maya.html'
-            webbrowser.open(OpenMaya)
-            return
-        elif text == 'OpenMayaAnim':
-            OpenMayaAnim  = 'https://help.autodesk.com/view/MAYAUL/2022/ENU/?guid=Maya_SDK_py_ref_namespace_open_maya_anim_html'
-            webbrowser.open(OpenMayaAnim )
-            return
-        elif text == 'OpenMayaRender':
-            OpenMayaRender  = 'https://help.autodesk.com/cloudhelp/2027/ENU/MAYA-API-REF/cpp_ref/group___open_maya_render.html'
-            webbrowser.open(OpenMayaRender )
-            return
-        elif text == 'OpenMayaUI':
-            OpenMayaUI = 'https://help.autodesk.com/cloudhelp/2027/ENU/MAYA-API-REF/cpp_ref/group___open_maya_u_i.html'
-            webbrowser.open(OpenMayaUI)
-            return
-        else:
-            python_cmd_url = 'http://help.autodesk.com/cloudhelp/2027/ENU/Maya-Tech-Docs/CommandsPython/{}.html'.format(text)
-            if url_exists(python_cmd_url):
-                webbrowser.open(python_cmd_url)
-
-            python_module = 'https://docs.python.org/{0}/library/{1}.html'.format(PYTHON_VERSION, text)
-            if url_exists(python_module):
-                webbrowser.open(python_module)
-
-            if text in built_ins:
-                python_function = 'https://docs.python.org/{0}/library/functions.html#{1}'.format(PYTHON_VERSION, text)
-                if url_exists(python_function):
-                    webbrowser.open(python_function)
+        _open_resolved_help(text)

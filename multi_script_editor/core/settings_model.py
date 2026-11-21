@@ -1,11 +1,9 @@
-import codecs
-import json
 import os
 import shutil
 from copy import deepcopy
 
 from vendor.Qt.QtGui import QFont
-from core.json_store import locked_json, write_json
+from core.json_store import locked_json, read_json, write_json
 
 
 _USE_DEFAULT_FALLBACK = object()
@@ -117,11 +115,7 @@ class SettingsModel:
     def _get_settings_file_path(self):
         path = os.path.normpath(os.path.join(self._get_user_pref_folder(), self.settings_filename)).replace('\\','/')
         if self.create_if_missing and not os.path.exists(path):
-            folder = os.path.dirname(path)
-            if folder and not os.path.exists(folder):
-                os.makedirs(folder)
-            with codecs.open(path, "w", "utf-16") as stream:
-                json.dump(self.get_defaults(), stream, indent=4)
+            write_json(path, self.get_defaults())
         return path
 
     def _sanitize_font_weights(self, data):
@@ -187,14 +181,13 @@ class SettingsModel:
 
     def _read_json_file(self, fallback=_USE_DEFAULT_FALLBACK):
         if os.path.exists(self.path) and os.path.isfile(self.path):
-            with codecs.open(self.path, "r", "utf-16") as stream:
-                try:
-                    data = json.load(stream)
-                    if self.sanitize_font_weights:
-                        self._sanitize_font_weights(data)
-                    return data
-                except Exception:
-                    pass
+            try:
+                data = read_json(self.path)
+                if self.sanitize_font_weights:
+                    self._sanitize_font_weights(data)
+                return data
+            except Exception:
+                pass
         return self._fallback_data() if fallback is _USE_DEFAULT_FALLBACK else fallback
 
     def _write_json_file(self, data):
@@ -258,6 +251,7 @@ class SettingsModel:
                     echo_execute=True,
                     clear_execute=False,
                     always_ontop=False,
+                    high_dpi_scaling=False,
                     show_whitespace=True,
                     highlight_all_occurrences=True,
                     font={"family": "monospace", "pointSize": 12, "weight": 1, "italic": False},
