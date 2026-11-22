@@ -523,6 +523,16 @@ class AutocompleteProvider:
                 rhs = node.value
             elif isinstance(node, ast.AnnAssign) and node.value is not None:
                 rhs = node.value
+            elif (isinstance(node, ast.AugAssign)
+                    and isinstance(node.op, ast.BitOr)
+                    and isinstance(node.target, ast.Name)):
+                rhs = node.value
+                # Resolve before the mutation; Script.goto on its LHS returns itself.
+                previous = definition._name.parent_context.goto(
+                    tree_name, position=stmt.start_pos
+                )
+                queue.extend(type(definition)(script._inference_state, name)
+                             for name in previous)
             if isinstance(rhs, ast.Dict):
                 for key_node in rhs.keys:
                     if key_node is None:
