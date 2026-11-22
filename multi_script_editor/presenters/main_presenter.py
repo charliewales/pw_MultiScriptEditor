@@ -29,6 +29,8 @@ class MainPresenter:
 
         # Connect view signals to presenter slots
         self.view.execute_command_requested.connect(self.handle_execute_command)
+        self.view.query_command_requested.connect(
+            lambda command: self.handle_execute_command(command, record_execution=False))
         if hasattr(self.view, 'stop_button'):
             self.view.stop_button.clicked.connect(self.execution_manager.request_stop)
             self.execution_manager.active_count_changed.connect(
@@ -98,7 +100,7 @@ class MainPresenter:
         symbols = OutlineParser.parse(code, ext, tree=tree)
         self.view.set_outline_symbols(symbols, ext)
 
-    def handle_execute_command(self, command, echo_command=False, clear_history=False):
+    def handle_execute_command(self, command, echo_command=False, clear_history=False, *, record_execution=True):
         """
         Handles the execution of a command triggered from the View.
         """
@@ -115,11 +117,13 @@ class MainPresenter:
 
         if not command:
             return
-        show_timestamps = self.view.recordExecutionTime_act.isChecked()
-        start = datetime.now()
-        tab_label = self.view.tab.tabText(self.view.tab.currentIndex())
-        record = output.begin_execution(start, tab_label, show_timestamps=show_timestamps,
-                                        execution_stack=self._execution_stack)
+        record = None
+        if record_execution:
+            show_timestamps = self.view.recordExecutionTime_act.isChecked()
+            start = datetime.now()
+            tab_label = self.view.tab.tabText(self.view.tab.currentIndex())
+            record = output.begin_execution(start, tab_label, show_timestamps=show_timestamps,
+                                            execution_stack=self._execution_stack)
         if self.view.echo_code_act.isChecked():
             output.showMessage(command)
 
@@ -134,7 +138,7 @@ class MainPresenter:
             nonlocal close_requested
             close_requested = True
 
-        clock_start = time.perf_counter()
+        clock_start = time.perf_counter() if record is not None else None
         success = False
         try:
             success = self.execution_manager.run_command(
@@ -142,9 +146,10 @@ class MainPresenter:
         except ExecutionStopped:
             success = 'stopped'
         finally:
-            elapsed = time.perf_counter() - clock_start
-            end = datetime.now()
-            output.finish_execution(record, end, elapsed, success)
+            if record is not None:
+                elapsed = time.perf_counter() - clock_start
+                end = datetime.now()
+                output.finish_execution(record, end, elapsed, success)
             if close_requested:
                 self.view.close()
 

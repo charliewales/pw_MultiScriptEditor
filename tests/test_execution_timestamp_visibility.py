@@ -39,6 +39,60 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
     def execute(self, command):
         self.editor.execute_command_requested.emit(command, False, False)
 
+    def test_run_query_actions_keep_results_without_clocks_history_or_clearing(self):
+        self.editor.recordExecutionTime_act.setChecked(True)
+        self.editor.echo_code_act.setChecked(False)
+        self.execute('pass')
+        output = self.editor.out
+        records = list(output.executions)
+        prefix = output.toPlainText()
+        self.editor.clear_exec_act.setChecked(True)
+        self.editor.namespace['query_target'] = [101, 202]
+        edit = self.editor.tab.currentWidget().edit
+        edit.setPlainText('query_target')
+        edit.selectAll()
+        for action, marker in ((self.editor.dir_act, 'append'), (self.editor.help_act, 'Help on list'),
+                               (self.editor.print_act, '[101, 202]'), (self.editor.type_act, "<class 'list'>")):
+            with self.subTest(action=action.text()):
+                before = output.toPlainText()
+                with patch('presenters.main_presenter.time.perf_counter') as clock, \
+                        patch('presenters.main_presenter.datetime') as wall_clock:
+                    wall_clock.now.return_value = datetime(2026, 11, 22, 12, 0, 0)
+                    clock.return_value = 1.
+                    action.trigger()
+                clock.assert_not_called()
+                wall_clock.now.assert_not_called()
+                self.assertEqual(output.executions, records)
+                self.assertEqual(output.execution_navigation.selector.count(), 1)
+                self.assertTrue(output.toPlainText().startswith(prefix))
+                self.assertIn(marker, output.toPlainText()[len(before):])
+                self.assertEqual(self.editor._presenter._execution_stack, [])
+
+    def test_query_error_has_no_history_and_normal_print_is_still_recorded(self):
+        self.editor.recordExecutionTime_act.setChecked(True)
+        edit = self.editor.tab.currentWidget().edit
+        edit.setPlainText('missing_query_value')
+        edit.selectAll()
+        self.editor.type_act.trigger()
+        self.assertIn('NameError', self.editor.out.toPlainText())
+        self.assertEqual(self.editor.out.executions, [])
+        self.assertEqual(self.editor.output_navigation.selector.count(), 0)
+        self.execute('print(42)')
+        self.assertEqual(len(self.editor.out.executions), 1)
+        self.assertTrue(self.editor.out.executions[0]['success'])
+
+    def test_query_inside_a_script_preserves_its_only_execution_record(self):
+        edit = self.editor.tab.currentWidget().edit
+        edit.setPlainText('query_target')
+        edit.selectAll()
+        self.editor.namespace.update(query_target=[101, 202], run_query=self.editor.print_act.trigger)
+        self.execute('run_query()\nouter_completed = True')
+        self.assertTrue(self.editor.namespace['outer_completed'])
+        self.assertIn('[101, 202]', self.editor.out.toPlainText())
+        self.assertEqual(len(self.editor.out.executions), 1)
+        self.assertEqual(self.editor.output_navigation.selector.count(), 1)
+        self.assertEqual(self.editor._presenter._execution_stack, [])
+
     def test_echo_code_toggle_keeps_results_and_execution_history(self):
         self.assertTrue(self.editor.echo_code_act.isChecked())
         self.editor.echo_code_act.setChecked(False)

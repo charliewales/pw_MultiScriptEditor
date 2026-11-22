@@ -80,6 +80,7 @@ _STATUS_UPDATE_ALL = (
 
 class scriptEditorClass(QMainWindow):
     execute_command_requested = Signal(str, bool, bool)
+    query_command_requested = Signal(str)
     update_outline_requested = Signal(str, str)
     save_settings_requested = Signal(dict)
     load_settings_requested = Signal()
@@ -1676,7 +1677,7 @@ class scriptEditorClass(QMainWindow):
         i = self.tab.currentIndex()
         text = self.tab.widget(i).edit.function_cmd(function)
         if text:
-            self.execute_command_requested.emit(text, self.print_command_act.isChecked(), self.clear_exec_act.isChecked())
+            self.query_command_requested.emit(text)
 
     def updateNamespace(self, namespace):
         self.namespace.update(namespace)
