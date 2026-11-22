@@ -399,6 +399,21 @@ class AutocompleteProcessTests(unittest.TestCase):
                     submit.assert_not_called()
                     self.assertFalse(self.edit.completer.isVisible())
 
+    def test_get_static_update_keys(self):
+        self.window.namespace = {}
+        for constructor in ('dict(alpha=1)', "{'alpha': 1}"):
+            for update in ("config.update({'beta': 2})", 'config.update(beta=2)'):
+                self.prepare('config = ' + constructor + '\n' + update + '\nconfig.get(')
+                QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+                self.until(lambda: self.edit.completer.isVisible())
+                keys = [ast.literal_eval(self.edit.completer.item(i).text())
+                        for i in range(self.edit.completer.count())]
+                self.assertEqual(set(keys), {'alpha', 'beta'})
+                self.assertEqual(len(keys), 2)
+                self.edit.completer.setCurrentRow(keys.index('beta'))
+                QTest.keyClick(self.edit.completer, Qt.Key_Return)
+                self.assertEqual(ast.literal_eval(self.edit.toPlainText().split('get(', 1)[1]), 'beta')
+
     def test_filter_cost_does_not_grow_with_document_lines(self):
         for lines in (1000, 5000, 15000):
             self.prepare('x = 123\n' * lines + 'pr')

@@ -397,8 +397,6 @@ class AutocompleteProvider:
                     keys.append(key)
         except Exception:
             pass
-        if keys:
-            return keys
         script = fallback_script if fallback_script is not None else sub_script
         try:
             queue = list(script.goto(line=line, column=receiver_end))
@@ -465,6 +463,33 @@ class AutocompleteProvider:
                         except Exception:
                             pass
                 continue
+            # Read later literal updates in the same scope without calling user code.
+            container = stmt.parent
+            if container is not None and container.type == 'simple_stmt':
+                container = container.parent
+            for sibling in getattr(container, 'children', ()):
+                if not (stmt.end_pos <= sibling.start_pos < (line, receiver_end)):
+                    continue
+                try:
+                    statements = ast.parse(sibling.get_code(include_prefix=False)).body
+                except (SyntaxError, ValueError):
+                    continue
+                for update in statements:
+                    call = update.value if isinstance(update, ast.Expr) else None
+                    if not (isinstance(call, ast.Call)
+                            and isinstance(call.func, ast.Attribute)
+                            and call.func.attr == 'update'
+                            and isinstance(call.func.value, ast.Name)
+                            and call.func.value.id == tree_name.value):
+                        continue
+                    keys.extend(kw.arg for kw in call.keywords if kw.arg)
+                    for arg in call.args:
+                        try:
+                            mapping = ast.literal_eval(arg)
+                        except (ValueError, TypeError):
+                            continue
+                        if isinstance(mapping, dict):
+                            keys.extend(key for key in mapping if isinstance(key, str))
             stmt_code = stmt.get_code(include_prefix=False)
             if stmt.type == 'param':
                 stmt_code = stmt_code.rstrip().rstrip(',')
