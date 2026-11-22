@@ -417,6 +417,65 @@ class AutocompleteProcessTests(unittest.TestCase):
                 QTest.keyClick(self.edit.completer, Qt.Key_Return)
                 self.assertEqual(ast.literal_eval(self.edit.toPlainText().split('get(', 1)[1]), 'beta')
 
+    def test_bracket_object_attribute_updates_and_autoclosed_quote_insertion(self):
+        self.window.namespace = {}
+        self.window.fuzzy_autocomplete_act.setChecked(False)
+        for source, cursor_offset, expected_keys in (
+            (
+                'class Test():\n    data = {"name": "carlos", "surname": "rico adega"}\nt = Test()\nt.data[]',
+                -1,
+                {'name', 'surname'},
+            ),
+            (
+                "aconfig = dict(alpha=1)\naconfig.update({'beta': 2})\naconfig[]",
+                -1,
+                {'alpha', 'beta'},
+            ),
+            (
+                "aconfig = dict(alpha=1)\naconfig |= {'beta': 2}\naconfig[]",
+                -1,
+                {'alpha', 'beta'},
+            ),
+        ):
+            with self.subTest(source=source):
+                self.prepare(source)
+                cursor = self.edit.textCursor()
+                cursor.setPosition(len(source) + cursor_offset)
+                self.edit.setTextCursor(cursor)
+                QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+                self.until(lambda: self.edit.completer.isVisible())
+                keys = {ast.literal_eval(self.edit.completer.item(i).text())
+                        for i in range(self.edit.completer.count())}
+                self.assertEqual(keys, expected_keys)
+
+        # Accepting a completion inside auto-closed quotes must not duplicate the closing quote.
+        for source, insert_pos, expected_result in (
+            (
+                "class Test():\n    data = {'name': 'carlos'}\nt = Test()\nt.data['n']",
+                len("class Test():\n    data = {'name': 'carlos'}\nt = Test()\nt.data['n"),
+                "class Test():\n    data = {'name': 'carlos'}\nt = Test()\nt.data['name']",
+            ),
+            (
+                "config = {'alpha': 1}\nconfig.get('a', None)",
+                len("config = {'alpha': 1}\nconfig.get('a"),
+                "config = {'alpha': 1}\nconfig.get('alpha', None)",
+            ),
+        ):
+            with self.subTest(autoclose=source):
+                self.window.namespace = {'alpha_unrelated': 1, 'name_unrelated': 2}
+                self.prepare(source)
+                cursor = self.edit.textCursor()
+                cursor.setPosition(insert_pos)
+                self.edit.setTextCursor(cursor)
+                QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+                self.until(lambda: self.edit.completer.isVisible())
+                names = [self.edit.completer.item(i).text()
+                         for i in range(self.edit.completer.count())]
+                self.assertNotIn('alpha_unrelated', names)
+                self.assertNotIn('name_unrelated', names)
+                QTest.keyClick(self.edit.completer, Qt.Key_Return)
+                self.assertEqual(self.edit.toPlainText(), expected_result)
+
     def test_filter_cost_does_not_grow_with_document_lines(self):
         for lines in (1000, 5000, 15000):
             self.prepare('x = 123\n' * lines + 'pr')

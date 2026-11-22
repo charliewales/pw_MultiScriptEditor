@@ -2461,6 +2461,17 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             to_remove = comp.get_completion_prefix_length() + comp_len
 
         before = start[:-to_remove] if to_remove > 0 else start
+        removed = start[len(before):]
+        # Avoid duplicating an auto-closed quote when accepting a quoted string key.
+        if (
+            getattr(comp, 'type', None) == 'string'
+            and len(comp.name) >= 2
+            and comp.name[0] in ('"', "'")
+            and comp.name[-1] == comp.name[0]
+            and removed.startswith(comp.name[0])
+            and end.startswith(comp.name[-1])
+        ):
+            end = end[1:]
         br = ''
         ofs = 0
         if hasattr(comp, 'end_char'):

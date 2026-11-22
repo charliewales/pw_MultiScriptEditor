@@ -186,7 +186,13 @@ class MainPresenter:
         current_line = text.split('\n')[line - 1][:column] if text else ''
         prefix = re.search(r'\b([A-Za-z_]\w*)$', current_line)
         live_names = []
-        if prefix and not re.search(r'\.\w*$', current_line) and not current_line.lstrip().startswith(('import ', 'from ')):
+        in_quoted_key = AutocompleteProvider.is_in_quoted_dict_key(text, line, column)
+        if (
+            prefix
+            and not in_quoted_key
+            and not re.search(r'\.\w*$', current_line)
+            and not current_line.lstrip().startswith(('import ', 'from '))
+        ):
             prefix = prefix.group(1)
             for name, value in (namespace or {}).items():
                 if not isinstance(name, str):

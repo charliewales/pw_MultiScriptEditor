@@ -1,6 +1,7 @@
 import ast
 import inspect
 import json
+import keyword
 import os
 import re
 import sys
@@ -219,7 +220,14 @@ class AutocompleteProvider:
         return quote if quote in ('"""', "'''") else None
 
     @staticmethod
-    def _replace_get_with_subscript(line_text, receiver_end, column=None, initial_quote=None):
+    def _replace_get_with_subscript(
+        line_text,
+        receiver_end,
+        column=None,
+        initial_quote=None,
+        open_char='(',
+        close_char=')',
+    ):
         line_text = line_text.rstrip('\r')
         prefix = line_text[:receiver_end]
         pairs = {'(': ')', '[': ']', '{': '}'}
@@ -257,7 +265,7 @@ class AutocompleteProvider:
         outer_quote = quote
         outer_escape = escape
 
-        open_idx = line_text.find('(', receiver_end)
+        open_idx = line_text.find(open_char, receiver_end)
         suffix = ''
         if open_idx != -1:
             depth = 1
@@ -290,16 +298,16 @@ class AutocompleteProvider:
                     arg_quote = ch
                 elif ch == '#':
                     break
-                elif ch == '(':
+                elif ch == open_char:
                     depth += 1
-                elif ch == ')':
+                elif ch == close_char:
                     depth -= 1
                     if depth == 0:
                         suffix = line_text[idx + 1:]
                         break
                 idx += 1
-            # If the user is mid-typing an unclosed key quote inside .get(,
-            # resume after `column` to recover the closing ) or f-string tail.
+            # If the user is mid-typing an unclosed key quote inside .get( or [,
+            # resume after `column` to recover the closing delimiter or f-string tail.
             if depth > 0 and arg_quote is not None and column is not None and column > open_idx:
                 depth = 1
                 idx = column
@@ -310,9 +318,9 @@ class AutocompleteProvider:
                     ):
                         suffix = line_text[idx:]
                         break
-                    if ch == '(':
+                    if ch == open_char:
                         depth += 1
-                    elif ch == ')':
+                    elif ch == close_char:
                         depth -= 1
                         if depth == 0:
                             suffix = line_text[idx + 1:]
@@ -363,6 +371,246 @@ class AutocompleteProvider:
         return prefix + '[0]' + suffix
 
     @staticmethod
+    def _is_subscript_receiver(receiver_stripped):
+        if not receiver_stripped:
+            return False
+        if receiver_stripped[-1] in (')', ']', '}'):
+            return True
+        ident = re.search(r'\b([^\W\d]\w*)$', receiver_stripped)
+        return bool(ident) and not keyword.iskeyword(ident.group(1))
+
+    @staticmethod
+    def _string_prefix_is_fstring(line_text, quote_idx):
+        # Inspect up to two string prefix characters (e.g. f, F, rf, fr).
+        start = quote_idx
+        while start > 0 and quote_idx - start < 2 and line_text[start - 1] in 'fFrRbBuU':
+            start -= 1
+        if start > 0 and (line_text[start - 1].isalnum() or line_text[start - 1] == '_'):
+            return False
+        return any(ch in ('f', 'F') for ch in line_text[start:quote_idx])
+
+    @staticmethod
+    def _ends_with_unescaped_backslash(text_line):
+        count = 0
+        idx = len(text_line) - 1
+        while idx >= 0 and text_line[idx] == '\\':
+            count += 1
+            idx -= 1
+        return (count % 2) == 1
+
+    @classmethod
+    def _scan_quote_frames(cls, line_text, frames):
+        # Each frame is [quote, is_fstring, brace_depth, paren_depth, format_spec_depth].
+        idx = 0
+        length = len(line_text)
+        escape = False
+        while idx < length:
+            ch = line_text[idx]
+            if frames:
+                top = frames[-1]
+                if top[1] and top[2] > 0:
+                    # Inside an f-string { ... } code expression or format spec.
+                    if top[4] == top[2]:
+                        # Inside a format specifier (e.g. :#x, :'<5): ignore #, ', ".
+                        if ch == '{':
+                            top[2] += 1
+                        elif ch == '}':
+                            top[2] -= 1
+                            if top[2] < top[4]:
+                                top[4] = None
+                        idx += 1
+                        continue
+                    if ch == '#':
+                        return True
+                    if line_text[idx:idx + 3] in ('"""', "'''"):
+                        is_f = cls._string_prefix_is_fstring(line_text, idx)
+                        frames.append([line_text[idx:idx + 3], is_f, 0, 0, None])
+                        idx += 3
+                        continue
+                    if ch in ('"', "'"):
+                        is_f = cls._string_prefix_is_fstring(line_text, idx)
+                        frames.append([ch, is_f, 0, 0, None])
+                        idx += 1
+                        continue
+                    if ch in ('(', '['):
+                        top[3] += 1
+                    elif ch in (')', ']'):
+                        top[3] = max(0, top[3] - 1)
+                    elif (ch == ':' and top[3] == 0 and top[2] == 1
+                          and (idx + 1 >= length or line_text[idx + 1] != '=')):
+                        top[4] = top[2]
+                    elif ch == '{':
+                        top[2] += 1
+                    elif ch == '}':
+                        top[2] -= 1
+                        if top[4] is not None and top[2] < top[4]:
+                            top[4] = None
+                    idx += 1
+                    continue
+                if escape:
+                    escape = False
+                elif ch == '\\':
+                    escape = True
+                elif top[1] and ch == '{':
+                    if idx + 1 < length and line_text[idx + 1] == '{':
+                        idx += 2
+                        continue
+                    top[2] = 1
+                    top[3] = 0
+                    top[4] = None
+                elif line_text.startswith(top[0], idx):
+                    idx += len(top[0])
+                    frames.pop()
+                    continue
+                idx += 1
+                continue
+            if ch == '#':
+                return True
+            if line_text[idx:idx + 3] in ('"""', "'''"):
+                is_f = cls._string_prefix_is_fstring(line_text, idx)
+                frames.append([line_text[idx:idx + 3], is_f, 0, 0, None])
+                idx += 3
+                continue
+            if ch in ('"', "'"):
+                is_f = cls._string_prefix_is_fstring(line_text, idx)
+                frames.append([ch, is_f, 0, 0, None])
+            idx += 1
+        return False
+
+    @classmethod
+    def _in_comment_or_plain_string(cls, lines, line, col):
+        frames = []
+        if line > 1:
+            prior_lines = lines[:line - 1]
+            prior_joined = '\n'.join(prior_lines)
+            if (
+                '"""' in prior_joined
+                or "'''" in prior_joined
+                or cls._ends_with_unescaped_backslash(prior_lines[-1].rstrip('\r'))
+            ):
+                for prior in prior_lines:
+                    stripped = prior.rstrip('\r')
+                    cls._scan_quote_frames(stripped, frames)
+                    # Unclosed single-char quotes cannot span lines unless escaped.
+                    if frames and len(frames[0][0]) == 1 and not cls._ends_with_unescaped_backslash(stripped):
+                        frames.clear()
+        prefix = lines[line - 1][:col].rstrip('\r')
+        if cls._scan_quote_frames(prefix, frames):
+            return True
+        return bool(frames) and not (frames[-1][1] and frames[-1][2] > 0)
+
+    @classmethod
+    def _find_dict_key_match(cls, lines, line, column):
+        if line < 1 or line > len(lines):
+            return None, False
+        before = lines[line - 1][:column]
+        candidates = list(re.finditer(r'\.get\(|\[', before))
+        for cand in reversed(candidates):
+            tail = before[cand.end():].lstrip()
+            if not re.match(r'''^(?:'[^'\n]*|"[^"\n]*)?$''', tail):
+                continue
+            is_subscript = cand.group(0) == '['
+            if is_subscript and not cls._is_subscript_receiver(before[:cand.start()].rstrip()):
+                continue
+            if cls._in_comment_or_plain_string(lines, line, cand.start()):
+                continue
+            return cand, is_subscript
+        return None, False
+
+    @classmethod
+    def is_in_quoted_dict_key(cls, text, line, column):
+        if not text:
+            return False
+        lines = text.split('\n')
+        key_match, is_subscript = cls._find_dict_key_match(lines, line, column)
+        if key_match is None:
+            return False
+        before = lines[line - 1][:column]
+        argument = (
+            before[key_match.start() + 1:].lstrip()
+            if is_subscript
+            else before[key_match.start():].split('(', 1)[1].lstrip()
+        )
+        return bool(argument and argument[0] in ("'", '"'))
+
+    @staticmethod
+    def _dotted_name_parts(node):
+        parts = []
+        while isinstance(node, ast.Attribute):
+            parts.append(node.attr)
+            node = node.value
+        if isinstance(node, ast.Name):
+            parts.append(node.id)
+            parts.reverse()
+            return tuple(parts)
+        return None
+
+    @classmethod
+    def _assigned_dotted_targets(cls, target):
+        if isinstance(target, (ast.Tuple, ast.List)):
+            parts = []
+            for elt in target.elts:
+                parts.extend(cls._assigned_dotted_targets(elt))
+            return parts
+        if isinstance(target, ast.Starred):
+            return cls._assigned_dotted_targets(target.value)
+        dotted = cls._dotted_name_parts(target)
+        return [dotted] if dotted is not None else []
+
+    @classmethod
+    def _extract_assigned_value(cls, target, value, target_parts):
+        if cls._dotted_name_parts(target) == target_parts:
+            return True, value
+        if (
+            isinstance(target, (ast.Tuple, ast.List))
+            and isinstance(value, (ast.Tuple, ast.List))
+            and len(target.elts) == len(value.elts)
+            and not any(isinstance(elt, ast.Starred) for elt in target.elts)
+        ):
+            for t_elt, v_elt in zip(target.elts, value.elts):
+                matched, sub_val = cls._extract_assigned_value(t_elt, v_elt, target_parts)
+                if matched:
+                    return True, sub_val
+        return False, None
+
+    @staticmethod
+    def _parso_lhs_mentions_name(expr_stmt, root_name):
+        children = getattr(expr_stmt, 'children', ())
+        if len(children) < 2:
+            return False
+        # Inspect only assignment LHS nodes (before the last '=' / annassign / augassign).
+        last_op_idx = -1
+        for idx, child in enumerate(children):
+            if child.type == 'annassign':
+                last_op_idx = idx
+                break
+            if child.type == 'operator' and child.value in AutocompleteProvider._ASSIGN_OPERATORS:
+                last_op_idx = idx
+        if last_op_idx <= 0:
+            return False
+        for lhs_child in children[:last_op_idx]:
+            if lhs_child.type == 'operator' and lhs_child.value == '=':
+                continue
+            leaf = lhs_child.get_first_leaf()
+            end_pos = lhs_child.end_pos
+            while leaf is not None and leaf.start_pos < end_pos:
+                if leaf.value == root_name:
+                    return True
+                leaf = leaf.get_next_leaf()
+        return False
+
+    @staticmethod
+    def _ast_node_end_pos(base_pos, stmt_lines, node):
+        base_line, base_col = base_pos
+        line_text = stmt_lines[node.end_lineno - 1]
+        char_col = len(
+            line_text.encode('utf-8')[:node.end_col_offset].decode('utf-8')
+        )
+        abs_line = base_line + node.end_lineno - 1
+        abs_col = (base_col + char_col) if node.end_lineno == 1 else char_col
+        return abs_line, abs_col
+
+    @staticmethod
     def _extract_subscript_key(atom_node):
         try:
             sub_node = ast.parse(
@@ -380,7 +628,318 @@ class AutocompleteProvider:
             return target_dump, None
         return target_dump, key if isinstance(key, str) else None
 
-    def _static_dict_keys(self, sub_script, line, receiver_end, fallback_script=None):
+    def _extract_mapping_arg_keys(
+        self, arg, base_pos, stmt_lines, script, keys, queue, upper_pos, local_override=None
+    ):
+        if isinstance(arg, (ast.Dict, ast.BinOp, ast.Call, ast.Name, ast.Attribute)):
+            self._extract_rhs_keys(
+                arg, base_pos, stmt_lines, script, keys, queue, upper_pos,
+                local_override=local_override,
+            )
+        elif isinstance(arg, (ast.List, ast.Tuple)):
+            if all(isinstance(elt, (ast.List, ast.Tuple)) and len(elt.elts) == 2
+                   for elt in arg.elts):
+                for pair in arg.elts:
+                    try:
+                        key = ast.literal_eval(pair.elts[0])
+                    except (ValueError, TypeError):
+                        continue
+                    if isinstance(key, str):
+                        keys.append(key)
+
+    def _extract_rhs_keys(
+        self, expr, base_pos, stmt_lines, script, keys, queue, upper_pos, local_override=None
+    ):
+        if isinstance(expr, ast.Dict):
+            for key_node, val_node in zip(expr.keys, expr.values):
+                if key_node is None:
+                    self._extract_rhs_keys(
+                        val_node, base_pos, stmt_lines, script, keys, queue, upper_pos,
+                        local_override=local_override,
+                    )
+                    continue
+                try:
+                    key = ast.literal_eval(key_node)
+                except (ValueError, TypeError):
+                    continue
+                if isinstance(key, str):
+                    keys.append(key)
+        elif isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.BitOr):
+            self._extract_rhs_keys(
+                expr.left, base_pos, stmt_lines, script, keys, queue, upper_pos,
+                local_override=local_override,
+            )
+            self._extract_rhs_keys(
+                expr.right, base_pos, stmt_lines, script, keys, queue, upper_pos,
+                local_override=local_override,
+            )
+        elif isinstance(expr, ast.Call):
+            func = expr.func
+            try:
+                func_line, func_col = self._ast_node_end_pos(base_pos, stmt_lines, func)
+                inferred_func = script.infer(line=func_line, column=func_col)
+                is_dict_ctor = bool(inferred_func) and all(
+                    val.is_class() and self._is_builtins_dict_class(val)
+                    for item in inferred_func
+                    for val in item._name.infer()
+                )
+            except Exception:
+                is_dict_ctor = False
+            if not is_dict_ctor:
+                return
+            for arg in expr.args:
+                self._extract_mapping_arg_keys(
+                    arg, base_pos, stmt_lines, script, keys, queue, upper_pos,
+                    local_override=local_override,
+                )
+            for kw in expr.keywords:
+                if kw.arg:
+                    keys.append(kw.arg)
+        elif isinstance(expr, (ast.Name, ast.Attribute)):
+            if local_override is not None and self._dotted_name_parts(expr) == local_override[0]:
+                keys.extend(local_override[1])
+                queue.extend(local_override[2])
+                return
+            ref_line, ref_col = self._ast_node_end_pos(base_pos, stmt_lines, expr)
+            try:
+                for defn in script.goto(line=ref_line, column=ref_col):
+                    queue.append((defn, upper_pos))
+            except Exception:
+                pass
+
+    def _collect_scope_mutations(
+        self,
+        container,
+        target_parts,
+        start_pos,
+        end_pos,
+        script,
+        queue,
+        reset_on_assign=False,
+        initial_state=None,
+    ):
+        if initial_state is not None:
+            scoped_keys, scoped_queued, rebound = initial_state
+        else:
+            scoped_keys = []
+            scoped_queued = []
+            rebound = False
+        stopped = False
+        for sibling in getattr(container, 'children', ()):
+            if stopped:
+                break
+            if sibling.end_pos <= start_pos or sibling.start_pos >= end_pos:
+                continue
+            # Parso already parsed the document; reject unrelated statements cheaply.
+            if sibling.type == 'simple_stmt':
+                candidates = sibling.children
+            elif sibling.type == 'error_node':
+                # Only inspect completed semicolon-delimited prefix statements
+                # so inner/nested expressions inside error_node cannot leak.
+                candidates = []
+                children = sibling.children
+                for idx in range(0, len(children) - 1, 2):
+                    sep = children[idx + 1]
+                    if sep.type != 'operator' or sep.value != ';':
+                        break
+                    candidates.append(children[idx])
+            else:
+                candidates = (sibling,)
+            for candidate in candidates:
+                if candidate.type not in ('atom_expr', 'expr_stmt'):
+                    continue
+                if not (start_pos <= candidate.start_pos and candidate.end_pos <= end_pos):
+                    continue
+
+                if candidate.type == 'atom_expr':
+                    leaf = candidate.get_first_leaf()
+                    if leaf is None or leaf.value != target_parts[0]:
+                        continue
+                    matched = 1
+                    while matched < len(target_parts):
+                        dot = leaf.get_next_leaf()
+                        if dot is None or dot.value != '.':
+                            break
+                        next_part = dot.get_next_leaf()
+                        if next_part is None or next_part.value != target_parts[matched]:
+                            break
+                        leaf = next_part
+                        matched += 1
+                    if matched != len(target_parts):
+                        continue
+                    after = leaf.get_next_leaf()
+                    if after is None or after.value != '.':
+                        continue
+                    method = after.get_next_leaf()
+                    if method is None or method.value not in ('update', 'setdefault'):
+                        continue
+                    candidate_code = candidate.get_code(include_prefix=False)
+                    try:
+                        statements = ast.parse(candidate_code).body
+                    except (SyntaxError, ValueError):
+                        continue
+                    stmt_lines = re.split(r'\r\n|\r|\n', candidate_code)
+                    local_override = (
+                        (target_parts, list(scoped_keys), list(scoped_queued))
+                        if rebound else None
+                    )
+                    for stmt_node in statements:
+                        call = stmt_node.value if isinstance(stmt_node, ast.Expr) else None
+                        if not (isinstance(call, ast.Call)
+                                and isinstance(call.func, ast.Attribute)
+                                and self._dotted_name_parts(call.func.value) == target_parts):
+                            continue
+                        if call.func.attr == 'update':
+                            scoped_keys.extend(kw.arg for kw in call.keywords if kw.arg)
+                            for arg in call.args:
+                                self._extract_mapping_arg_keys(
+                                    arg,
+                                    candidate.start_pos,
+                                    stmt_lines,
+                                    script,
+                                    scoped_keys,
+                                    scoped_queued,
+                                    upper_pos=candidate.start_pos,
+                                    local_override=local_override,
+                                )
+                        elif call.func.attr == 'setdefault' and call.args:
+                            try:
+                                key = ast.literal_eval(call.args[0])
+                            except (ValueError, TypeError):
+                                key = None
+                            if isinstance(key, str):
+                                scoped_keys.append(key)
+                    continue
+
+                if not self._parso_lhs_mentions_name(candidate, target_parts[0]):
+                    continue
+                candidate_code = candidate.get_code(include_prefix=False)
+                try:
+                    statements = ast.parse(candidate_code).body
+                except (SyntaxError, ValueError):
+                    continue
+                if len(statements) != 1:
+                    continue
+                node = statements[0]
+                stmt_lines = re.split(r'\r\n|\r|\n', candidate_code)
+                if isinstance(node, ast.Assign):
+                    assigned_parts = []
+                    for target in node.targets:
+                        assigned_parts.extend(self._assigned_dotted_targets(target))
+                    reassigned_exact = any(p == target_parts for p in assigned_parts)
+                    reassigned_prefix = any(
+                        target_parts[:len(p)] == p for p in assigned_parts
+                    )
+                    if reassigned_prefix:
+                        if reset_on_assign:
+                            local_override = (
+                                (target_parts, list(scoped_keys), list(scoped_queued))
+                                if rebound else None
+                            )
+                            scoped_keys.clear()
+                            scoped_queued.clear()
+                            rebound = reassigned_exact
+                            if reassigned_exact:
+                                for target in node.targets:
+                                    matched_val, rhs_val = self._extract_assigned_value(
+                                        target, node.value, target_parts
+                                    )
+                                    if matched_val and rhs_val is not None:
+                                        self._extract_rhs_keys(
+                                            rhs_val,
+                                            candidate.start_pos,
+                                            stmt_lines,
+                                            script,
+                                            scoped_keys,
+                                            scoped_queued,
+                                            upper_pos=candidate.start_pos,
+                                            local_override=local_override,
+                                        )
+                                        break
+                            continue
+                        stopped = True
+                        break
+                    for target in node.targets:
+                        if (isinstance(target, ast.Subscript)
+                                and self._dotted_name_parts(target.value) == target_parts):
+                            try:
+                                key = ast.literal_eval(target.slice)
+                            except (ValueError, TypeError):
+                                key = None
+                            if isinstance(key, str):
+                                scoped_keys.append(key)
+                elif isinstance(node, ast.AnnAssign):
+                    target_p = self._dotted_name_parts(node.target)
+                    if target_p is not None and target_parts[:len(target_p)] == target_p:
+                        if node.value is not None:
+                            if reset_on_assign:
+                                local_override = (
+                                    (target_parts, list(scoped_keys), list(scoped_queued))
+                                    if rebound else None
+                                )
+                                scoped_keys.clear()
+                                scoped_queued.clear()
+                                rebound = target_p == target_parts
+                                if rebound:
+                                    self._extract_rhs_keys(
+                                        node.value,
+                                        candidate.start_pos,
+                                        stmt_lines,
+                                        script,
+                                        scoped_keys,
+                                        scoped_queued,
+                                        upper_pos=candidate.start_pos,
+                                        local_override=local_override,
+                                    )
+                                continue
+                            stopped = True
+                            break
+                    elif (node.value is not None
+                          and isinstance(node.target, ast.Subscript)
+                          and self._dotted_name_parts(node.target.value) == target_parts):
+                        try:
+                            key = ast.literal_eval(node.target.slice)
+                        except (ValueError, TypeError):
+                            key = None
+                        if isinstance(key, str):
+                            scoped_keys.append(key)
+                elif isinstance(node, ast.AugAssign):
+                    if (isinstance(node.target, ast.Subscript)
+                            and self._dotted_name_parts(node.target.value) == target_parts):
+                        try:
+                            key = ast.literal_eval(node.target.slice)
+                        except (ValueError, TypeError):
+                            key = None
+                        if isinstance(key, str):
+                            scoped_keys.append(key)
+                    elif (isinstance(node.op, ast.BitOr)
+                          and self._dotted_name_parts(node.target) == target_parts):
+                        local_override = (
+                            (target_parts, list(scoped_keys), list(scoped_queued))
+                            if rebound else None
+                        )
+                        self._extract_rhs_keys(
+                            node.value,
+                            candidate.start_pos,
+                            stmt_lines,
+                            script,
+                            scoped_keys,
+                            scoped_queued,
+                            upper_pos=candidate.start_pos,
+                            local_override=local_override,
+                        )
+        if initial_state is None:
+            queue.extend(scoped_queued)
+        return scoped_keys, rebound
+
+    def _static_dict_keys(
+        self,
+        sub_script,
+        line,
+        receiver_end,
+        fallback_script=None,
+        receiver_parts=None,
+    ):
         keys = []
         try:
             sub_comps = sub_script.complete(
@@ -398,25 +957,112 @@ class AutocompleteProvider:
         except Exception:
             pass
         script = fallback_script if fallback_script is not None else sub_script
+        cursor_pos = (line, receiver_end)
+        cursor_containers = []
+        module_node = getattr(script, '_module_node', None)
+        if module_node is not None and receiver_parts:
+            try:
+                cursor_leaf = module_node.get_leaf_for_position(
+                    (line, max(receiver_end - 1, 0))
+                )
+                node_iter = cursor_leaf
+                while node_iter is not None:
+                    if node_iter.type in ('file_input', 'suite'):
+                        cursor_containers.append(node_iter)
+                        parent_type = (
+                            node_iter.parent.type
+                            if node_iter.parent is not None else None
+                        )
+                        if node_iter.type == 'file_input' or parent_type in ('funcdef', 'classdef'):
+                            break
+                    node_iter = node_iter.parent
+                cursor_containers.reverse()
+            except Exception:
+                cursor_containers = []
+
         try:
-            queue = list(script.goto(line=line, column=receiver_end))
+            queue = [
+                (defn, cursor_pos)
+                for defn in script.goto(line=line, column=receiver_end)
+            ]
         except Exception:
             return keys
-        visited = set()
+        visited_max_pos = {}
+        scanned_max_pos = {}
         subscript_keys = []
+        cursor_mutations = []
+        cursor_rebound = False
+
+        # Scan enclosing cursor containers for dotted receivers. If a non-augmented
+        # definition lives in an outer container (e.g. __init__), still scan any
+        # strictly deeper control-flow containers (e.g. if/for/with/try) up to cursor_pos.
+        deepest_def_idx = -1
+        container_index_by_id = {id(c): i for i, c in enumerate(cursor_containers)}
+        if cursor_containers and receiver_parts and len(receiver_parts) > 1:
+            for defn, _ in queue:
+                if defn.module_path != script.path:
+                    continue
+                tn = getattr(defn._name, 'tree_name', None)
+                defn_stmt = tn.get_definition() if tn is not None else None
+                if defn_stmt is None:
+                    continue
+                defn_container = defn_stmt.parent
+                if defn_container is not None and defn_container.type in ('simple_stmt', 'error_node'):
+                    defn_container = defn_container.parent
+                idx = container_index_by_id.get(id(defn_container), -1)
+                if idx == -1:
+                    continue
+                try:
+                    defn_node = ast.parse(defn_stmt.get_code(include_prefix=False)).body[0]
+                except (SyntaxError, IndexError):
+                    defn_node = None
+                if not isinstance(defn_node, ast.AugAssign) and idx > deepest_def_idx:
+                    deepest_def_idx = idx
+
+        containers_to_scan = (
+            cursor_containers[deepest_def_idx + 1:]
+            if (cursor_containers and receiver_parts and len(receiver_parts) > 1)
+            else []
+        )
+        if containers_to_scan:
+            scoped_keys = []
+            cursor_queue = []
+            rebound = False
+            for container in containers_to_scan:
+                _, rebound = self._collect_scope_mutations(
+                    container,
+                    receiver_parts,
+                    (0, 0),
+                    cursor_pos,
+                    script,
+                    cursor_queue,
+                    reset_on_assign=True,
+                    initial_state=(scoped_keys, cursor_queue, rebound),
+                )
+            cursor_mutations = scoped_keys
+            cursor_rebound = rebound
+            if cursor_rebound:
+                keys = []
+                queue = cursor_queue
+            else:
+                queue.extend(cursor_queue)
+
         while queue:
-            definition = queue.pop(0)
+            definition, upper_pos = queue.pop(0)
             if definition.module_path != script.path:
                 continue
             pos = (definition.line, definition.column)
-            if pos in visited:
+            prev_max = visited_max_pos.get(pos)
+            if prev_max is not None and upper_pos <= prev_max:
                 continue
-            visited.add(pos)
+            visited_max_pos[pos] = upper_pos
             tree_name = getattr(definition._name, 'tree_name', None)
             if tree_name is None:
                 continue
             stmt = tree_name.get_definition()
             if stmt is None:
+                if prev_max is not None:
+                    continue
                 # Walk backward across subscript mutations (=, +=, |=, annassign,
                 # chained assignments) so dict subclasses reach their constructor.
                 parent = tree_name.parent
@@ -456,139 +1102,140 @@ class AutocompleteProvider:
                                     if prev_dump == target_dump and prev_key is not None:
                                         subscript_keys.append(prev_key)
                         try:
-                            queue.extend(script.goto(
+                            for prev_def in script.goto(
                                 line=definition.line,
                                 column=definition.column + len(tree_name.value),
-                            ))
+                            ):
+                                queue.append((prev_def, upper_pos))
                         except Exception:
                             pass
                 continue
-            # Read later literal updates in the same scope without calling user code.
-            is_bare_name = tree_name.parent is None or tree_name.parent.type != 'trailer'
-            container = stmt.parent if is_bare_name else None
-            if container is not None and container.type in ('simple_stmt', 'error_node'):
-                container = container.parent
-            for sibling in getattr(container, 'children', ()):
-                if sibling.end_pos <= stmt.end_pos or sibling.start_pos >= (line, receiver_end):
-                    continue
-                # Parso already parsed the document; reject unrelated statements cheaply.
-                if sibling.type == 'simple_stmt':
-                    candidates = sibling.children
-                elif sibling.type == 'error_node':
-                    # Only inspect completed semicolon-delimited prefix statements
-                    # so inner/nested expressions inside error_node cannot leak.
-                    candidates = []
-                    children = sibling.children
-                    for idx in range(0, len(children) - 1, 2):
-                        sep = children[idx + 1]
-                        if sep.type != 'operator' or sep.value != ';':
-                            break
-                        candidates.append(children[idx])
-                else:
-                    candidates = (sibling,)
-                for candidate in candidates:
-                    if candidate.type != 'atom_expr':
-                        continue
-                    if not (stmt.end_pos <= candidate.start_pos < (line, receiver_end)):
-                        continue
-                    first = candidate.get_first_leaf()
-                    if first is None or first.value != tree_name.value:
-                        continue
-                    dot = first.get_next_leaf()
-                    method = dot.get_next_leaf() if dot is not None else None
-                    if dot is None or dot.value != '.' or method is None or method.value != 'update':
-                        continue
-                    try:
-                        statements = ast.parse(candidate.get_code(include_prefix=False)).body
-                    except (SyntaxError, ValueError):
-                        continue
-                    for update in statements:
-                        call = update.value if isinstance(update, ast.Expr) else None
-                        if not (isinstance(call, ast.Call)
-                                and isinstance(call.func, ast.Attribute)
-                                and call.func.attr == 'update'
-                                and isinstance(call.func.value, ast.Name)
-                                and call.func.value.id == tree_name.value):
-                            continue
-                        keys.extend(kw.arg for kw in call.keywords if kw.arg)
-                        for arg in call.args:
-                            try:
-                                mapping = ast.literal_eval(arg)
-                            except (ValueError, TypeError):
-                                continue
-                            if isinstance(mapping, dict):
-                                keys.extend(key for key in mapping if isinstance(key, str))
-                            elif isinstance(mapping, (list, tuple)):
-                                if all(isinstance(pair, (list, tuple)) and len(pair) == 2
-                                       for pair in mapping):
-                                    keys.extend(pair[0] for pair in mapping
-                                                if isinstance(pair[0], str))
-            stmt_code = stmt.get_code(include_prefix=False)
-            if stmt.type == 'param':
-                stmt_code = stmt_code.rstrip().rstrip(',')
-            try:
-                node = ast.parse(stmt_code).body[0]
-            except (SyntaxError, IndexError):
-                continue
-            rhs = None
-            if (isinstance(node, ast.Assign)
-                    and node.targets
-                    and all(isinstance(target, (ast.Name, ast.Attribute)) for target in node.targets)):
-                rhs = node.value
-            elif isinstance(node, ast.AnnAssign) and node.value is not None:
-                rhs = node.value
-            elif (isinstance(node, ast.AugAssign)
-                    and isinstance(node.op, ast.BitOr)
-                    and isinstance(node.target, ast.Name)):
-                rhs = node.value
-                # Resolve before the mutation; Script.goto on its LHS returns itself.
-                previous = definition._name.parent_context.goto(
-                    tree_name, position=stmt.start_pos
-                )
-                queue.extend(type(definition)(script._inference_state, name)
-                             for name in previous)
-            if isinstance(rhs, ast.Dict):
-                for key_node in rhs.keys:
-                    if key_node is None:
-                        continue
-                    try:
-                        key = ast.literal_eval(key_node)
-                    except (ValueError, TypeError):
-                        continue
-                    if isinstance(key, str):
-                        keys.append(key)
-            elif isinstance(rhs, ast.Call):
-                base_line, base_col = stmt.start_pos
-                func = rhs.func
+
+            if prev_max is None:
+                stmt_code = stmt.get_code(include_prefix=False)
+                if stmt.type == 'param':
+                    stmt_code = stmt_code.rstrip().rstrip(',')
+                node = None
                 try:
+                    node = ast.parse(stmt_code).body[0]
+                except (SyntaxError, IndexError):
+                    node = None
+
+                if node is not None:
                     # Match ast.parse line splitting (\r\n, \r, \n only) before
                     # converting AST UTF-8 byte offsets to Unicode columns.
                     stmt_lines = re.split(r'\r\n|\r|\n', stmt_code)
-                    func_line_text = stmt_lines[func.end_lineno - 1]
-                    func_char_col = len(
-                        func_line_text.encode('utf-8')[:func.end_col_offset].decode('utf-8')
-                    )
-                    func_line = base_line + func.end_lineno - 1
-                    func_col = (base_col + func_char_col) if func.end_lineno == 1 else func_char_col
-                    inferred_func = script.infer(line=func_line, column=func_col)
-                    is_dict_ctor = bool(inferred_func) and all(
-                        val.is_class() and self._is_builtins_dict_class(val)
-                        for item in inferred_func
-                        for val in item._name.infer())
-                except Exception:
-                    is_dict_ctor = False
-                if not is_dict_ctor:
-                    continue
-                for arg in rhs.args:
+                    rhs = None
+                    if (isinstance(node, ast.Assign)
+                            and node.targets
+                            and all(isinstance(target, (ast.Name, ast.Attribute)) for target in node.targets)):
+                        rhs = node.value
+                    elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                        rhs = node.value
+                    elif (isinstance(node, ast.AugAssign)
+                            and isinstance(node.op, ast.BitOr)
+                            and isinstance(node.target, (ast.Name, ast.Attribute))):
+                        rhs = node.value
+                        if isinstance(node.target, ast.Name):
+                            # Resolve before the mutation; Script.goto on its LHS returns itself.
+                            previous = definition._name.parent_context.goto(
+                                tree_name, position=stmt.start_pos
+                            )
+                            queue.extend(
+                                (type(definition)(script._inference_state, name), stmt.start_pos)
+                                for name in previous
+                            )
+                        elif isinstance(node.target, ast.Attribute):
+                            owner_line, owner_col = self._ast_node_end_pos(
+                                stmt.start_pos, stmt_lines, node.target.value
+                            )
+                            try:
+                                for owner_item in script.infer(line=owner_line, column=owner_col):
+                                    for owner_val in owner_item._name.infer():
+                                        for filt in owner_val.get_filters():
+                                            non_aug = []
+                                            for attr_name in filt.get(node.target.attr):
+                                                attr_tn = getattr(attr_name, 'tree_name', None)
+                                                attr_stmt = (
+                                                    attr_tn.get_definition()
+                                                    if attr_tn is not None else None
+                                                )
+                                                if attr_stmt is not None:
+                                                    try:
+                                                        attr_node = ast.parse(
+                                                            attr_stmt.get_code(include_prefix=False)
+                                                        ).body[0]
+                                                    except (SyntaxError, IndexError):
+                                                        attr_node = None
+                                                    if isinstance(attr_node, ast.AugAssign):
+                                                        continue
+                                                non_aug.append(attr_name)
+                                            if non_aug:
+                                                for attr_name in non_aug:
+                                                    queue.append((
+                                                        type(definition)(
+                                                            script._inference_state, attr_name
+                                                        ),
+                                                        stmt.start_pos,
+                                                    ))
+                                                break
+                            except Exception:
+                                pass
+                    if rhs is not None:
+                        self._extract_rhs_keys(
+                            rhs,
+                            stmt.start_pos,
+                            stmt_lines,
+                            script,
+                            keys,
+                            queue,
+                            upper_pos=stmt.start_pos,
+                        )
+
+            # Read later literal updates in the same scope without calling user code.
+            stmt_target_parts = None
+            if tree_name.parent is None or tree_name.parent.type != 'trailer':
+                stmt_target_parts = (tree_name.value,)
+            else:
+                atom = tree_name.parent.parent
+                if atom is not None and atom.type == 'atom_expr':
                     try:
-                        mapping = ast.literal_eval(arg)
-                    except (ValueError, TypeError):
-                        continue
-                    if isinstance(mapping, dict):
-                        keys.extend(k for k in mapping if isinstance(k, str))
-                for kw in rhs.keywords:
-                    if kw.arg:
-                        keys.append(kw.arg)
+                        atom_ast = ast.parse(
+                            atom.get_code(include_prefix=False), mode='eval'
+                        ).body
+                        stmt_target_parts = self._dotted_name_parts(atom_ast)
+                    except SyntaxError:
+                        stmt_target_parts = None
+
+            container = stmt.parent if stmt_target_parts is not None else None
+            if container is not None and container.type in ('simple_stmt', 'error_node'):
+                container = container.parent
+            if container is not None and container.type in ('file_input', 'suite'):
+                in_container = (
+                    container.start_pos <= upper_pos <= container.end_pos
+                )
+                scan_end = upper_pos if in_container else container.end_pos
+                scan_key = (id(container), stmt_target_parts, stmt.end_pos)
+                prev_scan_end = scanned_max_pos.get(scan_key)
+                delta_start = (
+                    max(stmt.end_pos, prev_scan_end)
+                    if prev_scan_end is not None else stmt.end_pos
+                )
+                if delta_start < scan_end:
+                    scanned_max_pos[scan_key] = scan_end
+                    scope_keys, _ = self._collect_scope_mutations(
+                        container,
+                        stmt_target_parts,
+                        delta_start,
+                        scan_end,
+                        script,
+                        queue,
+                        reset_on_assign=False,
+                    )
+                    keys.extend(scope_keys)
+
+        if cursor_mutations:
+            keys.extend(cursor_mutations)
         if subscript_keys:
             keys.extend(reversed(subscript_keys))
         return keys
@@ -600,90 +1247,109 @@ class AutocompleteProvider:
         comp_items = []
         lines = text.split('\n')
         before = lines[line - 1][:column]
-        key_call = re.search(r'''\.get\(\s*(?:['"][^'"\n]*)?$''', before)
-        if key_call:
-            receiver = before[:key_call.start()]
-            name = re.search(r'(?<!\.)\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)$', receiver)
-            if name and receiver[:name.start()].rstrip().endswith('.'):
+        key_match, is_subscript = self._find_dict_key_match(lines, line, column)
+        if key_match:
+            receiver = before[:key_match.start()]
+            receiver_end = len(receiver.rstrip())
+            receiver_expr = receiver[:receiver_end]
+            name = re.search(r'(?<!\.)\b([^\W\d]\w*(?:\.[^\W\d]\w*)*)$', receiver_expr)
+            if name and receiver_expr[:name.start()].rstrip().endswith('.'):
                 name = None
             parts = name.group(1).split('.') if name else []
             live = bool(parts and namespace and parts[0] in namespace)
             value = namespace[parts[0]] if live else None
+            live_attr_error = False
             if live:
                 try:
                     for part in parts[1:]:
                         value = inspect.getattr_static(value, part)
                 except (AttributeError, TypeError):
-                    return None if runtime_only else []
-            is_dict = isinstance(value, dict) if live else False
+                    if not is_subscript:
+                        return None if runtime_only else []
+                    live_attr_error = True
+            is_dict = isinstance(value, dict) if (live and not live_attr_error) else False
             if live and not is_dict:
-                return None if runtime_only else []
-            sub_script = None
-            fallback_script = None
-            if not live and not runtime_only:
-                try:
-                    jedi = self._get_jedi()
-                    project = (
-                        jedi.Project(os.getcwd(), added_sys_path=search_paths)
-                        if search_paths is not None else None
-                    )
-                    # Analyze the equivalent subscript without executing .get(),
-                    # balancing enclosing delimiters on the cursor line and using
-                    # an isolated virtual path to avoid mutating shared parso cache.
-                    cursor_line = lines[line - 1]
-                    initial_quote = (
-                        self._open_multiline_quote(lines[:line - 1])
-                        if ('"""' in cursor_line or "'''" in cursor_line) else None
-                    )
-                    sub_lines = list(lines)
-                    sub_lines[line - 1] = self._replace_get_with_subscript(
-                        cursor_line,
-                        key_call.start(),
-                        column=column,
-                        initial_quote=initial_quote,
-                    )
-                    sub_text = '\n'.join(sub_lines)
-                    sub_script = jedi.Script(
-                        code=sub_text, path='__mse_dict_subscript__.py', project=project
-                    )
-                    inferred = sub_script.infer(line=line, column=key_call.start())
-                    is_dict = bool(inferred) and all(
-                        any(self._is_builtins_dict_class(val.py__class__())
-                            for val in item._name.infer())
-                        for item in inferred)
-                    if not inferred:
-                        fallback_script = jedi.Script(code=text, project=project)
-                        inferred = fallback_script.infer(line=line, column=key_call.start())
+                if not is_subscript:
+                    return None if runtime_only else []
+            else:
+                sub_script = None
+                fallback_script = None
+                if not live and not runtime_only:
+                    try:
+                        jedi = self._get_jedi()
+                        project = (
+                            jedi.Project(os.getcwd(), added_sys_path=search_paths)
+                            if search_paths is not None else None
+                        )
+                        # Analyze the equivalent subscript without executing .get(),
+                        # balancing enclosing delimiters on the cursor line and using
+                        # an isolated virtual path to avoid mutating shared parso cache.
+                        cursor_line = lines[line - 1]
+                        initial_quote = (
+                            self._open_multiline_quote(lines[:line - 1])
+                            if ('"""' in cursor_line or "'''" in cursor_line) else None
+                        )
+                        sub_lines = list(lines)
+                        sub_lines[line - 1] = self._replace_get_with_subscript(
+                            cursor_line,
+                            receiver_end,
+                            column=column,
+                            initial_quote=initial_quote,
+                            open_char='[' if is_subscript else '(',
+                            close_char=']' if is_subscript else ')',
+                        )
+                        sub_text = '\n'.join(sub_lines)
+                        sub_script = jedi.Script(
+                            code=sub_text, path='__mse_dict_subscript__.py', project=project
+                        )
+                        inferred = sub_script.infer(line=line, column=receiver_end)
                         is_dict = bool(inferred) and all(
                             any(self._is_builtins_dict_class(val.py__class__())
                                 for val in item._name.infer())
                             for item in inferred)
-                except Exception:
-                    is_dict = False
-            if not is_dict:
-                return []
-            argument = before[key_call.start():].split('(', 1)[1].lstrip()
-            keys = (
-                list(dict.keys(value))
-                if live else self._static_dict_keys(
-                    sub_script, line, key_call.start(), fallback_script=fallback_script)
-            )
-            quote = argument[:1] or ("'" if prefer_single_quotes else '"')
-            prefix = argument[1:] if argument else ''
-            items = []
-            for key in (keys if live else dict.fromkeys(keys)):
-                if not isinstance(key, str):
-                    continue
-                literal = json.dumps(key, ensure_ascii=False)
-                if quote == "'":
-                    literal = "'" + literal[1:-1].replace('\\"', '"').replace("'", "\\'") + "'"
-                letters = iter(literal[1:-1].lower())
-                matches = (all(char in letters for char in prefix.lower())
-                           if fuzzy else literal[1:-1].startswith(prefix))
-                if matches:
-                    items.append(CompletionItem(
-                        literal, None, 'string', prefix_length=len(argument)))
-            return items or (None if live and runtime_only else [])
+                        if not inferred:
+                            fallback_script = jedi.Script(code=text, project=project)
+                            inferred = fallback_script.infer(line=line, column=receiver_end)
+                            is_dict = bool(inferred) and all(
+                                any(self._is_builtins_dict_class(val.py__class__())
+                                    for val in item._name.infer())
+                                for item in inferred)
+                    except Exception:
+                        is_dict = False
+                if is_dict:
+                    argument = (
+                        before[key_match.start() + 1:].lstrip()
+                        if is_subscript
+                        else before[key_match.start():].split('(', 1)[1].lstrip()
+                    )
+                    keys = (
+                        list(dict.keys(value))
+                        if live else self._static_dict_keys(
+                            sub_script,
+                            line,
+                            receiver_end,
+                            fallback_script=fallback_script,
+                            receiver_parts=tuple(parts) if parts else None,
+                        )
+                    )
+                    quote = argument[:1] or ("'" if prefer_single_quotes else '"')
+                    prefix = argument[1:] if argument else ''
+                    items = []
+                    for key in (keys if live else dict.fromkeys(keys)):
+                        if not isinstance(key, str):
+                            continue
+                        literal = json.dumps(key, ensure_ascii=False)
+                        if quote == "'":
+                            literal = "'" + literal[1:-1].replace('\\"', '"').replace("'", "\\'") + "'"
+                        letters = iter(literal[1:-1].lower())
+                        matches = (all(char in letters for char in prefix.lower())
+                                   if fuzzy else literal[1:-1].startswith(prefix))
+                        if matches:
+                            items.append(CompletionItem(
+                                literal, None, 'string', prefix_length=len(argument)))
+                    return items or (None if live and runtime_only else [])
+                elif not is_subscript:
+                    return []
         context_completer = False
 
         preferred_quote = "'" if prefer_single_quotes else '"'
@@ -806,7 +1472,7 @@ class AutocompleteProvider:
         # Filter completions for dictionary keys if inside brackets
         current_line_text = text.split('\n')[line - 1] if text else ''
         prefix = current_line_text[:column]
-        if re.search(r'\w+\s*\[\s*[\'"]?\s*\w*$', prefix):
+        if re.search(r'(?:\w+|\)|\]|\})\s*\[\s*[\'"]?\s*\w*$', prefix):
             string_comps = [c for c in comp_items if c.type == 'string' or (len(c.name) >= 2 and c.name[0] in ('"', "'") and c.name[-1] in ('"', "'"))]
             if string_comps:
                 comp_items = string_comps
