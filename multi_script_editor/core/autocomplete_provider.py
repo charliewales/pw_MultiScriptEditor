@@ -180,13 +180,16 @@ class AutocompleteProvider:
 
     def _static_dict_keys(self, jedi, script, lines, line, receiver_end, project=None):
         keys = []
-        # Analyze the equivalent subscript without executing .get().
-        sub_lines = list(lines[:line])
-        sub_lines[line - 1] = lines[line - 1][:receiver_end] + '['
+        # Analyze the equivalent subscript without executing .get(), keeping
+        # lines after the cursor and an isolated virtual path so parso does not
+        # mutate `script._module_node` in place.
+        sub_lines = list(lines)
+        sub_lines[line - 1] = lines[line - 1][:receiver_end] + '[]'
         sub_text = '\n'.join(sub_lines)
         try:
-            sub_comps = jedi.Script(code=sub_text, project=project).complete(
-                line=line, column=len(sub_lines[line - 1]), fuzzy=False)
+            sub_comps = jedi.Script(
+                code=sub_text, path='__mse_dict_subscript__.py', project=project
+            ).complete(line=line, column=receiver_end + 1, fuzzy=False)
             for comp in sub_comps:
                 if comp.type != 'string':
                     continue
@@ -201,18 +204,62 @@ class AutocompleteProvider:
         if keys:
             return keys
         try:
-            gotos = script.goto(line=line, column=receiver_end)
+            queue = list(script.goto(line=line, column=receiver_end))
         except Exception:
             return keys
-        for definition in gotos:
+        visited = set()
+        subscript_keys = []
+        while queue:
+            definition = queue.pop(0)
             if definition.module_path is not None:
                 continue
-            tree_name = getattr(definition._name, 'tree_name', None)
-            stmt = tree_name.get_definition() if tree_name is not None else None
-            if stmt is None:
+            pos = (definition.line, definition.column)
+            if pos in visited:
                 continue
+            visited.add(pos)
+            tree_name = getattr(definition._name, 'tree_name', None)
+            if tree_name is None:
+                continue
+            stmt = tree_name.get_definition()
+            if stmt is None:
+                # Walk backward across subscript mutations (e.g. config['k'] = v)
+                # so dict subclasses still reach their constructor assignment.
+                parent = tree_name.parent
+                atom = parent.parent if (parent is not None and parent.type == 'trailer') else parent
+                if (atom is not None and atom.type == 'atom_expr'
+                        and atom.parent is not None and atom.parent.type == 'expr_stmt'):
+                    siblings = atom.parent.children
+                    atom_idx = siblings.index(atom)
+                    is_lhs = any(
+                        child.type == 'operator' and child.value == '='
+                        for child in siblings[atom_idx + 1:]
+                    )
+                    if is_lhs:
+                        try:
+                            sub_node = ast.parse(
+                                atom.get_code(include_prefix=False), mode='eval'
+                            ).body
+                        except SyntaxError:
+                            sub_node = None
+                        if (isinstance(sub_node, ast.Subscript)
+                                and isinstance(sub_node.value, (ast.Name, ast.Attribute))):
+                            try:
+                                key = ast.literal_eval(sub_node.slice)
+                            except (ValueError, TypeError):
+                                key = None
+                            if isinstance(key, str):
+                                subscript_keys.append(key)
+                        try:
+                            queue.extend(script.goto(
+                                line=definition.line,
+                                column=definition.column + len(tree_name.value),
+                            ))
+                        except Exception:
+                            pass
+                continue
+            stmt_code = stmt.get_code(include_prefix=False)
             try:
-                node = ast.parse(stmt.get_code(include_prefix=False)).body[0]
+                node = ast.parse(stmt_code).body[0]
             except (SyntaxError, IndexError):
                 continue
             rhs = None
@@ -235,8 +282,14 @@ class AutocompleteProvider:
             elif isinstance(rhs, ast.Call):
                 base_line, base_col = stmt.start_pos
                 func = rhs.func
+                stmt_lines = stmt_code.splitlines()
+                func_line_text = stmt_lines[func.end_lineno - 1]
+                # Convert AST UTF-8 byte offset to Unicode character offset for Jedi.
+                func_char_col = len(
+                    func_line_text.encode('utf-8')[:func.end_col_offset].decode('utf-8')
+                )
                 func_line = base_line + func.end_lineno - 1
-                func_col = (base_col + func.end_col_offset) if func.end_lineno == 1 else func.end_col_offset
+                func_col = (base_col + func_char_col) if func.end_lineno == 1 else func_char_col
                 try:
                     inferred_func = script.infer(line=func_line, column=func_col)
                     is_dict_ctor = bool(inferred_func) and all(
@@ -257,6 +310,8 @@ class AutocompleteProvider:
                 for kw in rhs.keywords:
                     if kw.arg:
                         keys.append(kw.arg)
+        if subscript_keys:
+            keys.extend(reversed(subscript_keys))
         return keys
 
     def get_completions(self, text, line, column, namespace=None, fuzzy=True, context=None, prefer_single_quotes=False, runtime_only=False, static_only=False, search_paths=None):

@@ -316,10 +316,33 @@ class AutocompleteProcessTests(unittest.TestCase):
             ({'data': []}, "class H:\n    data = {'real': 1}\ndef f():\n    return H()\nf().data.get(", ['real']),
             ({}, "class H:\n    data = {'real': 1}\ndata = dict(wrong=1)\nhs = [H()]\nhs[0].data.get(", ['real']),
             ({}, "class H:\n    data = {'real': 1}\ndata = dict(wrong=1)\nh = H()\n(h).data.get(", ['real']),
+            ({}, "from collections import defaultdict\ncafé = defaultdict(int, alpha=1)\ncafé.get(", ['alpha']),
+            ({}, "class Dicté(dict):\n    pass\nconfiguración = Dicté(alpha=1)\nconfiguración.get(", ['alpha']),
+            ({}, "from collections import defaultdict\nconfig = defaultdict(int, alpha=1)\nconfig['beta'] = 2\nconfig['gamma'] = 3\nconfig.get(", ['alpha', 'beta', 'gamma']),
+            ({}, "from collections import OrderedDict\nconfig = OrderedDict(alpha=1)\nconfig['beta'] = 2\nconfig.get(", ['alpha', 'beta']),
+            ({}, "class Custom(dict):\n    pass\nconfig = Custom(alpha=1)\nconfig['beta'] = 2\nconfig.get(", ['alpha', 'beta']),
         ):
             with self.subTest(source=source, namespace=namespace):
                 self.window.namespace = namespace
                 self.prepare(source)
+                QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+                self.until(lambda: self.edit.completer.isVisible())
+                shown = [ast.literal_eval(self.edit.completer.item(i).text())
+                         for i in range(self.edit.completer.count())]
+                self.assertEqual(shown, expected)
+
+        for source, marker, expected in (
+            ("def run():\n    CFG.get()\n\nCFG = {'alpha': 1}\n", 'CFG.get(', ['alpha']),
+            ("from collections import defaultdict\ndef run():\n    CFG.get()\n\nCFG = defaultdict(int, alpha=1)\n", 'CFG.get(', ['alpha']),
+            ("class A:\n    def f(self):\n        self.cfg.get()\n    def __init__(self):\n        self.cfg = {'alpha': 1}\n", 'self.cfg.get(', ['alpha']),
+            ("def use():\n    cfg = make_cfg()\n    cfg.get()\n\ndef make_cfg():\n    return {'alpha': 1}\n", 'cfg.get(', ['alpha']),
+        ):
+            with self.subTest(forward=marker):
+                self.window.namespace = {}
+                self.prepare(source)
+                cursor = self.edit.textCursor()
+                cursor.setPosition(source.index(marker) + len(marker))
+                self.edit.setTextCursor(cursor)
                 QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
                 self.until(lambda: self.edit.completer.isVisible())
                 shown = [ast.literal_eval(self.edit.completer.item(i).text())

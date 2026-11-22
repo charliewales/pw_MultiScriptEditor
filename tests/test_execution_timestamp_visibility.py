@@ -120,6 +120,16 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
         self.assertEqual(self.editor.out.executions[1]['start'].block().text(), 'second')
         self.assertEqual(self.editor.out.executions[1]['end'].block().text(), 'second')
 
+        # Active silent run must not jump to the trailing empty block for Start or End.
+        self.editor.out.jump_to_execution(1, end=False)
+        self.assertEqual(self.editor.out.textCursor().block().text(), 'second')
+        running = self.editor.out.begin_execution(datetime.now(), 'Tab', show_timestamps=False)
+        self.editor.out.jump_to_execution(running['index'], end=True)
+        self.assertEqual(self.editor.out.textCursor().block().text(), 'second')
+        self.editor.out.jump_to_execution(running['index'], end=False)
+        self.assertEqual(self.editor.out.textCursor().block().text(), 'second')
+        self.editor.out.finish_execution(running, datetime.now(), .01, True)
+
     def test_hidden_messages_keep_exact_times_in_combo_and_navigation(self):
         start = datetime(2026, 11, 21, 14, 32, 10)
         end = datetime(2026, 11, 21, 14, 32, 11)

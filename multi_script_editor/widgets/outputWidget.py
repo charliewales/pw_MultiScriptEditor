@@ -291,9 +291,11 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         if not 0 <= index < len(self.executions):
             return
         record = self.executions[index]
+        if (record['success'] is None
+                and self.document().characterCount() <= record.get('start_chars', 0)):
+            return
         cursor = record['end' if end else 'start']
-        if (cursor is None and end and record['success'] is None
-                and self.document().characterCount() > record.get('start_chars', 0)):
+        if cursor is None and end and record['success'] is None:
             block = self.document().lastBlock()
             if not block.text() and block.previous().isValid():
                 block = block.previous()
