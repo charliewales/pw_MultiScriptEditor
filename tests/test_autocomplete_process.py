@@ -1,4 +1,5 @@
 import importlib
+import ast
 import os
 import sys
 import tempfile
@@ -225,6 +226,42 @@ class AutocompleteProcessTests(unittest.TestCase):
                 self.pump(.4)
                 submit.assert_not_called()
                 self.assertFalse(self.edit.completer.isVisible())
+
+    def test_get_escaped_keys_insertion_and_fuzzy(self):
+        for quote in ("'", '"'):
+            for key in ('a"b', "a'b", 'a\\b', 'a\nb'):
+                self.window.namespace = {'config': {key: 1}}
+                source = 'config.get(' + quote + 'a'
+                self.prepare(source)
+                QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+                self.until(lambda: self.edit.completer.isVisible())
+                QTest.keyClick(self.edit.completer, Qt.Key_Return)
+                literal = self.edit.toPlainText().split('get(', 1)[1].rstrip(')')
+                self.assertEqual(ast.literal_eval(literal), key)
+        self.window.namespace = {'config': {'alpha': 1}}
+        self.window.fuzzy_autocomplete_act.setChecked(True)
+        self.prepare("config.get('ap")
+        QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+        self.until(lambda: self.edit.completer.isVisible())
+        QTest.keyClick(self.edit.completer, Qt.Key_Return)
+        self.assertEqual(ast.literal_eval(self.edit.toPlainText().split('get(', 1)[1]), 'alpha')
+
+    def test_get_reassignments_positional_keys_and_inherited_attributes(self):
+        class Holder:
+            data = {'alpha': 1}
+        for namespace, source, expected in (
+            ({'obj': Holder()}, 'obj.data.get(', 'alpha'),
+            ({}, "config = dict(alpha=1)\nconfig = {'beta': 2}\nconfig.get(", 'beta'),
+            ({}, "config = dict({'alpha': 1})\nconfig.get(", 'alpha'),
+            ({}, "from collections import defaultdict\nconfig = defaultdict(int, {'alpha': 1})\nconfig.get(", 'alpha'),
+        ):
+            self.window.namespace = namespace
+            self.prepare(source)
+            QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+            self.until(lambda: self.edit.completer.isVisible())
+            self.assertIn(expected, self.edit.completer.item(0).text())
+            QTest.keyClick(self.edit.completer, Qt.Key_Return)
+            self.assertEqual(ast.literal_eval(self.edit.toPlainText().split('get(', 1)[1]), expected)
 
     def test_filter_cost_does_not_grow_with_document_lines(self):
         for lines in (1000, 5000, 15000):

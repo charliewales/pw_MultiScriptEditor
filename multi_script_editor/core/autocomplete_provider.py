@@ -1,4 +1,6 @@
 import ast
+import inspect
+import json
 import os
 import re
 import sys
@@ -184,8 +186,8 @@ class AutocompleteProvider:
             if live:
                 try:
                     for part in parts[1:]:
-                        value = vars(value)[part]
-                except (KeyError, TypeError):
+                        value = inspect.getattr_static(value, part)
+                except (AttributeError, TypeError):
                     return None if runtime_only else []
             is_dict = isinstance(value, dict) if live else False
             if live and not is_dict:
@@ -211,18 +213,39 @@ class AutocompleteProvider:
                     for statement in ast.parse('\n'.join(lines[:line - 1])).body:
                         if (isinstance(statement, ast.Assign)
                                 and any(isinstance(target, ast.Name) and target.id == name.group(1)
-                                        for target in statement.targets)
-                                and isinstance(statement.value, ast.Call)):
-                            keys = [kw.arg for kw in statement.value.keywords if kw.arg]
+                                        for target in statement.targets)):
+                            keys = None
+                            if isinstance(statement.value, ast.Call):
+                                call = statement.value
+                                keys = [kw.arg for kw in call.keywords if kw.arg]
+                                for arg in call.args:
+                                    try:
+                                        mapping = ast.literal_eval(arg)
+                                    except (ValueError, TypeError):
+                                        continue
+                                    if isinstance(mapping, dict):
+                                        keys.extend(mapping)
+                                if any(kw.arg is None for kw in call.keywords):
+                                    keys = None
                 except SyntaxError:
                     pass
             if keys is not None:
                 quote = argument[:1] or ("'" if prefer_single_quotes else '"')
                 prefix = argument[1:] if argument else ''
-                return [CompletionItem(
-                    quote + key + quote, (quote if not argument else '') + key[len(prefix):] + quote,
-                    'string', prefix_length=len(prefix))
-                    for key in keys if isinstance(key, str) and key.startswith(prefix)]
+                items = []
+                for key in keys:
+                    if not isinstance(key, str):
+                        continue
+                    literal = json.dumps(key, ensure_ascii=False)
+                    if quote == "'":
+                        literal = "'" + literal[1:-1].replace('\\"', '"').replace("'", "\\'") + "'"
+                    letters = iter(literal[1:-1].lower())
+                    matches = (all(char in letters for char in prefix.lower())
+                               if fuzzy else literal[1:-1].startswith(prefix))
+                    if matches:
+                        items.append(CompletionItem(
+                            literal, None, 'string', prefix_length=len(argument)))
+                return items
             # Analyze the equivalent subscript without executing the method.
             replacement = '[' + argument
             lines[line - 1] = before[:key_call.start()] + replacement
