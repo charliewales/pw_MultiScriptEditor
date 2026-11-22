@@ -2062,6 +2062,7 @@ class scriptEditorClass(QMainWindow):
             center = data.get('center', None)
             clear_exec = data.get('clear_execute', None)
             echo_exec = data.get('echo_execute', None)
+            self.echo_code_act.setChecked(data.get('echo_executed_code', True))
             geo = data.get('geometry', None)
             is_max = data.get('maximized', False)
             out_wrap = data.get('out_wrap', None)
@@ -2351,6 +2352,7 @@ class scriptEditorClass(QMainWindow):
             wrap=word_wrap,
             out_wrap=out_word_wrap,
             echo_execute=echo_execute,
+            echo_executed_code=self.echo_code_act.isChecked(),
             record_execution_time=self.recordExecutionTime_act.isChecked(),
             show_execution_navigation=self.showExecutionNavigation_act.isChecked(),
             clear_execute=clear_execute,

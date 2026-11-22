@@ -105,7 +105,8 @@ class MainPresenter:
         start = datetime.now()
         tab_label = self.view.tab.tabText(self.view.tab.currentIndex())
         record = output.begin_execution(start, tab_label, show_timestamps=show_timestamps)
-        self.view.append_output_message(command)
+        if self.view.echo_code_act.isChecked():
+            self.view.append_output_message(command)
 
         namespace = self.view.get_namespace()
 

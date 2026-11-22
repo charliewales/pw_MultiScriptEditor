@@ -39,6 +39,23 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
     def execute(self, command):
         self.editor.execute_command_requested.emit(command, False, False)
 
+    def test_echo_code_toggle_keeps_results_and_execution_history(self):
+        self.assertTrue(self.editor.echo_code_act.isChecked())
+        self.editor.echo_code_act.setChecked(False)
+        self.execute("print('result')")
+        self.assertEqual(self.editor.out.toPlainText(), 'result\n')
+        self.assertTrue(self.editor.out.executions[0]['success'])
+        self.editor.echo_code_act.setChecked(True)
+        self.execute("print('next')")
+        self.assertEqual(self.editor.out.toPlainText(), "result\nprint('next')\nnext\n")
+
+    def test_echo_code_setting_is_saved_and_restored(self):
+        self.editor.echo_code_act.setChecked(False)
+        self.editor.saveSettings()
+        self.editor.echo_code_act.setChecked(True)
+        self.editor.loadSettings()
+        self.assertFalse(self.editor.echo_code_act.isChecked())
+
     def test_hidden_messages_keep_exact_times_in_combo_and_navigation(self):
         start = datetime(2026, 11, 21, 14, 32, 10)
         end = datetime(2026, 11, 21, 14, 32, 11)
