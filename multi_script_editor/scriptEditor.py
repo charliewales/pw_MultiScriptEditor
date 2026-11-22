@@ -412,6 +412,13 @@ class scriptEditorClass(QMainWindow):
                     }
                 """)
 
+    def update_echo_command_action(self, enabled):
+        if not hasattr(self, 'print_command_act'):
+            return
+        if not enabled:
+            self.print_command_act.setChecked(False)
+        self.print_command_act.setEnabled(bool(enabled))
+
     def get_builtin_icon(self, icon=QStyle.SP_DialogOpenButton):
         builtin_icon = icon
         action_icon = self.style().standardIcon(builtin_icon)
@@ -2061,8 +2068,9 @@ class scriptEditorClass(QMainWindow):
             always_ontop = data.get('always_ontop', False)
             center = data.get('center', None)
             clear_exec = data.get('clear_execute', None)
-            echo_exec = data.get('echo_execute', None)
-            self.echo_code_act.setChecked(data.get('echo_executed_code', True))
+            echo_exec = data.get('echo_execute', False)
+            echo_code = bool(data.get('echo_executed_code', True))
+            self.echo_code_act.setChecked(echo_code)
             geo = data.get('geometry', None)
             is_max = data.get('maximized', False)
             out_wrap = data.get('out_wrap', None)
@@ -2122,8 +2130,8 @@ class scriptEditorClass(QMainWindow):
             if clear_exec:
                 self.clear_exec_act.setChecked(clear_exec)
                 self.show_clear_exec()
-            if echo_exec:
-                self.print_command_act.setChecked(echo_exec)
+            self.print_command_act.setChecked(bool(echo_exec) and echo_code)
+            self.update_echo_command_action(echo_code)
             self.always_ontop_act.setChecked(always_ontop)
             current_flags = self.windowFlags()
             new_flags = current_flags

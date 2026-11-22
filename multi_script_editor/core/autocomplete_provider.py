@@ -169,6 +169,96 @@ class AutocompleteProvider:
             ))
         return items
 
+    @staticmethod
+    def _is_builtins_dict_class(jedi_class):
+        return any(
+            base.py__name__() == 'dict'
+            and base.get_qualified_names() == ('dict',)
+            and base.get_root_context().is_builtins_module()
+            for base in jedi_class.py__mro__()
+        )
+
+    def _static_dict_keys(self, jedi, script, lines, line, receiver_end, project=None):
+        keys = []
+        # Analyze the equivalent subscript without executing .get().
+        sub_lines = list(lines[:line])
+        sub_lines[line - 1] = lines[line - 1][:receiver_end] + '['
+        sub_text = '\n'.join(sub_lines)
+        try:
+            sub_comps = jedi.Script(code=sub_text, project=project).complete(
+                line=line, column=len(sub_lines[line - 1]), fuzzy=False)
+            for comp in sub_comps:
+                if comp.type != 'string':
+                    continue
+                try:
+                    key = ast.literal_eval(comp.name)
+                except (ValueError, SyntaxError):
+                    continue
+                if isinstance(key, str):
+                    keys.append(key)
+        except Exception:
+            pass
+        if keys:
+            return keys
+        try:
+            gotos = script.goto(line=line, column=receiver_end)
+        except Exception:
+            return keys
+        for definition in gotos:
+            if definition.module_path is not None:
+                continue
+            tree_name = getattr(definition._name, 'tree_name', None)
+            stmt = tree_name.get_definition() if tree_name is not None else None
+            if stmt is None:
+                continue
+            try:
+                node = ast.parse(stmt.get_code(include_prefix=False)).body[0]
+            except (SyntaxError, IndexError):
+                continue
+            rhs = None
+            if (isinstance(node, ast.Assign)
+                    and node.targets
+                    and all(isinstance(target, (ast.Name, ast.Attribute)) for target in node.targets)):
+                rhs = node.value
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                rhs = node.value
+            if isinstance(rhs, ast.Dict):
+                for key_node in rhs.keys:
+                    if key_node is None:
+                        continue
+                    try:
+                        key = ast.literal_eval(key_node)
+                    except (ValueError, TypeError):
+                        continue
+                    if isinstance(key, str):
+                        keys.append(key)
+            elif isinstance(rhs, ast.Call):
+                base_line, base_col = stmt.start_pos
+                func = rhs.func
+                func_line = base_line + func.end_lineno - 1
+                func_col = (base_col + func.end_col_offset) if func.end_lineno == 1 else func.end_col_offset
+                try:
+                    inferred_func = script.infer(line=func_line, column=func_col)
+                    is_dict_ctor = bool(inferred_func) and all(
+                        val.is_class() and self._is_builtins_dict_class(val)
+                        for item in inferred_func
+                        for val in item._name.infer())
+                except Exception:
+                    is_dict_ctor = False
+                if not is_dict_ctor:
+                    continue
+                for arg in rhs.args:
+                    try:
+                        mapping = ast.literal_eval(arg)
+                    except (ValueError, TypeError):
+                        continue
+                    if isinstance(mapping, dict):
+                        keys.extend(k for k in mapping if isinstance(k, str))
+                for kw in rhs.keywords:
+                    if kw.arg:
+                        keys.append(kw.arg)
+        return keys
+
     def get_completions(self, text, line, column, namespace=None, fuzzy=True, context=None, prefer_single_quotes=False, runtime_only=False, static_only=False, search_paths=None):
         """
         Returns a list of CompletionItem objects.
@@ -179,7 +269,9 @@ class AutocompleteProvider:
         key_call = re.search(r'''\.get\(\s*(?:['"][^'"\n]*)?$''', before)
         if key_call:
             receiver = before[:key_call.start()]
-            name = re.search(r'\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)$', receiver)
+            name = re.search(r'(?<!\.)\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)$', receiver)
+            if name and receiver[:name.start()].rstrip().endswith('.'):
+                name = None
             parts = name.group(1).split('.') if name else []
             live = bool(parts and namespace and parts[0] in namespace)
             value = namespace[parts[0]] if live else None
@@ -192,65 +284,46 @@ class AutocompleteProvider:
             is_dict = isinstance(value, dict) if live else False
             if live and not is_dict:
                 return None if runtime_only else []
+            jedi = None
+            project = None
+            script = None
             if not live and not runtime_only:
                 try:
-                    inferred = self._get_jedi().Script(code=text).infer(
-                        line=line, column=key_call.start())
+                    jedi = self._get_jedi()
+                    if search_paths is not None:
+                        project = jedi.Project(os.getcwd(), added_sys_path=search_paths)
+                    script = jedi.Script(code=text, project=project)
+                    inferred = script.infer(line=line, column=key_call.start())
                     is_dict = bool(inferred) and all(
-                        any(base.py__name__() == 'dict'
-                            and base.get_qualified_names() == ('dict',)
-                            for value in item._name.infer()
-                            for base in value.py__class__().py__mro__())
+                        any(self._is_builtins_dict_class(val.py__class__())
+                            for val in item._name.infer())
                         for item in inferred)
                 except Exception:
                     is_dict = False
             if not is_dict:
                 return []
             argument = before[key_call.start():].split('(', 1)[1].lstrip()
-            keys = list(dict.keys(value)) if live else None
-            if keys is None and name:
-                try:
-                    for statement in ast.parse('\n'.join(lines[:line - 1])).body:
-                        if (isinstance(statement, ast.Assign)
-                                and any(isinstance(target, ast.Name) and target.id == name.group(1)
-                                        for target in statement.targets)):
-                            keys = None
-                            if isinstance(statement.value, ast.Call):
-                                call = statement.value
-                                keys = [kw.arg for kw in call.keywords if kw.arg]
-                                for arg in call.args:
-                                    try:
-                                        mapping = ast.literal_eval(arg)
-                                    except (ValueError, TypeError):
-                                        continue
-                                    if isinstance(mapping, dict):
-                                        keys.extend(mapping)
-                                if any(kw.arg is None for kw in call.keywords):
-                                    keys = None
-                except SyntaxError:
-                    pass
-            if keys is not None:
-                quote = argument[:1] or ("'" if prefer_single_quotes else '"')
-                prefix = argument[1:] if argument else ''
-                items = []
-                for key in (keys if live else dict.fromkeys(keys)):
-                    if not isinstance(key, str):
-                        continue
-                    literal = json.dumps(key, ensure_ascii=False)
-                    if quote == "'":
-                        literal = "'" + literal[1:-1].replace('\\"', '"').replace("'", "\\'") + "'"
-                    letters = iter(literal[1:-1].lower())
-                    matches = (all(char in letters for char in prefix.lower())
-                               if fuzzy else literal[1:-1].startswith(prefix))
-                    if matches:
-                        items.append(CompletionItem(
-                            literal, None, 'string', prefix_length=len(argument)))
-                return items
-            # Analyze the equivalent subscript without executing the method.
-            replacement = '[' + argument
-            lines[line - 1] = before[:key_call.start()] + replacement
-            text = '\n'.join(lines[:line])
-            column = len(lines[line - 1])
+            keys = (
+                list(dict.keys(value))
+                if live else self._static_dict_keys(
+                    jedi, script, lines, line, key_call.start(), project=project)
+            )
+            quote = argument[:1] or ("'" if prefer_single_quotes else '"')
+            prefix = argument[1:] if argument else ''
+            items = []
+            for key in (keys if live else dict.fromkeys(keys)):
+                if not isinstance(key, str):
+                    continue
+                literal = json.dumps(key, ensure_ascii=False)
+                if quote == "'":
+                    literal = "'" + literal[1:-1].replace('\\"', '"').replace("'", "\\'") + "'"
+                letters = iter(literal[1:-1].lower())
+                matches = (all(char in letters for char in prefix.lower())
+                           if fuzzy else literal[1:-1].startswith(prefix))
+                if matches:
+                    items.append(CompletionItem(
+                        literal, None, 'string', prefix_length=len(argument)))
+            return items or (None if live and runtime_only else [])
         context_completer = False
 
         preferred_quote = "'" if prefer_single_quotes else '"'

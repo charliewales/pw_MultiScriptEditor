@@ -253,7 +253,8 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         cursor.setKeepPositionOnInsert(True)
         # Register first: textChanged handlers can start another execution.
         record = dict(generation=self._execution_generation, index=index,
-                      start=cursor, end=None, time=start, end_time=None, elapsed=None, success=None,
+                      start=cursor, end=None, start_chars=self.document().characterCount(),
+                      time=start, end_time=None, elapsed=None, success=None,
                       tab_label=tab_label, show_timestamps=show_timestamps)
         self.executions.append(record)
         self.execution_changed.emit(record['index'])
@@ -271,6 +272,10 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
             cursor = QTextCursor(block)
             cursor.setKeepPositionOnInsert(True)
             self.showMessage('#{} · {}\n'.format(record['index'] + 1, execution_summary(record)))
+        elif self.document().characterCount() <= record.get('start_chars', 0):
+            # Silent runs with hidden timestamps and disabled code echo produce no output block.
+            record['start'] = None
+            cursor = None
         else:
             if not block.text() and block.previous().isValid():
                 block = block.previous()
@@ -285,8 +290,10 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
     def jump_to_execution(self, index, end=False):
         if not 0 <= index < len(self.executions):
             return
-        cursor = self.executions[index]['end' if end else 'start']
-        if cursor is None and end and self.executions[index]['success'] is None:
+        record = self.executions[index]
+        cursor = record['end' if end else 'start']
+        if (cursor is None and end and record['success'] is None
+                and self.document().characterCount() > record.get('start_chars', 0)):
             block = self.document().lastBlock()
             if not block.text() and block.previous().isValid():
                 block = block.previous()

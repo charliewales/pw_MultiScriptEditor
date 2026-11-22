@@ -520,7 +520,7 @@ class ScriptEditorUIBuilder:
         action('help_act', 'help()', callback=partial(editor.function_cmd, 'help'), icon='sel', shortcut='Alt+H', context=Qt.WindowShortcut, status_tip='Execute help() on the selected text')
         action('print_act', 'print()', callback=partial(editor.function_cmd, 'print'), icon='sel', shortcut='Alt+e', context=Qt.WindowShortcut, status_tip='Execute print() on the selected text')
         action('type_act', 'type()', callback=partial(editor.function_cmd, 'type'), icon='sel', shortcut='Alt+T', context=Qt.WindowShortcut, status_tip='Execute type() on the selected text')
-        action('echo_code_act', 'Echo executed code', checkable=True, checked=True, status_tip='Show executed source code in the output panel')
+        action('echo_code_act', 'Echo executed code', checkable=True, checked=True, toggled_callbacks=[editor.update_echo_command_action], status_tip='Show executed source code in the output panel')
         action('print_command_act', 'Echo executed command', checkable=True, status_tip='Echo executed commands in the output panel')
         action(
             'execAll_act',

@@ -302,6 +302,55 @@ class AutocompleteProcessTests(unittest.TestCase):
         self.assertEqual(ast.literal_eval(self.edit.toPlainText().split('get(', 1)[1]), 'alpha')
         self.assertEqual(calls, [])
 
+    def test_get_static_calls_scopes_compound_receivers_and_user_dict(self):
+        for namespace, source, expected in (
+            ({}, "def make_config(flag=True):\n    return {'alpha': 1}\nconfig = make_config(flag=True)\nconfig.get(", ['alpha']),
+            ({}, "def make_config():\n    return {'alpha': 1}\nconfig = make_config()\nconfig.get(", ['alpha']),
+            ({}, "base = {'alpha': 1}\nconfig = dict(base)\nconfig.get(", ['alpha']),
+            ({}, "config = dict(alpha=1)\nconfig['beta'] = 2\nconfig.get(", ['alpha', 'beta']),
+            ({}, "config = dict(outer=1)\ndef inner():\n    config = {'inner': 2}\n    config.get(", ['inner']),
+            ({}, "config = dict(outer=1)\nif True:\n    config = {'inner': 2}\nconfig.get(", ['inner']),
+            ({}, "config = dict(alpha=1)\nconfig, other = {'beta': 2}, 1\nconfig.get(", ['beta']),
+            ({}, "config = dict(alpha=1)\nconfig: dict = {'beta': 2}\nconfig.get(", ['beta']),
+            ({'data': {'wrong': 1}}, "class H:\n    data = {'real': 1}\ndef f():\n    return H()\nf().data.get(", ['real']),
+            ({'data': []}, "class H:\n    data = {'real': 1}\ndef f():\n    return H()\nf().data.get(", ['real']),
+            ({}, "class H:\n    data = {'real': 1}\ndata = dict(wrong=1)\nhs = [H()]\nhs[0].data.get(", ['real']),
+            ({}, "class H:\n    data = {'real': 1}\ndata = dict(wrong=1)\nh = H()\n(h).data.get(", ['real']),
+        ):
+            with self.subTest(source=source, namespace=namespace):
+                self.window.namespace = namespace
+                self.prepare(source)
+                QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+                self.until(lambda: self.edit.completer.isVisible())
+                shown = [ast.literal_eval(self.edit.completer.item(i).text())
+                         for i in range(self.edit.completer.count())]
+                self.assertEqual(shown, expected)
+
+        for source in (
+            "class dict:\n    def __init__(self, **kw):\n        pass\n    def get(self, key):\n        pass\nconfig = dict(alpha=1)\nconfig.get(",
+            "class dict:\n    def __init__(self, **kw):\n        pass\n    def get(self, key):\n        pass\nclass Sub(dict):\n    pass\nconfig = Sub(alpha=1)\nconfig.get(",
+        ):
+            with self.subTest(source=source):
+                self.window.namespace = {}
+                self.prepare(source)
+                QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+                self.pump(.4)
+                self.assertFalse(self.edit.completer.isVisible())
+
+    def test_get_empty_or_unmatched_live_dict_never_falls_back_to_static(self):
+        for namespace, source in (
+            ({'config': {}}, "config = {'stale': 1}\nconfig.get("),
+            ({'config': {'live': 1}}, "config = {'stale': 1}\nconfig.get('s"),
+        ):
+            with self.subTest(namespace=namespace, source=source):
+                self.window.namespace = namespace
+                self.prepare(source)
+                with patch.object(AutocompleteProcess, 'submit') as submit:
+                    QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+                    self.pump(.4)
+                    submit.assert_not_called()
+                    self.assertFalse(self.edit.completer.isVisible())
+
     def test_filter_cost_does_not_grow_with_document_lines(self):
         for lines in (1000, 5000, 15000):
             self.prepare('x = 123\n' * lines + 'pr')

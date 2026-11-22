@@ -52,9 +52,73 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
     def test_echo_code_setting_is_saved_and_restored(self):
         self.editor.echo_code_act.setChecked(False)
         self.editor.saveSettings()
+        reloaded = scriptEditorClass(settings_dir=self.folder.name)
+        try:
+            self.assertFalse(reloaded.echo_code_act.isChecked())
+            self.assertFalse(reloaded.print_command_act.isChecked())
+            self.assertFalse(reloaded.print_command_act.isEnabled())
+        finally:
+            reloaded.saveSession = lambda *args, **kwargs: None
+            reloaded.close()
+            reloaded.deleteLater()
+            self.app.processEvents()
+
+    def test_disabling_echo_code_unchecks_and_disables_echo_command(self):
+        self.assertTrue(self.editor.echo_code_act.isChecked())
+        self.assertTrue(self.editor.print_command_act.isEnabled())
+        self.editor.print_command_act.setChecked(True)
+        self.assertTrue(self.editor.print_command_act.isChecked())
+
+        self.editor.echo_code_act.setChecked(False)
+        self.assertFalse(self.editor.print_command_act.isChecked())
+        self.assertFalse(self.editor.print_command_act.isEnabled())
+
         self.editor.echo_code_act.setChecked(True)
+        self.assertTrue(self.editor.print_command_act.isEnabled())
+        self.assertFalse(self.editor.print_command_act.isChecked())
+
+        # Conflicting persisted flags must keep Echo executed command unchecked and disabled.
+        self.editor._current_settings['echo_executed_code'] = False
+        self.editor._current_settings['echo_execute'] = True
         self.editor.loadSettings()
         self.assertFalse(self.editor.echo_code_act.isChecked())
+        self.assertFalse(self.editor.print_command_act.isChecked())
+        self.assertFalse(self.editor.print_command_act.isEnabled())
+
+    def test_silent_runs_with_hidden_timestamps_and_no_code_echo_keep_valid_navigation(self):
+        self.editor.echo_code_act.setChecked(False)
+        self.execute("print('first')")
+        self.execute('x = 1')
+        self.execute("print('third')")
+
+        executions = self.editor.out.executions
+        self.assertIsNotNone(executions[0]['start'])
+        self.assertIsNotNone(executions[0]['end'])
+        self.assertIsNone(executions[1]['start'])
+        self.assertIsNone(executions[1]['end'])
+        self.assertIsNotNone(executions[2]['start'])
+        self.assertIsNotNone(executions[2]['end'])
+
+        nav = self.editor.output_navigation
+        nav.selector.setCurrentIndex(2)
+        nav.selector.activated.emit(2)
+        self.assertEqual(self.editor.out.textCursor().block().text(), 'third')
+        nav.selector.setCurrentIndex(1)
+        nav.selector.activated.emit(1)
+        self.assertEqual(self.editor.out.textCursor().block().text(), 'third')
+        nav.start_button.click()
+        self.assertEqual(self.editor.out.textCursor().block().text(), 'third')
+        nav.selector.setCurrentIndex(0)
+        nav.selector.activated.emit(0)
+        self.assertEqual(self.editor.out.textCursor().block().text(), 'first')
+
+        self.editor.clear_output()
+        self.execute('y = 2')
+        self.execute("print('second')")
+        self.assertIsNone(self.editor.out.executions[0]['start'])
+        self.assertIsNone(self.editor.out.executions[0]['end'])
+        self.assertEqual(self.editor.out.executions[1]['start'].block().text(), 'second')
+        self.assertEqual(self.editor.out.executions[1]['end'].block().text(), 'second')
 
     def test_hidden_messages_keep_exact_times_in_combo_and_navigation(self):
         start = datetime(2026, 11, 21, 14, 32, 10)
