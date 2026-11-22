@@ -319,6 +319,13 @@ class AutocompleteProcessTests(unittest.TestCase):
             ({}, "from collections import defaultdict\ncafé = defaultdict(int, alpha=1)\ncafé.get(", ['alpha']),
             ({}, "class Dicté(dict):\n    pass\nconfiguración = Dicté(alpha=1)\nconfiguración.get(", ['alpha']),
             ({}, "from collections import defaultdict\nconfig = defaultdict(int, alpha=1)\nconfig['beta'] = 2\nconfig['gamma'] = 3\nconfig.get(", ['alpha', 'beta', 'gamma']),
+            ({}, "from collections import defaultdict\ncounts = defaultdict(int, alpha=1)\ncounts['beta'] = 2\ncounts['gamma'] += 1\ncounts.get(", ['alpha', 'beta', 'gamma']),
+            ({}, "from collections import defaultdict\ngroups = defaultdict(set, alpha=set())\ngroups['beta'] = set()\ngroups['gamma'] |= {'x'}\ngroups.get(", ['alpha', 'beta', 'gamma']),
+            ({}, "from collections import defaultdict\nconfig = defaultdict(int, alpha=1)\nconfig['beta']: int = 2\nconfig.get(", ['alpha', 'beta']),
+            ({}, "from collections import defaultdict\nconfig = defaultdict(int, alpha=1)\nconfig['beta']: int\nconfig.get(", ['alpha']),
+            ({}, "from collections import defaultdict\nconfig = defaultdict(int, alpha=1)\nconfig['beta'] = config['gamma'] = 2\nconfig.get(", ['alpha', 'beta', 'gamma']),
+            ({}, "from collections import defaultdict\ncfg = (  # a\x0cééééééééééééééé\n  defaultdict\n)(int, alpha=1)\ncfg.get(", ['alpha']),
+            ({}, "from collections import defaultdict\ncfg = \x0c defaultdict(int, alpha=1)\ncfg.get(", ['alpha']),
             ({}, "from collections import OrderedDict\nconfig = OrderedDict(alpha=1)\nconfig['beta'] = 2\nconfig.get(", ['alpha', 'beta']),
             ({}, "class Custom(dict):\n    pass\nconfig = Custom(alpha=1)\nconfig['beta'] = 2\nconfig.get(", ['alpha', 'beta']),
         ):
@@ -336,8 +343,26 @@ class AutocompleteProcessTests(unittest.TestCase):
             ("from collections import defaultdict\ndef run():\n    CFG.get()\n\nCFG = defaultdict(int, alpha=1)\n", 'CFG.get(', ['alpha']),
             ("class A:\n    def f(self):\n        self.cfg.get()\n    def __init__(self):\n        self.cfg = {'alpha': 1}\n", 'self.cfg.get(', ['alpha']),
             ("def use():\n    cfg = make_cfg()\n    cfg.get()\n\ndef make_cfg():\n    return {'alpha': 1}\n", 'cfg.get(', ['alpha']),
+            ("def make_cfg():\n    return {'alpha': 1}\ndef use():\n    print(CFG.get())\nCFG = make_cfg()\n", 'CFG.get(', ['alpha']),
+            ("def make_cfg():\n    return {'alpha': 1}\ndef use():\n    return [CFG.get()]\nCFG = make_cfg()\n", 'CFG.get(', ['alpha']),
+            ("def make_cfg():\n    return {'alpha': 1}\ndef use():\n    print(CFG.get()  # comment\nCFG = make_cfg()\n", 'CFG.get(', ['alpha']),
+            ("def make_cfg():\n    return {'alpha': 1}\ndef use():\n    print(f'{CFG.get()}'  # comment\nCFG = make_cfg()\n", 'CFG.get(', ['alpha']),
+            ("def use():\n    print(f'{CFG.get()} # tag')\nCFG = {'alpha': 1}\n", 'CFG.get(', ['alpha']),
+            ("def use():\n    print(f'{CFG.get():#x}')\nCFG = {'alpha': 1}\n", 'CFG.get(', ['alpha']),
+            ("def use():\n    s = f'''hello\n{CFG.get()} # tag'''\nCFG = {'alpha': 1}\n", 'CFG.get(', ['alpha']),
+            ("def use():\n    s = f'''hello\n{CFG.get():#x}'''\nCFG = {'alpha': 1}\n", 'CFG.get(', ['alpha']),
+            ("def use():\n    s = \"\"\"hello\n(world\"\"\" + CFG.get() + \"\"\"# tail\"\"\"\nCFG = {'alpha': 1}\n", 'CFG.get(', ['alpha']),
+            ("def use():\n    print(f\"{CFG.get('a)}\")\nCFG = {'alpha': 1}\n", "CFG.get('a", ['alpha']),
+            ("def use():\n    print(f\"{CFG.get('a}\")\nCFG = {'alpha': 1}\n", "CFG.get('a", ['alpha']),
+            ("def make_cfg():\n    return {'alpha': 1}\ndef use():\n    s = f'''hello\n{CFG.get('a)}'''\nCFG = make_cfg()\n", "CFG.get('a", ['alpha']),
+            ("base = {'alpha': 1}\ndef use():\n    print(f'''{CFG.get('a)}''')\nCFG = dict(base)\n", "CFG.get('a", ['alpha']),
+            ("def use():\n    s = CFG.get('a) + '''hello\nworld'''\nCFG = {'alpha': 1}\n", "CFG.get('a", ['alpha']),
+            ("f = lambda cfg={'alpha': 1}: cfg.get()\n", 'cfg.get(', ['alpha']),
+            ("from collections import defaultdict\nf = lambda cfg=defaultdict(int, alpha=1), x=1: cfg.get()\n", 'cfg.get(', ['alpha']),
+            ("f = lambda: CFG.get()\nCFG = {'alpha': 1}\n", 'CFG.get(', ['alpha']),
+            ("base = {'alpha': 1}\ndef use():\n    print(CFG.get())\nCFG = dict(base)\n", 'CFG.get(', ['alpha']),
         ):
-            with self.subTest(forward=marker):
+            with self.subTest(forward=source):
                 self.window.namespace = {}
                 self.prepare(source)
                 cursor = self.edit.textCursor()

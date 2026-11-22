@@ -169,6 +169,11 @@ class AutocompleteProvider:
             ))
         return items
 
+    _ASSIGN_OPERATORS = frozenset({
+        '=', '+=', '-=', '*=', '@=', '/=', '//=', '%=', '**=',
+        '&=', '|=', '^=', '>>=', '<<=',
+    })
+
     @staticmethod
     def _is_builtins_dict_class(jedi_class):
         return any(
@@ -178,18 +183,209 @@ class AutocompleteProvider:
             for base in jedi_class.py__mro__()
         )
 
-    def _static_dict_keys(self, jedi, script, lines, line, receiver_end, project=None):
-        keys = []
-        # Analyze the equivalent subscript without executing .get(), keeping
-        # lines after the cursor and an isolated virtual path so parso does not
-        # mutate `script._module_node` in place.
-        sub_lines = list(lines)
-        sub_lines[line - 1] = lines[line - 1][:receiver_end] + '[]'
-        sub_text = '\n'.join(sub_lines)
+    @staticmethod
+    def _open_multiline_quote(prior_lines):
+        quote = None
+        for prior_line in prior_lines:
+            prior_line = prior_line.rstrip('\r')
+            idx = 0
+            escape = False
+            length = len(prior_line)
+            while idx < length:
+                ch = prior_line[idx]
+                if quote:
+                    if escape:
+                        escape = False
+                    elif ch == '\\':
+                        escape = True
+                    elif prior_line.startswith(quote, idx):
+                        idx += len(quote)
+                        quote = None
+                        continue
+                    idx += 1
+                    continue
+                if prior_line[idx:idx + 3] in ('"""', "'''"):
+                    quote = prior_line[idx:idx + 3]
+                    idx += 3
+                    continue
+                if ch in ('"', "'"):
+                    quote = ch
+                elif ch == '#':
+                    break
+                idx += 1
+            # Single-line quotes cannot span lines unless escaped by trailing \.
+            if quote in ('"', "'") and not escape:
+                quote = None
+        return quote if quote in ('"""', "'''") else None
+
+    @staticmethod
+    def _replace_get_with_subscript(line_text, receiver_end, column=None, initial_quote=None):
+        line_text = line_text.rstrip('\r')
+        prefix = line_text[:receiver_end]
+        pairs = {'(': ')', '[': ']', '{': '}'}
+        closers = {')': '(', ']': '[', '}': '{'}
+        stack = []
+        quote = initial_quote
+        escape = False
+        idx = 0
+        while idx < len(prefix):
+            ch = prefix[idx]
+            if quote:
+                if escape:
+                    escape = False
+                elif ch == '\\':
+                    escape = True
+                elif prefix.startswith(quote, idx):
+                    idx += len(quote)
+                    quote = None
+                    continue
+                idx += 1
+                continue
+            if prefix[idx:idx + 3] in ('"""', "'''"):
+                quote = prefix[idx:idx + 3]
+                idx += 3
+                continue
+            if ch in ('"', "'"):
+                quote = ch
+            elif ch == '#':
+                break
+            elif ch in pairs:
+                stack.append(pairs[ch])
+            elif ch in closers and stack and stack[-1] == ch:
+                stack.pop()
+            idx += 1
+        outer_quote = quote
+        outer_escape = escape
+
+        open_idx = line_text.find('(', receiver_end)
+        suffix = ''
+        if open_idx != -1:
+            depth = 1
+            arg_quote = None
+            arg_escape = False
+            idx = open_idx + 1
+            while idx < len(line_text):
+                ch = line_text[idx]
+                if arg_quote:
+                    if arg_escape:
+                        arg_escape = False
+                    elif ch == '\\':
+                        arg_escape = True
+                    elif (arg_quote in ('"', "'")
+                          and line_text[idx:idx + 3] == arg_quote * 3):
+                        # A single-char quote cannot match a triple quote; let
+                        # column-based recovery preserve the triple-quote tail.
+                        break
+                    elif line_text.startswith(arg_quote, idx):
+                        idx += len(arg_quote)
+                        arg_quote = None
+                        continue
+                    idx += 1
+                    continue
+                if line_text[idx:idx + 3] in ('"""', "'''"):
+                    arg_quote = line_text[idx:idx + 3]
+                    idx += 3
+                    continue
+                if ch in ('"', "'"):
+                    arg_quote = ch
+                elif ch == '#':
+                    break
+                elif ch == '(':
+                    depth += 1
+                elif ch == ')':
+                    depth -= 1
+                    if depth == 0:
+                        suffix = line_text[idx + 1:]
+                        break
+                idx += 1
+            # If the user is mid-typing an unclosed key quote inside .get(,
+            # resume after `column` to recover the closing ) or f-string tail.
+            if depth > 0 and arg_quote is not None and column is not None and column > open_idx:
+                depth = 1
+                idx = column
+                while idx < len(line_text):
+                    ch = line_text[idx]
+                    if outer_quote is not None and depth == 1 and (
+                        ch == '}' or line_text.startswith(outer_quote, idx)
+                    ):
+                        suffix = line_text[idx:]
+                        break
+                    if ch == '(':
+                        depth += 1
+                    elif ch == ')':
+                        depth -= 1
+                        if depth == 0:
+                            suffix = line_text[idx + 1:]
+                            break
+                    elif ch == '#' and outer_quote is None:
+                        break
+                    idx += 1
+
+        # Scan suffix carrying quote state from prefix so f-string text like
+        # `f"{CFG.get()} # tag"` or multiline `f'''...{CFG.get():#x}'''` is
+        # never truncated at `#`, while a real trailing comment after an
+        # unclosed enclosing call is stripped before appending closers.
+        quote = outer_quote
+        escape = outer_escape
+        comment_idx = None
+        idx = 0
+        while idx < len(suffix):
+            ch = suffix[idx]
+            if quote:
+                if escape:
+                    escape = False
+                elif ch == '\\':
+                    escape = True
+                elif suffix.startswith(quote, idx):
+                    idx += len(quote)
+                    quote = None
+                    continue
+                idx += 1
+                continue
+            if suffix[idx:idx + 3] in ('"""', "'''"):
+                quote = suffix[idx:idx + 3]
+                idx += 3
+                continue
+            if ch in ('"', "'"):
+                quote = ch
+            elif ch == '#':
+                comment_idx = idx
+                break
+            elif ch in pairs:
+                stack.append(pairs[ch])
+            elif ch in closers and stack and stack[-1] == ch:
+                stack.pop()
+            idx += 1
+
+        if stack:
+            clean_suffix = suffix[:comment_idx].rstrip() if comment_idx is not None else suffix
+            return prefix + '[0]' + clean_suffix + ''.join(reversed(stack))
+        return prefix + '[0]' + suffix
+
+    @staticmethod
+    def _extract_subscript_key(atom_node):
         try:
-            sub_comps = jedi.Script(
-                code=sub_text, path='__mse_dict_subscript__.py', project=project
-            ).complete(line=line, column=receiver_end + 1, fuzzy=False)
+            sub_node = ast.parse(
+                atom_node.get_code(include_prefix=False), mode='eval'
+            ).body
+        except SyntaxError:
+            return None, None
+        if not (isinstance(sub_node, ast.Subscript)
+                and isinstance(sub_node.value, (ast.Name, ast.Attribute))):
+            return None, None
+        target_dump = ast.dump(sub_node.value)
+        try:
+            key = ast.literal_eval(sub_node.slice)
+        except (ValueError, TypeError):
+            return target_dump, None
+        return target_dump, key if isinstance(key, str) else None
+
+    def _static_dict_keys(self, sub_script, line, receiver_end, fallback_script=None):
+        keys = []
+        try:
+            sub_comps = sub_script.complete(
+                line=line, column=receiver_end + 1, fuzzy=False
+            )
             for comp in sub_comps:
                 if comp.type != 'string':
                     continue
@@ -203,6 +399,7 @@ class AutocompleteProvider:
             pass
         if keys:
             return keys
+        script = fallback_script if fallback_script is not None else sub_script
         try:
             queue = list(script.goto(line=line, column=receiver_end))
         except Exception:
@@ -211,7 +408,7 @@ class AutocompleteProvider:
         subscript_keys = []
         while queue:
             definition = queue.pop(0)
-            if definition.module_path is not None:
+            if definition.module_path != script.path:
                 continue
             pos = (definition.line, definition.column)
             if pos in visited:
@@ -222,33 +419,44 @@ class AutocompleteProvider:
                 continue
             stmt = tree_name.get_definition()
             if stmt is None:
-                # Walk backward across subscript mutations (e.g. config['k'] = v)
-                # so dict subclasses still reach their constructor assignment.
+                # Walk backward across subscript mutations (=, +=, |=, annassign,
+                # chained assignments) so dict subclasses reach their constructor.
                 parent = tree_name.parent
                 atom = parent.parent if (parent is not None and parent.type == 'trailer') else parent
                 if (atom is not None and atom.type == 'atom_expr'
                         and atom.parent is not None and atom.parent.type == 'expr_stmt'):
                     siblings = atom.parent.children
                     atom_idx = siblings.index(atom)
-                    is_lhs = any(
-                        child.type == 'operator' and child.value == '='
-                        for child in siblings[atom_idx + 1:]
+                    after = siblings[atom_idx + 1:]
+                    has_assign_op = any(
+                        child.type == 'operator' and child.value in self._ASSIGN_OPERATORS
+                        for child in after
+                    )
+                    annassign = next(
+                        (child for child in after if child.type == 'annassign'), None
+                    )
+                    is_lhs = has_assign_op or annassign is not None
+                    assigns_key = has_assign_op or (
+                        annassign is not None
+                        and any(
+                            child.type == 'operator' and child.value == '='
+                            for child in annassign.children
+                        )
                     )
                     if is_lhs:
-                        try:
-                            sub_node = ast.parse(
-                                atom.get_code(include_prefix=False), mode='eval'
-                            ).body
-                        except SyntaxError:
-                            sub_node = None
-                        if (isinstance(sub_node, ast.Subscript)
-                                and isinstance(sub_node.value, (ast.Name, ast.Attribute))):
-                            try:
-                                key = ast.literal_eval(sub_node.slice)
-                            except (ValueError, TypeError):
-                                key = None
-                            if isinstance(key, str):
+                        if assigns_key:
+                            target_dump, key = self._extract_subscript_key(atom)
+                            if key is not None:
                                 subscript_keys.append(key)
+                            if target_dump is not None:
+                                # Also collect earlier chained LHS subscripts targeting
+                                # the same dict in this expr_stmt (e.g. c['a'] = c['b'] = 1).
+                                for prev in reversed(siblings[:atom_idx]):
+                                    if prev.type != 'atom_expr':
+                                        continue
+                                    prev_dump, prev_key = self._extract_subscript_key(prev)
+                                    if prev_dump == target_dump and prev_key is not None:
+                                        subscript_keys.append(prev_key)
                         try:
                             queue.extend(script.goto(
                                 line=definition.line,
@@ -258,6 +466,8 @@ class AutocompleteProvider:
                             pass
                 continue
             stmt_code = stmt.get_code(include_prefix=False)
+            if stmt.type == 'param':
+                stmt_code = stmt_code.rstrip().rstrip(',')
             try:
                 node = ast.parse(stmt_code).body[0]
             except (SyntaxError, IndexError):
@@ -282,15 +492,16 @@ class AutocompleteProvider:
             elif isinstance(rhs, ast.Call):
                 base_line, base_col = stmt.start_pos
                 func = rhs.func
-                stmt_lines = stmt_code.splitlines()
-                func_line_text = stmt_lines[func.end_lineno - 1]
-                # Convert AST UTF-8 byte offset to Unicode character offset for Jedi.
-                func_char_col = len(
-                    func_line_text.encode('utf-8')[:func.end_col_offset].decode('utf-8')
-                )
-                func_line = base_line + func.end_lineno - 1
-                func_col = (base_col + func_char_col) if func.end_lineno == 1 else func_char_col
                 try:
+                    # Match ast.parse line splitting (\r\n, \r, \n only) before
+                    # converting AST UTF-8 byte offsets to Unicode columns.
+                    stmt_lines = re.split(r'\r\n|\r|\n', stmt_code)
+                    func_line_text = stmt_lines[func.end_lineno - 1]
+                    func_char_col = len(
+                        func_line_text.encode('utf-8')[:func.end_col_offset].decode('utf-8')
+                    )
+                    func_line = base_line + func.end_lineno - 1
+                    func_col = (base_col + func_char_col) if func.end_lineno == 1 else func_char_col
                     inferred_func = script.infer(line=func_line, column=func_col)
                     is_dict_ctor = bool(inferred_func) and all(
                         val.is_class() and self._is_builtins_dict_class(val)
@@ -339,20 +550,46 @@ class AutocompleteProvider:
             is_dict = isinstance(value, dict) if live else False
             if live and not is_dict:
                 return None if runtime_only else []
-            jedi = None
-            project = None
-            script = None
+            sub_script = None
+            fallback_script = None
             if not live and not runtime_only:
                 try:
                     jedi = self._get_jedi()
-                    if search_paths is not None:
-                        project = jedi.Project(os.getcwd(), added_sys_path=search_paths)
-                    script = jedi.Script(code=text, project=project)
-                    inferred = script.infer(line=line, column=key_call.start())
+                    project = (
+                        jedi.Project(os.getcwd(), added_sys_path=search_paths)
+                        if search_paths is not None else None
+                    )
+                    # Analyze the equivalent subscript without executing .get(),
+                    # balancing enclosing delimiters on the cursor line and using
+                    # an isolated virtual path to avoid mutating shared parso cache.
+                    cursor_line = lines[line - 1]
+                    initial_quote = (
+                        self._open_multiline_quote(lines[:line - 1])
+                        if ('"""' in cursor_line or "'''" in cursor_line) else None
+                    )
+                    sub_lines = list(lines)
+                    sub_lines[line - 1] = self._replace_get_with_subscript(
+                        cursor_line,
+                        key_call.start(),
+                        column=column,
+                        initial_quote=initial_quote,
+                    )
+                    sub_text = '\n'.join(sub_lines)
+                    sub_script = jedi.Script(
+                        code=sub_text, path='__mse_dict_subscript__.py', project=project
+                    )
+                    inferred = sub_script.infer(line=line, column=key_call.start())
                     is_dict = bool(inferred) and all(
                         any(self._is_builtins_dict_class(val.py__class__())
                             for val in item._name.infer())
                         for item in inferred)
+                    if not inferred:
+                        fallback_script = jedi.Script(code=text, project=project)
+                        inferred = fallback_script.infer(line=line, column=key_call.start())
+                        is_dict = bool(inferred) and all(
+                            any(self._is_builtins_dict_class(val.py__class__())
+                                for val in item._name.infer())
+                            for item in inferred)
                 except Exception:
                     is_dict = False
             if not is_dict:
@@ -361,7 +598,7 @@ class AutocompleteProvider:
             keys = (
                 list(dict.keys(value))
                 if live else self._static_dict_keys(
-                    jedi, script, lines, line, key_call.start(), project=project)
+                    sub_script, line, key_call.start(), fallback_script=fallback_script)
             )
             quote = argument[:1] or ("'" if prefer_single_quotes else '"')
             prefix = argument[1:] if argument else ''
