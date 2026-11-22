@@ -55,7 +55,7 @@ from vendor.Qt.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from widgets import shortcuts
+from widgets import outputWidget, shortcuts
 from widgets.main_window_builder import ScriptEditorUIBuilder
 from widgets.pythonSyntax import design, syntaxHighLighter
 from core.git_manager import GitManager
@@ -143,6 +143,7 @@ class scriptEditorClass(QMainWindow):
             self.outline_widget.options_changed.connect(self.saveSettings)
 
         self.tab.currentChanged.connect(self.statusBar().clearMessage)
+        self.tab.currentChanged.connect(self._sync_active_output_for_current_tab)
         self.tab.currentChanged.connect(self.updateStatusBarInfo)
         self.tab.currentChanged.connect(self.updateGitStatusBarInfo)
         self.tab.currentChanged.connect(self._on_tab_changed_sync_explorer)
@@ -166,10 +167,187 @@ class scriptEditorClass(QMainWindow):
         current_theme = self._current_settings.get('theme', 'Multi Script Editor')
         self._initializing_theme = False
         self.applyTheme(current_theme)
+        self._sync_active_output_for_current_tab()
+        self.tab.update_all_tabs_output_indicators()
         self.addArgs()
         self.updateStatusBarInfo()
         self.tab.currentChanged.connect(self.applyCompactLayout)
         self.applyCompactLayout()
+
+    @property
+    def out(self):
+        stack = getattr(self, 'output_stack', None)
+        if stack is not None:
+            current = stack.currentWidget()
+            if current is not None:
+                return current
+        return getattr(self, 'shared_out', None)
+
+    @property
+    def output_navigation(self):
+        output = self.out
+        return output.execution_navigation if output is not None else None
+
+    def iter_outputs(self):
+        seen = set()
+        shared = getattr(self, 'shared_out', None)
+        if shared is not None:
+            seen.add(id(shared))
+            yield shared
+        stack = getattr(self, 'output_stack', None)
+        if stack is not None:
+            for index in range(stack.count()):
+                widget = stack.widget(index)
+                if widget is not None and id(widget) not in seen:
+                    seen.add(id(widget))
+                    yield widget
+
+    def tab_uses_dedicated_output(self, container):
+        if container is None:
+            return False
+        global_enabled = (
+            hasattr(self, 'perTabOutput_act')
+            and self.perTabOutput_act.isChecked()
+        )
+        return bool(global_enabled or getattr(container, 'has_dedicated_output', False))
+
+    def _create_output_widget(self, tab_label=None):
+        theme_name = self._current_settings.get('theme', 'Multi Script Editor')
+        colors = getattr(self, '_current_colors_cache', None)
+        qss = getattr(self, '_current_editor_style_cache', None)
+        main_css = getattr(self, '_current_main_css_cache', qss)
+        output = outputWidget.outputClass(
+            theme=theme_name,
+            settings_dir=self.settings_dir,
+            stop_button=self.stop_button,
+        )
+        output.applyHightLighter(theme_name, qss=qss, colors=colors)
+        if qss:
+            output.setStyleSheet(qss)
+        out_font_data = getattr(self, '_current_out_font_data', None)
+        if out_font_data:
+            output.set_start_font(out_font_data)
+        elif getattr(self, 'shared_out', None) is not None:
+            output.setFont(QFont(self.shared_out.font()))
+        output.wordWrap(self.out_wordWrap_act.isChecked())
+        output.render_whitespace(self.whitespace_act.isChecked())
+        output.execution_navigation.setVisible(
+            self.showExecutionNavigation_act.isChecked()
+        )
+        output.execution_navigation.setStyleSheet(main_css or '')
+        output.apply_scope_theme(colors)
+        output.sync_navigation_font()
+        label = tab_label or 'Tab'
+        output.set_scope(
+            label,
+            dedicated=True,
+            tooltip=f'Dedicated output window for tab "{label}"',
+        )
+        self.output_stack.addWidget(output)
+        return output
+
+    def refresh_tab_output_scope(self, container):
+        if container is None:
+            return
+        output = getattr(container, 'output_widget', None)
+        if output is None or output is self.shared_out:
+            return
+        index = self.tab.indexOf(container)
+        label = self.tab.tabText(index) if index >= 0 else 'Tab'
+        output.set_scope(
+            label,
+            dedicated=True,
+            tooltip=f'Dedicated output window for tab "{label}"',
+        )
+
+    def ensure_tab_output(self, container):
+        if container is None or not self.tab_uses_dedicated_output(container):
+            return self.shared_out
+        output = getattr(container, 'output_widget', None)
+        if output is None:
+            index = self.tab.indexOf(container)
+            label = self.tab.tabText(index) if index >= 0 else 'Tab'
+            output = self._create_output_widget(tab_label=label)
+            container.output_widget = output
+        else:
+            self.refresh_tab_output_scope(container)
+        return output
+
+    def get_execution_output(self):
+        self._sync_active_output_for_current_tab()
+        return self.out
+
+    def _sync_active_output_for_current_tab(self, *_args):
+        if not hasattr(self, 'output_stack') or not hasattr(self, 'tab'):
+            return
+        container = self.tab.currentWidget()
+        if container is not None and self.tab_uses_dedicated_output(container):
+            target = self.ensure_tab_output(container)
+        else:
+            target = self.shared_out
+            self.shared_out.set_scope(
+                'Shared',
+                dedicated=False,
+                tooltip='Shared output window for tabs without a dedicated output',
+            )
+        if self.output_stack.currentWidget() is not target:
+            self.output_stack.setCurrentWidget(target)
+        if hasattr(self, 'namespace'):
+            self.namespace['self_output'] = target
+
+    def discard_tab_output(self, container):
+        if container is None:
+            return
+        output = getattr(container, 'output_widget', None)
+        container.output_widget = None
+        if output is not None and output is not getattr(self, 'shared_out', None):
+            if hasattr(self, 'output_stack'):
+                if self.output_stack.currentWidget() is output:
+                    self.output_stack.setCurrentWidget(self.shared_out)
+                self.output_stack.removeWidget(output)
+            output.mark_discarded()
+            if hasattr(self, 'namespace') and self.namespace.get('self_output') is output:
+                self.namespace['self_output'] = self.out
+
+    def set_tab_dedicated_output(self, index, enabled):
+        if index < 0 or index >= self.tab.count():
+            return
+        container = self.tab.widget(index)
+        if container is None:
+            return
+        container.has_dedicated_output = bool(enabled)
+        if not enabled and not self.perTabOutput_act.isChecked():
+            self.discard_tab_output(container)
+        self.tab.update_tab_output_indicator(index)
+        if index == self.tab.currentIndex():
+            self._sync_active_output_for_current_tab()
+        self._schedule_session_autosave()
+
+    def togglePerTabOutput(self, state=None):
+        if state is None:
+            state = self.perTabOutput_act.isChecked()
+        state = bool(state)
+        self.perTabOutput_act.setChecked(state)
+        if not state:
+            for index in range(self.tab.count()):
+                container = self.tab.widget(index)
+                if container is not None and not getattr(container, 'has_dedicated_output', False):
+                    self.discard_tab_output(container)
+        self.tab.update_all_tabs_output_indicators()
+        self._sync_active_output_for_current_tab()
+        if not getattr(self, '_loading_settings', False):
+            self.saveSettings()
+
+    def toggleOutputWordWrap(self, state=None):
+        if state is None:
+            state = self.out_wordWrap_act.isChecked()
+        for output in self.iter_outputs():
+            output.wordWrap(state)
+
+    def setExecutionNavigationVisible(self, visible):
+        visible = bool(visible)
+        for output in self.iter_outputs():
+            output.execution_navigation.setVisible(visible)
 
     def toggleCompactMode(self, checked):
         self.compact = checked
@@ -354,11 +532,12 @@ class scriptEditorClass(QMainWindow):
         wrap_state = self.wordWrap_act.isChecked()
         out_wrap_state = self.out_wordWrap_act.isChecked()
         self.tab.render_whitespace(state)
-        self.out.render_whitespace(state)
         self.tab.wordWrap(not wrap_state)
-        self.out.wordWrap(not out_wrap_state)
         self.tab.wordWrap(wrap_state)
-        self.out.wordWrap(out_wrap_state)
+        for output in self.iter_outputs():
+            output.render_whitespace(state)
+            output.wordWrap(not out_wrap_state)
+            output.wordWrap(out_wrap_state)
 
     def toggle_word_wrap(self):
         state = not self.wordWrap_act.isChecked()
@@ -769,14 +948,20 @@ class scriptEditorClass(QMainWindow):
         self._current_colors_cache = colors
 
         main_css = design.applyColorToMainStyle(colors) if zoom_delta else qss
+        self._current_main_css_cache = main_css
         if main_css:
             self.menubar.setStyleSheet(main_css)
             for menu in self.findChildren(QMenu):
                 menu.setStyleSheet(main_css)
 
-        o = self.out
-        o.applyHightLighter(name)
-        o.setStyleSheet(qss)
+        outputs = (
+            list(self.iter_outputs())
+            if hasattr(self, 'iter_outputs')
+            else [self.out]
+        )
+        for output in outputs:
+            output.applyHightLighter(name, qss=qss, colors=colors)
+            output.setStyleSheet(qss)
         self.outline_panel.setStyleSheet(qss)
 
         for act in self.theme_menu.actions():
@@ -835,7 +1020,9 @@ class scriptEditorClass(QMainWindow):
                 out_font_data['pointSize'] = max(1, int(colors['textsize']))
             else:
                 out_font_data['pointSize'] = secondary_default
-            self.out.set_start_font(out_font_data)
+            self._current_out_font_data = out_font_data.copy()
+            for output in outputs:
+                output.set_start_font(out_font_data)
 
             base_font = QFont(font_data.get('family', ''))
             base_font.setStyleHint(QFont.Monospace)
@@ -930,8 +1117,15 @@ class scriptEditorClass(QMainWindow):
                 for lbl in (self.lbl_msg, self.lbl_git, self.lbl_lang, self.lbl_wrap, self.lbl_lines, self.lbl_cursor):
                     lbl.setFont(status_bar_font)
 
-        self.output_navigation.setStyleSheet(main_css or '')
-        self.out.sync_navigation_font()
+        for output in outputs:
+            nav = getattr(output, 'execution_navigation', None)
+            if nav is not None:
+                nav.setStyleSheet(main_css or '')
+            if hasattr(output, 'apply_scope_theme'):
+                output.apply_scope_theme(colors)
+            output.sync_navigation_font()
+        if not hasattr(self, 'iter_outputs') and getattr(self, 'output_navigation', None) is not None:
+            self.output_navigation.setStyleSheet(main_css or '')
 
         s = self._current_settings
         s['theme'] = name
@@ -1226,8 +1420,10 @@ class scriptEditorClass(QMainWindow):
                     insert_index=self.tab.count(), git_status=git_status,
                 )
                 if self.tab.count() > tab_count:
-                    self.tab.widget(self.tab.count() - 1).session_id = s.get(
-                        'session_id', uuid4().hex
+                    container = self.tab.widget(self.tab.count() - 1)
+                    container.session_id = s.get('session_id', uuid4().hex)
+                    container.has_dedicated_output = bool(
+                        s.get('dedicated_output', False)
                     )
 
                 # Store bookmarks, line, column, and scroll positions to be loaded when text is populated
@@ -1304,6 +1500,8 @@ class scriptEditorClass(QMainWindow):
             container = self.tab.widget(index)
             if not hasattr(container.edit, 'needs_loading_file'):
                 container.edit.restore_file_state(getattr(container, 'file_path', None))
+        self.tab.update_all_tabs_output_indicators()
+        self._sync_active_output_for_current_tab()
 
     def _get_tabs_data(self, save_full_text=False):
         tabs = []
@@ -1399,6 +1597,8 @@ class scriptEditorClass(QMainWindow):
                 'column': column,
                 'scroll_v': scroll_v,
             }
+            if getattr(widget, 'has_dedicated_output', False):
+                tab['dedicated_output'] = True
             if not file_path or modified:
                 tab.update(bookmarks=bookmarks, folds=folds)
             elif edit is not None and not is_deferred and (bookmarks or folds):
@@ -1777,6 +1977,7 @@ class scriptEditorClass(QMainWindow):
                     cont.file_path = path[0]
                 self.tab.setTabText(index, os.path.basename(path[0]))
                 self.tab.setTabToolTip(index, os.path.normpath(path[0]))
+                self.refresh_tab_output_scope(cont)
                 self.out.showMessage('Saved to: %s' % os.path.normpath(path[0]))
                 self.tab.update_tab_git_status(index)
                 self.updateStatusBarInfo()
@@ -2062,8 +2263,10 @@ class scriptEditorClass(QMainWindow):
             data = self._current_settings
             self.recordExecutionTime_act.setChecked(data.get('record_execution_time', True))
             self.showExecutionNavigation_act.setChecked(data.get('show_execution_navigation', True))
-            self.output_navigation.setVisible(self.showExecutionNavigation_act.isChecked())
+            self.setExecutionNavigationVisible(self.showExecutionNavigation_act.isChecked())
             self.highDpiScaling_act.setChecked(bool(data.get('high_dpi_scaling', False)))
+            per_tab_output = bool(data.get('per_tab_output', False))
+            self.perTabOutput_act.setChecked(per_tab_output)
 
             always_ontop = data.get('always_ontop', False)
             center = data.get('center', None)
@@ -2123,7 +2326,7 @@ class scriptEditorClass(QMainWindow):
                 self._last_horizontal_splitter_sizes = horizontal_splitter_sizes
             if out_wrap is not None:
                 self.out_wordWrap_act.setChecked(out_wrap)
-                self.out.wordWrap(out_wrap)
+                self.toggleOutputWordWrap(out_wrap)
             if wrap is not None:
                 self.wordWrap_act.setChecked(wrap)
                 self.tab.wordWrap(wrap)
@@ -2150,11 +2353,13 @@ class scriptEditorClass(QMainWindow):
                     self.show()
             if show_whitespace is not None:
                 self.tab.render_whitespace(show_whitespace)
-                self.out.render_whitespace(show_whitespace)
+                for output in self.iter_outputs():
+                    output.render_whitespace(show_whitespace)
                 self.whitespace_act.setChecked(show_whitespace)
             if font:
                 self.tab.set_start_font(font)
-                self.out.set_start_font(font)
+                for output in self.iter_outputs():
+                    output.set_start_font(font)
 
                 outline_font = QFont(self.out.font())
                 if outline_font.pointSize() > 0:
@@ -2169,9 +2374,10 @@ class scriptEditorClass(QMainWindow):
             self.show_docstrings_act.setChecked(show_docstrings)
             self.trimAutoWhitespace_act.setChecked(trim_auto_whitespace)
 
-            f = self.out.font()
-            f.setPointSize(outFontSize)
-            self.out.setFont(f)
+            for output in self.iter_outputs():
+                f = output.font()
+                f.setPointSize(outFontSize)
+                output.setFont(f)
 
             if hasattr(self, 'explorer_widget'):
                 bookmarks = data.get('explorer_bookmarks', [])
@@ -2273,6 +2479,7 @@ class scriptEditorClass(QMainWindow):
                 )
             else:
                 self.applyTheme(theme)
+            self.togglePerTabOutput(per_tab_output)
         finally:
             self._loading_settings = False
             self.applyCompactLayout()
@@ -2384,6 +2591,7 @@ class scriptEditorClass(QMainWindow):
             occurrences_case_sensitive=occurrences_case_sensitive,
             prefer_single_quotes=prefer_single_quotes,
             output_bottom=output_bottom,
+            per_tab_output=self.perTabOutput_act.isChecked(),
             quick_tab_switching=quick_tab_switching,
             show_status_tips=show_status_tips,
             version_control=version_control,

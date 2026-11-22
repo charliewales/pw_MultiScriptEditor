@@ -28,8 +28,16 @@ class MainPresenter:
 
         # Connect view signals to presenter slots
         self.view.execute_command_requested.connect(self.handle_execute_command)
-        self.view.out.stop_requested.connect(self.execution_manager.request_stop)
-        self.execution_manager.active_count_changed.connect(self.view.out.set_active_execution_count)
+        if hasattr(self.view, 'stop_button'):
+            self.view.stop_button.clicked.connect(self.execution_manager.request_stop)
+            self.execution_manager.active_count_changed.connect(
+                self.view.stop_button.set_active_count
+            )
+        else:
+            self.view.out.stop_requested.connect(self.execution_manager.request_stop)
+            self.execution_manager.active_count_changed.connect(
+                self.view.out.set_active_execution_count
+            )
         self.view.update_outline_requested.connect(self.handle_update_outline)
         if hasattr(self.view, 'save_settings_requested'):
             self.view.save_settings_requested.connect(self.handle_save_settings)
@@ -95,23 +103,28 @@ class MainPresenter:
         """
         self.view.saveSession()
 
+        output = (
+            self.view.get_execution_output()
+            if hasattr(self.view, 'get_execution_output')
+            else self.view.out
+        )
+
         if clear_history:
-            self.view.clear_output()
+            output.clear()
 
         if not command:
             return
         show_timestamps = self.view.recordExecutionTime_act.isChecked()
-        output = self.view.out
         start = datetime.now()
         tab_label = self.view.tab.tabText(self.view.tab.currentIndex())
         record = output.begin_execution(start, tab_label, show_timestamps=show_timestamps)
         if self.view.echo_code_act.isChecked():
-            self.view.append_output_message(command)
+            output.showMessage(command)
 
         namespace = self.view.get_namespace()
 
         def output_callback(text):
-            self.view.append_output_message(text)
+            output.showMessage(text)
 
         close_requested = False
 

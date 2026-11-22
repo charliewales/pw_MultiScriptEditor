@@ -13,6 +13,7 @@ from vendor.Qt.QtWidgets import (
     QMenuBar,
     QShortcut,
     QSplitter,
+    QStackedWidget,
     QTabWidget,
     QToolBar,
     QVBoxLayout,
@@ -208,9 +209,22 @@ class ScriptEditorUIBuilder:
 
     @staticmethod
     def _build_workspace_widgets(editor):
-        editor.out = outputWidget.outputClass(settings_dir=editor.settings_dir)
-        editor.out_ly.addWidget(editor.out)
-        editor.output_navigation = editor.out.execution_navigation
+        editor.stop_button = outputWidget.ExecutionStopButton(editor)
+        editor.stop_button.hide()
+        editor.output_stack = QStackedWidget(editor.verticalLayoutWidget)
+        editor.output_stack.setObjectName('outputStack')
+        editor.shared_out = outputWidget.outputClass(
+            settings_dir=editor.settings_dir,
+            stop_button=editor.stop_button,
+        )
+        editor.shared_out.set_scope(
+            'Shared',
+            dedicated=False,
+            tooltip='Shared output window for tabs without a dedicated output',
+        )
+        editor.output_stack.addWidget(editor.shared_out)
+        editor.output_stack.setCurrentWidget(editor.shared_out)
+        editor.out_ly.addWidget(editor.output_stack)
 
         editor.tab = tabWidget.tabWidgetClass(editor)
         editor.tab.execute_selected_requested.connect(editor.executeSelected)
@@ -507,7 +521,7 @@ class ScriptEditorUIBuilder:
         action('trimAutoWhitespace_act', 'Trim auto whitespace', checkable=True, status_tip='Automatically trim trailing whitespace on save')
         action('versionControl_act', 'Version control (GIT)', callback=editor.toggleVersionControl, shortcut='Ctrl+Alt+G', context=Qt.WindowShortcut, checkable=True, checked=False, status_tip='Toggle Git version control features')
         action('wordWrap_act', 'Word wrap', callback=editor.tab.wordWrap, shortcut='Alt+W', context=Qt.WindowShortcut, checkable=True, status_tip='Toggle word wrap in the editor')
-        action('out_wordWrap_act', 'Word wrap (output)', callback=editor.out.wordWrap, shortcut='Ctrl+Alt+W', context=Qt.WindowShortcut, checkable=True, status_tip='Toggle word wrap in the output panel')
+        action('out_wordWrap_act', 'Word wrap (output)', callback=editor.toggleOutputWordWrap, shortcut='Ctrl+Alt+W', context=Qt.WindowShortcut, checkable=True, status_tip='Toggle word wrap in the output panel')
         action('set_font_act', 'Choose font...', callback=editor.choose_font, icon='font', status_tip='Choose the font for the editor')
         action('settingsFile_act', 'Open settings folder', callback=editor.openSettingsFile, icon='settings', status_tip='Open the folder containing the settings file')
         action('startupScript_act', 'Startup script...', callback=editor.configureStartupScript, icon='settings', status_tip='Configure the script that runs when Multi Script Editor opens')
@@ -584,11 +598,19 @@ class ScriptEditorUIBuilder:
             'Execution navigation',
             checkable=True,
             checked=True,
-            toggled_callbacks=(editor.output_navigation.setVisible, editor.saveSettings),
+            toggled_callbacks=(editor.setExecutionNavigationVisible, editor.saveSettings),
             status_tip='Show or hide navigation between output executions',
         )
         action('showOutput_act', 'Output', callback=editor.toggleOutput, shortcut='Ctrl+Alt+K', context=Qt.WindowShortcut, checkable=True, status_tip='Show or hide the output panel', add_to_window=True)
         action('outputBottom_act', 'Output at the bottom', callback=editor.toggleOutputBottom, shortcut='Ctrl+Alt+U', context=Qt.WindowShortcut, checkable=True, status_tip='Move the output panel to the bottom of the window', add_to_window=True)
+        action(
+            'perTabOutput_act',
+            'Per-tab output',
+            callback=editor.togglePerTabOutput,
+            checkable=True,
+            checked=False,
+            status_tip='Automatically give each tab its own dedicated output window',
+        )
         action(
             'recordExecutionTime_act',
             'Show execution timestamps',
@@ -847,6 +869,7 @@ class ScriptEditorUIBuilder:
                 editor.showExecutionNavigation_act,
                 editor.showOutput_act,
                 editor.outputBottom_act,
+                editor.perTabOutput_act,
                 editor.recordExecutionTime_act,
                 None,
                 editor.fold_act,
@@ -895,14 +918,14 @@ class ScriptEditorUIBuilder:
 
     @staticmethod
     def _populate_toolbars(editor):
-        editor.out.stop_button.setIconSize(editor.toolBar.iconSize())
-        editor.stopExecution_act = editor.toolBar.addWidget(editor.out.stop_button)
+        editor.stop_button.setIconSize(editor.toolBar.iconSize())
+        editor.stopExecution_act = editor.toolBar.addWidget(editor.stop_button)
         editor.stopExecution_act.setStatusTip(
             'Stop the current execution; paused executions will continue'
         )
         editor.stopExecution_act.setVisible(True)
-        editor.out.stop_button.set_active_count(0)
-        editor.out.stop_button.show()
+        editor.stop_button.set_active_count(0)
+        editor.stop_button.show()
 
         editor.toolBar.addAction(editor.execAll_act)
         editor.toolBar.addAction(editor.execLine_act)

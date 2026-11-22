@@ -2,7 +2,7 @@ import os
 import re
 
 import vendor.Qt
-from vendor.Qt.QtCore import QEvent, QRectF, QSize, Qt, QTimer, Signal
+from vendor.Qt.QtCore import QEvent, QLineF, QRectF, QSize, Qt, QTimer, Signal
 from vendor.Qt.QtGui import (
     QColor,
     QCursor,
@@ -10,6 +10,7 @@ from vendor.Qt.QtGui import (
     QIcon,
     QKeySequence,
     QPainter,
+    QPen,
     QPixmap,
     QTextCursor,
 )
@@ -215,6 +216,9 @@ class tabWidgetClass(QTabWidget):
 
     def __init__(self, parent=None):
         super(tabWidgetClass, self).__init__(parent)
+        self._dedicated_output_icon_cache = {}
+        self._current_tab_colors = None
+        self.setIconSize(QSize(14, 14))
         self.apply_tab_style()
         # variables
         self.p = parent
@@ -291,6 +295,12 @@ class tabWidgetClass(QTabWidget):
         self.reload_file_shortcut.setContext(
             Qt.WidgetWithChildrenShortcut
         )
+        self.dedicated_output_shortcut = QShortcut(
+            QKeySequence("Alt+Shift+D"),
+            self,
+            self.toggle_current_tab_dedicated_output,
+        )
+        self.dedicated_output_shortcut.setContext(Qt.WindowShortcut)
 
         for i in range(1, 10):
             QShortcut(QKeySequence("Ctrl+%d" % i), self, lambda i=i: self.switch_to_tab_index(i-1))
@@ -619,6 +629,8 @@ class tabWidgetClass(QTabWidget):
             removed = True
 
         if removed:
+            if hasattr(self.p, 'discard_tab_output'):
+                self.p.discard_tab_output(widget_to_remove)
             if hasattr(self, '_mru_tabs') and widget_to_remove in self._mru_tabs:
                 self._mru_tabs.remove(widget_to_remove)
             if self.count() == 0:
@@ -630,6 +642,19 @@ class tabWidgetClass(QTabWidget):
             current_widget = self.currentWidget()
             if current_widget and hasattr(current_widget, 'edit'):
                 current_widget.edit.setFocus()
+
+    def clear(self):
+        containers = [self.widget(i) for i in range(self.count())]
+        was_blocked = self.blockSignals(True)
+        try:
+            super(tabWidgetClass, self).clear()
+        finally:
+            self.blockSignals(was_blocked)
+        if hasattr(self.p, 'discard_tab_output'):
+            for container in containers:
+                self.p.discard_tab_output(container)
+        if hasattr(self.p, '_sync_active_output_for_current_tab'):
+            self.p._sync_active_output_for_current_tab()
 
     def closeOtherTabs(self, keep_index=None):
         if keep_index is None or isinstance(keep_index, bool):
@@ -775,6 +800,45 @@ class tabWidgetClass(QTabWidget):
             if hasattr(self.p, 'toggleMenus_act'):
                 show_menus_action.triggered.connect(self.p.toggleMenus_act.trigger)
             menu.addAction(show_menus_action)
+
+        menu.addSeparator()
+
+        global_per_tab = (
+            hasattr(self.p, 'perTabOutput_act')
+            and self.p.perTabOutput_act.isChecked()
+        )
+        has_dedicated = bool(getattr(widget, 'has_dedicated_output', False))
+        dedicated_output_action = QAction('Dedicated Output Window', self)
+        dedicated_output_action.setCheckable(True)
+        dedicated_output_action.setShortcut('Alt+Shift+D')
+        dedicated_output_action.setIcon(
+            self._dedicated_output_icon(self._current_tab_colors)
+        )
+        if global_per_tab:
+            dedicated_output_action.setChecked(True)
+            dedicated_output_action.setEnabled(False)
+            dedicated_tip = (
+                'Dedicated output is active for all tabs (View > Per-tab output)'
+            )
+        else:
+            dedicated_output_action.setChecked(has_dedicated)
+            dedicated_output_action.setEnabled(
+                hasattr(self.p, 'set_tab_dedicated_output')
+            )
+            dedicated_tip = (
+                'Discard this tab\'s dedicated output window and return to Shared Output'
+                if has_dedicated
+                else 'Give this tab its own dedicated output window'
+            )
+            if hasattr(self.p, 'set_tab_dedicated_output'):
+                dedicated_output_action.triggered.connect(
+                    lambda checked=False, idx=index: (
+                        self.p.set_tab_dedicated_output(idx, checked)
+                    )
+                )
+        dedicated_output_action.setStatusTip(dedicated_tip)
+        dedicated_output_action.setToolTip(dedicated_tip)
+        menu.addAction(dedicated_output_action)
 
         menu.exec_(QCursor.pos())
 
@@ -1295,6 +1359,8 @@ class tabWidgetClass(QTabWidget):
                             self.setTabText(idx, os.path.basename(new_path))
                     else:
                         self.setTabText(idx, new_text)
+                    if hasattr(self.p, 'refresh_tab_output_scope'):
+                        self.p.refresh_tab_output_scope(widget)
         edit.hide()
         edit.deleteLater()
         QTimer.singleShot(
@@ -1436,6 +1502,7 @@ class tabWidgetClass(QTabWidget):
         if file_path:
             self.setTabToolTip(new_index, os.path.normpath(file_path))
             self.update_tab_git_status(new_index, git_status)
+        self.update_tab_output_indicator(new_index)
 
         if hasattr(self.p, 'updateStatusBarInfo'):
             cursor_status_update = getattr(
@@ -1642,16 +1709,100 @@ class tabWidgetClass(QTabWidget):
             edit.document().setModified(False)
             self.mark_tab_dirty(container, False)
 
+    def _dedicated_output_icon(self, colors=None):
+        palette_colors = colors or self._current_tab_colors or design.defaultColors
+        raw = palette_colors.get(
+            'tab_selected_text',
+            palette_colors.get(
+                'line_num_text',
+                palette_colors.get('tab_text', (175, 175, 175)),
+            ),
+        )
+        if isinstance(raw, QColor) and raw.isValid():
+            color = QColor(raw)
+        elif isinstance(raw, (list, tuple)) and len(raw) >= 3:
+            color = QColor(*raw[:3])
+        elif isinstance(raw, str):
+            color = QColor(raw)
+            if not color.isValid():
+                color = QColor(175, 175, 175)
+        else:
+            color = QColor(175, 175, 175)
+        color.setAlpha(185)
+
+        cache_key = (color.red(), color.green(), color.blue(), color.alpha())
+        cached = self._dedicated_output_icon_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        icon = QIcon()
+        size = QSize(14, 14)
+        for scale in (1, 2):
+            pixmap = QPixmap(size * scale)
+            pixmap.setDevicePixelRatio(scale)
+            pixmap.fill(Qt.transparent)
+            painter = QPainter(pixmap)
+            painter.setRenderHint(QPainter.Antialiasing)
+            pen = QPen(color, 1.3)
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRoundedRect(QRectF(1.0, 2.0, 12.0, 10.0), 2.0, 2.0)
+            # Draw ">_" prompt inside the console frame.
+            painter.drawLine(QLineF(3.5, 5.2, 6.0, 7.0))
+            painter.drawLine(QLineF(6.0, 7.0, 3.5, 8.8))
+            painter.drawLine(QLineF(7.4, 8.8, 10.4, 8.8))
+            painter.end()
+            icon.addPixmap(pixmap)
+
+        self._dedicated_output_icon_cache[cache_key] = icon
+        return icon
+
+    def update_tab_output_indicator(self, index):
+        if index < 0 or index >= self.count():
+            return
+        container = self.widget(index)
+        if container is None:
+            return
+        if hasattr(self.p, 'tab_uses_dedicated_output'):
+            dedicated = self.p.tab_uses_dedicated_output(container)
+        else:
+            dedicated = bool(getattr(container, 'has_dedicated_output', False))
+        if dedicated:
+            self.setTabIcon(index, self._dedicated_output_icon(self._current_tab_colors))
+        else:
+            self.setTabIcon(index, QIcon())
+
+    def update_all_tabs_output_indicators(self):
+        for i in range(self.count()):
+            self.update_tab_output_indicator(i)
+
+    def toggle_current_tab_dedicated_output(self):
+        index = self.currentIndex()
+        if index < 0 or not hasattr(self.p, 'set_tab_dedicated_output'):
+            return
+        if (
+            hasattr(self.p, 'perTabOutput_act')
+            and self.p.perTabOutput_act.isChecked()
+        ):
+            return
+        widget = self.widget(index)
+        enabled = not bool(getattr(widget, 'has_dedicated_output', False))
+        self.p.set_tab_dedicated_output(index, enabled)
+
     def apply_tab_style(self, colors=None):
         if not colors:
             colors = design.defaultColors
 
+        self._current_tab_colors = colors
         self._use_theme_font_on_tab_label = colors.get('use_theme_font_on_tab_label', True)
 
         for i in range(self.count()):
             cont = self.widget(i)
             if hasattr(cont, '_custom_close_btn') and hasattr(cont._custom_close_btn, 'set_colors'):
                 cont._custom_close_btn.set_colors(colors)
+        self.update_all_tabs_output_indicators()
 
         tab_text_size = colors.get('tab_text_size', None)
         if tab_text_size is not None:
@@ -1850,6 +2001,8 @@ class EditorTabContainer(QWidget):
     ):
         super(EditorTabContainer, self).__init__()
         self.file_path = file_path
+        self.has_dedicated_output = False
+        self.output_widget = None
         self.setMinimumWidth(0)
 
         vbox = QVBoxLayout(self)

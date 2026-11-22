@@ -143,7 +143,7 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
         label = self.editor.tab.tabText(self.editor.tab.currentIndex())
         nav = self.editor.output_navigation
         self.assertEqual(nav.selector.itemText(0),
-                         '#1 · {} · Elapsed 00:00:01.250 · Start 14:32:10 · End 14:32:11'.format(label))
+                         '#1 · {} · Elapsed 1.250 s · Start 14:32:10 · End 14:32:11'.format(label))
         nav.start_button.click()
         self.assertEqual(self.editor.out.textCursor().block().text(), "print('result')")
         nav.selector.activated.emit(nav.selector.currentIndex())
@@ -170,8 +170,8 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
         self.assertEqual(self.editor.out.toPlainText(), 'nested_run()\npass\n')
         self.assertEqual([record['elapsed'] for record in self.editor.out.executions], [3., 1.])
         nav = self.editor.output_navigation
-        self.assertIn('Elapsed 00:00:03.000 · Start 14:32:10 · End 14:32:13', nav.selector.itemText(0))
-        self.assertIn('Elapsed 00:00:01.000 · Start 14:32:11 · End 14:32:12', nav.selector.itemText(1))
+        self.assertIn('Elapsed 3.000 s · Start 14:32:10 · End 14:32:13', nav.selector.itemText(0))
+        self.assertIn('Elapsed 1.000 s · Start 14:32:11 · End 14:32:12', nav.selector.itemText(1))
 
     def test_hidden_navigation_still_collects_times(self):
         self.editor.showExecutionNavigation_act.setChecked(False)

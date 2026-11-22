@@ -6,19 +6,42 @@ from core.settings_model import SettingsModel
 from vendor.Qt.QtCore import QEvent, QRectF, QSize, Qt, QTimer, Signal
 from icons import icons
 from vendor.Qt.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPalette, QPixmap, QTextCursor, QTextDocument, QTextFormat
-from vendor.Qt.QtWidgets import QAction, QComboBox, QHBoxLayout, QPlainTextEdit, QTextEdit, QToolButton, QWidget
+from vendor.Qt.QtWidgets import QAction, QComboBox, QHBoxLayout, QLabel, QPlainTextEdit, QTextEdit, QToolButton, QWidget
 from widgets.pythonSyntax import design, syntaxHighLighter
 
 font_name = 'monospace'
 
 
+def _theme_color(value, fallback):
+    if isinstance(value, QColor) and value.isValid():
+        return value
+    if isinstance(value, (list, tuple)) and len(value) >= 3:
+        return QColor(*value[:4])
+    if isinstance(value, str):
+        color = QColor(value)
+        if color.isValid():
+            return color
+    return QColor(*fallback)
+
+
+def format_elapsed(elapsed):
+    elapsed = max(0.0, float(elapsed))
+    tenths_ms = round(elapsed * 10000)
+    if tenths_ms < 10000:
+        return '{:.1f} ms'.format(tenths_ms / 10)
+    total_ms = round(elapsed * 1000)
+    if total_ms < 60000:
+        return '{:.3f} s'.format(total_ms / 1000)
+    seconds, milliseconds = divmod(total_ms, 1000)
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    return '{:02d}:{:02d}:{:02d}.{:03d}'.format(hours, minutes, seconds, milliseconds)
+
+
 def execution_summary(record):
     parts = [record['tab_label']]
     if record['elapsed'] is not None:
-        seconds, milliseconds = divmod(round(record['elapsed'] * 1000), 1000)
-        minutes, seconds = divmod(seconds, 60)
-        hours, minutes = divmod(minutes, 60)
-        parts.append('Elapsed {:02d}:{:02d}:{:02d}.{:03d}'.format(hours, minutes, seconds, milliseconds))
+        parts.append('Elapsed ' + format_elapsed(record['elapsed']))
     if record['time'] is not None:
         parts.append('Start ' + record['time'].strftime('%H:%M:%S'))
     if record['end_time'] is not None:
@@ -110,12 +133,86 @@ class ExecutionNavigation(QWidget):
         self.selector.setToolTip('Select an execution to navigate to its end')
         self.selector.setStatusTip(self.selector.toolTip())
         self.selector.setAccessibleName('Output executions')
+        self._scope_dedicated = False
+        self._scope_colors = None
+        self.scope_label = QLabel(self)
+        self.scope_label.setObjectName('outputScopeLabel')
+        self.scope_label.setTextFormat(Qt.PlainText)
+        self.scope_label.setAlignment(Qt.AlignCenter)
+        self.set_scope_indicator(
+            'Shared',
+            dedicated=False,
+            tooltip='Shared output window for tabs without a dedicated output',
+        )
         layout.addWidget(self.start_button)
         layout.addWidget(self.selector, 1)
+        layout.addWidget(self.scope_label)
         self.selector.currentIndexChanged.connect(self._select_execution)
         self.selector.activated.connect(self._select_execution)
         output.execution_changed.connect(self._update_execution)
         self._update_buttons()
+
+    def set_scope_indicator(self, text, dedicated=False, tooltip=None):
+        self._scope_dedicated = bool(dedicated)
+        self.scope_label.setText(text or '')
+        tip = tooltip or text or ''
+        self.scope_label.setToolTip(tip)
+        self.scope_label.setStatusTip(tip)
+        self.scope_label.setAccessibleName(tip)
+        self.scope_label.setVisible(self._scope_dedicated and bool(text))
+        self.apply_scope_style(self._scope_colors)
+
+    def apply_scope_style(self, colors=None):
+        if colors is not None:
+            self._scope_colors = colors
+        palette_colors = self._scope_colors or design.defaultColors
+        if self._scope_dedicated:
+            bg_color = _theme_color(
+                palette_colors.get('tab_selected_background', palette_colors.get('window')),
+                (70, 70, 70),
+            )
+            border_color = _theme_color(
+                palette_colors.get('tab_selected_border', palette_colors.get('border')),
+                (95, 95, 95),
+            )
+            text_color = _theme_color(
+                palette_colors.get('tab_selected_text', palette_colors.get('default')),
+                (205, 205, 205),
+            )
+            bg = 'rgba({}, {}, {}, 165)'.format(
+                bg_color.red(), bg_color.green(), bg_color.blue()
+            )
+            border = 'rgba({}, {}, {}, 180)'.format(
+                border_color.red(), border_color.green(), border_color.blue()
+            )
+        else:
+            border_color = _theme_color(
+                palette_colors.get('tab_border', palette_colors.get('border')),
+                (85, 85, 85),
+            )
+            text_color = _theme_color(
+                palette_colors.get('tab_text', palette_colors.get('comment')),
+                (140, 140, 140),
+            )
+            bg = 'transparent'
+            border = 'rgba({}, {}, {}, 110)'.format(
+                border_color.red(), border_color.green(), border_color.blue()
+            )
+        self.scope_label.setStyleSheet(
+            'QLabel#outputScopeLabel {{'
+            ' color: rgb({tr}, {tg}, {tb});'
+            ' background-color: {bg};'
+            ' border: 1px solid {border};'
+            ' border-radius: 3px;'
+            ' padding: 1px 7px;'
+            '}}'.format(
+                tr=text_color.red(),
+                tg=text_color.green(),
+                tb=text_color.blue(),
+                bg=bg,
+                border=border,
+            )
+        )
 
     def _update_execution(self, index):
         self.selector.blockSignals(True)
@@ -158,7 +255,7 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
     execution_changed = Signal(int)
     stop_requested = Signal()
 
-    def __init__(self, theme='Multi Script Editor', settings_dir=None):
+    def __init__(self, theme='Multi Script Editor', settings_dir=None, stop_button=None):
         self.settings_dir = settings_dir
         super(outputClass, self).__init__()
         self.setLineWrapMode(QPlainTextEdit.NoWrap)
@@ -175,26 +272,48 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.setMouseTracking(1)
         self.setAcceptDrops(True)
         self._highlight_word_cache = None
-        self.applyHightLighter(theme)
+        self._execution_generation = 0
+        self._active_execution_count = 0
+        self._discarded = False
+        self.executions = []
         self._selection_highlight_timer = QTimer(self)
         self._selection_highlight_timer.setSingleShot(True)
         self._selection_highlight_timer.timeout.connect(
             self._apply_selection_highlight
         )
-        self._execution_generation = 0
-        self.executions = []
         self._navigation_highlight_timer = QTimer(self)
         self._navigation_highlight_timer.setSingleShot(True)
         self._navigation_highlight_timer.timeout.connect(self._apply_selection_highlight)
         self.selectionChanged.connect(self._on_selection_changed)
         self.execution_navigation = ExecutionNavigation(self)
         self.execution_navigation.installEventFilter(self)
-        self.stop_button = ExecutionStopButton(self)
-        self.stop_button.hide()
-        self.stop_button.clicked.connect(self.stop_requested)
+        if stop_button is None:
+            self._owns_stop_button = True
+            self.stop_button = ExecutionStopButton(self)
+            self.stop_button.hide()
+            self.stop_button.clicked.connect(self.stop_requested)
+        else:
+            self._owns_stop_button = False
+            self.stop_button = stop_button
+        self.applyHightLighter(theme)
         self.horizontalScrollBar().installEventFilter(self)
         self.verticalScrollBar().installEventFilter(self)
         self.sync_navigation_font()
+
+    def set_scope(self, text, dedicated=False, tooltip=None):
+        self.execution_navigation.set_scope_indicator(
+            text,
+            dedicated=dedicated,
+            tooltip=tooltip,
+        )
+
+    def apply_scope_theme(self, colors):
+        self.execution_navigation.apply_scope_style(colors)
+
+    def mark_discarded(self):
+        self._discarded = True
+        if self._active_execution_count <= 0:
+            self.deleteLater()
 
     def set_active_execution_count(self, count):
         self.stop_button.set_active_count(count)
@@ -211,7 +330,8 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         for widget in navigation.findChildren(QWidget):
             widget.setFont(font)
         navigation.selector.view().setFont(font)
-        self.stop_button.setFont(font)
+        if getattr(self, 'stop_button', None) is not None:
+            self.stop_button.setFont(font)
         self._layout_execution_navigation()
 
     def resizeEvent(self, event):
@@ -248,6 +368,7 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.execution_changed.emit(-1)
 
     def begin_execution(self, start, tab_label, show_timestamps=True):
+        self._active_execution_count += 1
         index = len(self.executions)
         cursor = QTextCursor(self.document().lastBlock())
         cursor.setKeepPositionOnInsert(True)
@@ -264,6 +385,11 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         return record
 
     def finish_execution(self, record, end, elapsed, success):
+        self._active_execution_count = max(0, self._active_execution_count - 1)
+        if self._discarded:
+            if self._active_execution_count == 0:
+                self.deleteLater()
+            return
         if record['generation'] != self._execution_generation:
             return
         record.update(end_time=end, elapsed=elapsed, success=success)
@@ -369,6 +495,8 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self._highlight_word_cache = cache_key
 
     def showMessage(self, msg):
+        if self._discarded:
+            return
         cursor = QTextCursor(self.document())
         cursor.movePosition(QTextCursor.End)
         cursor.insertText(str(msg)+'\n')
@@ -467,14 +595,15 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         # super(outputClass, self).wheelEvent(event)
         QPlainTextEdit.wheelEvent(self, event)
 
-    def applyHightLighter(self, theme=None, qss=None):
+    def applyHightLighter(self, theme=None, qss=None, colors=None):
         self.blockSignals(True)
-        colors = None
-        if theme or not theme =='Multi Script Editor':
+        if colors is None and (theme or not theme == 'Multi Script Editor'):
             colors = design.getColors(theme, owner=self)
         self.hgl = syntaxHighLighter.PythonHighlighterClass(self.document(), colors)
-        st = design.editorStyle(theme, owner=self)
+        st = qss if qss is not None else design.editorStyle(theme, owner=self)
         self.setStyleSheet(st)
+        if hasattr(self, 'execution_navigation'):
+            self.apply_scope_theme(colors)
         self.blockSignals(False)
 
     def dragEnterEvent(self, event):
