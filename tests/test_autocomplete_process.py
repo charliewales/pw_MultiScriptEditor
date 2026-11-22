@@ -273,6 +273,35 @@ class AutocompleteProcessTests(unittest.TestCase):
         QTest.keyClick(self.edit.completer, Qt.Key_Return)
         self.assertEqual(ast.literal_eval(self.edit.toPlainText().split('get(', 1)[1]), 'alpha')
 
+    def test_get_live_keys_are_not_hashed_or_compared(self):
+        calls = []
+        armed = False
+
+        class Key:
+            def __hash__(self):
+                if armed:
+                    calls.append('hash')
+                    raise AssertionError('Completion hashed a live key')
+                return 0
+
+            def __eq__(self, other):
+                if armed:
+                    calls.append('eq')
+                    raise AssertionError('Completion compared a live key')
+                return self is other
+
+        dictionary = {Key(): 1, Key(): 2, 'alpha': 3}
+        armed = True
+        self.window.namespace = {'config': dictionary}
+        self.prepare('config.get(')
+        QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+        self.until(lambda: self.edit.completer.isVisible())
+        self.assertEqual(calls, [])
+        self.assertEqual(self.edit.completer.count(), 1)
+        QTest.keyClick(self.edit.completer, Qt.Key_Return)
+        self.assertEqual(ast.literal_eval(self.edit.toPlainText().split('get(', 1)[1]), 'alpha')
+        self.assertEqual(calls, [])
+
     def test_filter_cost_does_not_grow_with_document_lines(self):
         for lines in (1000, 5000, 15000):
             self.prepare('x = 123\n' * lines + 'pr')
