@@ -41,6 +41,42 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
     def execute(self, command):
         self.editor.execute_command_requested.emit(command, False, False)
 
+    def test_query_end_reaches_last_wrapped_line_and_preserves_its_position(self):
+        self.editor.resize(650, 500)
+        self.editor.show()
+        self.editor.echo_code_act.setChecked(False)
+        output = self.editor.out
+        output.wordWrap(True)
+        self.app.processEvents()
+        edit = self.editor.tab.currentWidget().edit
+        edit.setPlainText('query_target')
+        edit.selectAll()
+        for text in ('long result ' * 2000, 'header\n' + 'long result ' * 2000):
+            with self.subTest(multiline='\n' in text):
+                output.clear()
+                output.showMessage('previous output')
+                start = output.document().lastBlock().position()
+                self.editor.namespace['query_target'] = text
+                self.editor.print_act.trigger()
+                self.app.processEvents()
+                last = output.document().lastBlock().previous()
+                end = last.position() + len(last.text())
+                nav = output.execution_navigation
+                nav.start_button.click()
+                self.assertEqual(output.textCursor().position(), start)
+                nav.start_button.click()
+                self.assertEqual(output.textCursor().position(), end)
+                self.assertGreater(output.verticalScrollBar().maximum(), 20)
+                self.assertGreaterEqual(output.verticalScrollBar().value(), output.verticalScrollBar().maximum() - 2)
+                self.assertFalse(output.textCursor().hasSelection())
+                output.showMessage('unrelated later output')
+                nav.start_button.click()
+                nav.start_button.click()
+                self.assertEqual(output.textCursor().position(), end)
+                self.assertEqual(output.executions, [])
+        output.clear()
+        self.assertFalse(output.execution_navigation.start_button.isEnabled())
+
     def test_queries_toggle_between_result_bounds_without_history(self):
         self.editor.echo_code_act.setChecked(False)
         self.editor.namespace['query_target'] = [101, 202]

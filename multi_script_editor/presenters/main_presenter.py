@@ -168,8 +168,10 @@ class MainPresenter:
                 while (not block.text() and block.previous().isValid()
                        and block.previous().position() >= first_output.position()):
                     block = block.previous()
+                last_output = QTextCursor(block)
+                last_output.movePosition(QTextCursor.EndOfBlock)
                 output.execution_navigation.set_query_range(
-                    first_output, QTextCursor(block), at_start=scroll_to_start)
+                    first_output, last_output, at_start=scroll_to_start)
                 if (scroll_to_start and not output._discarded
                         and output_generation == output._execution_generation):
                     output.setTextCursor(first_output)
