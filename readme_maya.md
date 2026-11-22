@@ -9,4 +9,6 @@
 ```python
 import multi_script_editor
 multi_script_editor.show()
+# Or dock inside a Maya workspaceControl:
+# multi_script_editor.show(dock=True)
 ```

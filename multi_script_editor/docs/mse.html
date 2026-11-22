@@ -468,7 +468,8 @@
             <p class="caption">Customization &amp; Advanced</p>
             <ul>
                 <li><a href="#startup-script">Startup Script</a></li>
-                <li><a href="#python-execution">Python Execution &amp; Namespace</a></li>
+                <li><a href="#python-execution">Python Execution &amp; Output</a></li>
+                <li><a href="#autocomplete">Autocomplete &amp; Dict Keys</a></li>
                 <li><a href="#shortcut-manager">Shortcut Manager</a></li>
                 <li><a href="#tab-interactions">Tab &amp; Context Menu</a></li>
                 <li><a href="#workspace-navigation">Explorer, Outline &amp; Breadcrumbs</a></li>
@@ -506,19 +507,19 @@
             <section id="key-features">
                 <h2>Key Features</h2>
                 <ul class="rtd-list">
-                    <li><strong>Workspace Preservation:</strong> Restores tab order, file paths, unsaved text, modified state, cursor and scroll positions, bookmarks, folding state, splitter sizes, and visible panels.</li>
-                    <li><strong>Python Execution:</strong> Executes selected text or the word under the cursor, the current line, or the complete document in the standalone or active DCC namespace. The three execution actions are disabled for non-Python files.</li>
+                    <li><strong>Workspace Preservation:</strong> Restores tab order, file paths, unsaved text, modified state, cursor and scroll positions, bookmarks, folding state, dedicated output flags, splitter sizes, and visible panels. Saved unmodified files share bookmarks and folds per file path across sessions and instances.</li>
+                    <li><strong>Python Execution:</strong> Executes selected text or the word under the cursor, the current line, or the complete document in the standalone or active DCC namespace. Includes a toolbar Stop button with live active-execution counter and low-overhead monitoring, nested execution pause/resume tracking, source/command echo toggles, and automatic disabling for non-Python files.</li>
                     <li><strong>Startup Script:</strong> Automatically runs a Python file or saved inline code once when the editor opens, with access to the restored workspace and editor namespace.</li>
-                    <li><strong>Completion and Validation:</strong> Bundled Jedi/Parso completion, fuzzy matching, docstring tooltips, live syntax checking, and completion from the active DCC runtime, including Blender's <code>bpy</code>.</li>
+                    <li><strong>Completion and Validation:</strong> Live runtime completion combined with static Jedi/Parso analysis in an isolated persistent background process, dictionary key completion (<code>.get()</code>, bracket subscripts, object attributes, and f-strings), fuzzy matching, lazy docstring tooltips, live syntax checking, and completion from the active DCC runtime, including Blender's <code>bpy</code>.</li>
                     <li><strong>File Explorer:</strong> Direct path navigation, supported-file filtering, directory favorites, tab synchronization, multi-selection, file/folder operations, and external comparison.</li>
                     <li><strong>Outline and Breadcrumbs:</strong> Searchable symbols, cursor following, alphabetical or source ordering, directory navigation, active scope tracking, and keyboard-operated popups.</li>
-                    <li><strong>Quick Navigation:</strong> Command Palette, recent files, open tabs, go to line, go to symbol, bookmark finder, and searchable snippets.</li>
-                    <li><strong>Editing Tools:</strong> Multi-cursor editing, occurrence selection, line movement, folding, bookmarks, smart Home behavior, delimiter pairing, comment toggling, quote/f-string helpers, and whitespace conversion.</li>
+                    <li><strong>Quick Navigation:</strong> Command Palette (including Theme Editor and Git actions), recent files, open tabs, go to line, go to symbol, bookmark finder, and searchable snippets.</li>
+                    <li><strong>Editing Tools:</strong> Multi-cursor editing, occurrence selection, line movement, folding, bookmarks, smart Home behavior, delimiter pairing, language-aware comment toggling, quote/f-string helpers, and whitespace conversion.</li>
                     <li><strong>Git and Diff:</strong> Optional status badges, branch information, diff, stage, unstage, commit, history, discard, repository-relative paths, and external file/folder comparison.</li>
-                    <li><strong>Output Workflow:</strong> Searchable output, occurrence highlighting, selection-to-tab, full-output-to-tab, save-to-file, clearing, wrapping, and configurable placement.</li>
-                    <li><strong>Sessions, Snippets, and Clipboard:</strong> Automatic and named sessions, recoverable backups, importable snippets, protected defaults, and persistent clipboard history.</li>
-                    <li><strong>Supported Files:</strong> Python, Bash, Batch, CSS, HTML, INI, JavaScript, JSON, Log, Markdown, Text, USD, XML, and YAML.</li>
-                    <li><strong>Themes and Layout:</strong> Custom syntax/UI themes, typography controls, menus and toolbar toggles, status tips, configurable sidebars, and output orientation.</li>
+                    <li><strong>Output Workflow:</strong> Hybrid shared and per-tab dedicated output windows (global or per-tab toggle), execution timestamps with adaptive elapsed formatting, execution navigation bar with start/end toggle and Run-menu query navigation, searchable output, occurrence highlighting, selection-to-tab, full-output-to-tab, save-to-file, clearing, wrapping, and configurable placement.</li>
+                    <li><strong>Sessions, Snippets, and Clipboard:</strong> Automatic and named sessions, recoverable backups, shared per-file bookmarks and folds, importable snippets, protected defaults, and persistent clipboard history.</li>
+                    <li><strong>Supported Files:</strong> Python, Bash, Batch, PowerShell, CSS, CSV, HTML, INI, JavaScript, JSON, Log, Markdown, reStructuredText, Plain Text, TOML, USD, XML, and YAML.</li>
+                    <li><strong>Themes and Layout:</strong> Custom syntax/UI themes, typography controls, Compact mode (<code>F11</code>), standalone High DPI scaling, theme-matched Windows native title bar, menus and toolbar toggles, status tips, configurable sidebars, and output orientation.</li>
                     <li><strong>Shortcut Profiles:</strong> Searchable assignments, multiple shortcuts per action, conflict reassignment, custom profiles, and configurable contextual Numpad Enter execution.</li>
                 </ul>
             </section>
@@ -543,10 +544,6 @@
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/save.png" alt="" aria-hidden="true">Save script as</span><kbd>CTRL + SHIFT + S</kbd></div>
                         <div class="action-desc">Saves the active tab to a new file location and opens it in a separate tab.</div>
-                    </div>
-                    <div class="action-card">
-                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/save.png" alt="" aria-hidden="true">Save session</span><kbd>CTRL + ALT + S</kbd></div>
-                        <div class="action-desc">Forces an immediate save of all open tabs, layout states, bookmarks, and folding positions.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/file_recent.png" alt="" aria-hidden="true">Recent files</span><kbd>CTRL + P</kbd></div>
@@ -621,7 +618,7 @@
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/comment.png" alt="" aria-hidden="true">Comment</span><kbd>ALT + C</kbd></div>
-                        <div class="action-desc">Toggles Python comment markers (<code>#</code>) on selected lines.</div>
+                        <div class="action-desc">Toggles language-appropriate comment markers (such as <code>#</code>, <code>//</code>, <code>/* */</code>, <code>&lt;!-- --&gt;</code>, <code>;</code>, <code>REM </code>, or <code>.. </code>) on the current or selected lines, including multi-cursor selections.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/f_string.png" alt="" aria-hidden="true">f-string</span><kbd>ALT + F</kbd></div>
@@ -657,7 +654,7 @@
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/shortcut.png" alt="" aria-hidden="true">Command palette...</span><kbd>CTRL + SHIFT + P</kbd></div>
-                        <div class="action-desc">Searches available editor actions, displays their shortcuts, remembers the five most recent commands, and includes Git actions when version control is enabled.</div>
+                        <div class="action-desc">Searches actions across Bookmarks, Edit, Options, Run, Snippets, and View, plus <strong>Theme: Theme Editor...</strong> and Git actions when version control is enabled. Displays shortcuts and remembers the five most recent commands.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/replace.png" alt="" aria-hidden="true">Find / Replace</span><kbd>CTRL + F</kbd> / <kbd>CTRL + H</kbd></div>
@@ -694,7 +691,7 @@
                 <div class="action-grid">
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/show_autocomplete.png" alt="" aria-hidden="true">Autocomplete</span><kbd>ALT + A</kbd></div>
-                        <div class="action-desc">Toggles automatic code autocompletion as you type.</div>
+                        <div class="action-desc">Toggles automatic code autocompletion as you type. Static analysis runs in an isolated persistent worker process; see <a href="#autocomplete">Autocomplete &amp; Dict Keys</a>.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Fuzzy autocomplete</span></div>
@@ -722,7 +719,7 @@
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/add_quotes.png" alt="" aria-hidden="true">Prefer single quotes</span></div>
-                        <div class="action-desc">Uses single quotes for Add quotes, f-string conversion, and compatible completion insertions.</div>
+                        <div class="action-desc">Uses single quotes for Add quotes, f-string conversion, and compatible completion insertions (including dictionary keys).</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Quick tab switching</span></div>
@@ -750,7 +747,7 @@
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Word wrap (output)</span><kbd>CTRL + ALT + W</kbd></div>
-                        <div class="action-desc">Toggles automatic line wrapping for console output logs.</div>
+                        <div class="action-desc">Toggles automatic line wrapping across the shared output and any dedicated per-tab output windows.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/font.png" alt="" aria-hidden="true">Choose font...</span></div>
@@ -779,36 +776,40 @@
 
                 <div class="action-grid">
                     <div class="action-card">
-                        <div class="action-header"><span class="action-title">Clear output before execution</span><kbd>CTRL + ALT + C</kbd></div>
-                        <div class="action-desc">Automatically clears the output console panel whenever code is executed.</div>
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/clear.png" alt="" aria-hidden="true">Clear output</span><kbd>CTRL + SHIFT + C</kbd></div>
+                        <div class="action-desc">Manually clears all text and execution navigation history in the active output window.</div>
                     </div>
                     <div class="action-card">
-                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/clear.png" alt="" aria-hidden="true">Clear output</span><kbd>CTRL + SHIFT + C</kbd></div>
-                        <div class="action-desc">Manually clears all text in the console output panel.</div>
+                        <div class="action-header"><span class="action-title">Clear output before execution</span><kbd>CTRL + ALT + C</kbd></div>
+                        <div class="action-desc">Automatically clears the active output window whenever code is executed.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/exec_sel.png" alt="" aria-hidden="true">dir() / help() / print() / type()</span><kbd>ALT + D</kbd> / <kbd>ALT + H</kbd> / <kbd>ALT + E</kbd> / <kbd>ALT + T</kbd></div>
-                        <div class="action-desc">Wraps the selected object/word with Python helper inspection functions and executes it immediately in console.</div>
+                        <div class="action-desc">Wraps the selected object/word with Python helper inspection functions and executes it immediately in the active output window. These queries are excluded from execution timing history, while the output navigation toggle button jumps between the start and end of the latest query result (<code>help()</code> automatically scrolls to the start of its output).</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Echo executed code</span></div>
-                        <div class="action-desc">Shows or hides executed source code in the output panel. Execution results remain visible.</div>
+                        <div class="action-desc">Shows or hides executed source code in the output panel (enabled by default). Execution results remain visible. Unchecking this also unchecks and disables <strong>Echo executed command</strong>.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Echo executed command</span></div>
-                        <div class="action-desc">Adds a comment identifying the execution action, such as Execute All, to the executed code when Echo executed code is enabled.</div>
+                        <div class="action-desc">Adds a comment identifying the execution action, such as <code># Execute All</code>, to the executed code when <strong>Echo executed code</strong> is enabled.</div>
                     </div>
                     <div class="action-card">
-                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/exec_sel.png" alt="" aria-hidden="true">Execute selected</span><kbd>CTRL + RETURN</kbd></div>
-                        <div class="action-desc">Executes the highlighted code selection, or the word under the cursor if no text is selected. <kbd>CTRL + ENTER</kbd> on the numeric keypad is also supported.</div>
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/exec_all.png" alt="" aria-hidden="true">Execute all</span><kbd>ALT + RETURN</kbd></div>
+                        <div class="action-desc">Executes the entire script document. With focus in the editor, plain <kbd>NUMPAD ENTER</kbd> executes the selection if present, otherwise the whole document. This contextual binding can be removed or reassigned in the Shortcut Manager.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/exec_line.png" alt="" aria-hidden="true">Execute line</span><kbd>CTRL + SHIFT + RETURN</kbd></div>
                         <div class="action-desc">Executes the single text line at the cursor. Select a complete multiline statement and use Execute selected to run it together. <kbd>CTRL + SHIFT + ENTER</kbd> on the numeric keypad is also supported.</div>
                     </div>
                     <div class="action-card">
-                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/exec_all.png" alt="" aria-hidden="true">Execute all</span><kbd>ALT + RETURN</kbd></div>
-                        <div class="action-desc">Executes the entire script document. With focus in the editor, plain <kbd>NUMPAD ENTER</kbd> executes the selection if present, otherwise the whole document. This contextual binding can be removed or reassigned in the Shortcut Manager.</div>
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/exec_sel.png" alt="" aria-hidden="true">Execute selected</span><kbd>CTRL + RETURN</kbd></div>
+                        <div class="action-desc">Executes the highlighted code selection, or the word under the cursor if no text is selected. <kbd>CTRL + ENTER</kbd> on the numeric keypad is also supported.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/stop_execution.png" alt="" aria-hidden="true">Stop execution (Execution Toolbar)</span></div>
+                        <div class="action-desc">Main-toolbar stop button showing a live badge with the number of active executions. Stops the currently running execution while allowing paused outer nested executions to resume. See <a href="#python-execution">Python Execution &amp; Output</a>.</div>
                     </div>
                 </div>
 
@@ -841,12 +842,16 @@
                         <div class="action-desc">Opens the snippets management dialog to insert, save, or run code snippets in console.</div>
                     </div>
                     <div class="action-card">
-                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/open.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/save.png" alt="" aria-hidden="true">Import / Export</span></div>
-                        <div class="action-desc"><strong>Import snippets...</strong> merges a JSON snippet package; Export writes the current user collection to JSON. Empty user collections are reported as <strong>No saved snippets</strong>.</div>
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/open.png" alt="" aria-hidden="true">Import snippets...</span></div>
+                        <div class="action-desc">Merges snippets from a JSON snippet file into your user collection without overwriting built-in defaults.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/clear.png" alt="" aria-hidden="true">Delete snippet</span></div>
-                        <div class="action-desc">Removes user-defined custom code snippets (built-in snippets are protected).</div>
+                        <div class="action-desc">Sub-menu to remove user-defined custom code snippets (built-in snippets are protected; empty user collections are reported as <strong>No saved snippets</strong>).</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/saved_snippet.png" alt="" aria-hidden="true">Saved snippets</span></div>
+                        <div class="action-desc">Lists user-defined snippets and built-in default snippets for immediate insertion at the cursor.</div>
                     </div>
                 </div>
 
@@ -875,6 +880,10 @@
                         <div class="action-desc">Pins window on top of all other host windows (e.g. Maya, Nuke, Houdini).</div>
                     </div>
                     <div class="action-card">
+                        <div class="action-header"><span class="action-title">High DPI scaling</span></div>
+                        <div class="action-desc">Enables High DPI scaling in standalone mode (disabled by default; takes effect on the next restart).</div>
+                    </div>
+                    <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/explorer_panel.png" alt="" aria-hidden="true">Explorer</span><kbd>CTRL + ALT + E</kbd></div>
                         <div class="action-desc">Shows or hides the File Explorer tab in the left sidebar.</div>
                     </div>
@@ -895,12 +904,24 @@
                         <div class="action-desc">Toggles editor toolbar visibility above the tab bar.</div>
                     </div>
                     <div class="action-card">
+                        <div class="action-header"><span class="action-title">Execution navigation</span></div>
+                        <div class="action-desc">Shows or hides the execution navigation bar at the top of output windows (enabled by default).</div>
+                    </div>
+                    <div class="action-card">
                         <div class="action-header"><span class="action-title">Output</span><kbd>CTRL + ALT + K</kbd></div>
                         <div class="action-desc">Toggles console output panel visibility.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Output at the bottom</span><kbd>CTRL + ALT + U</kbd></div>
                         <div class="action-desc">Toggles output console position between side-by-side and bottom layout.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Per-tab output</span></div>
+                        <div class="action-desc">Automatically gives every tab its own dedicated output window instead of using the shared output panel (disabled by default). Individual tabs can also opt in with <kbd>ALT + SHIFT + D</kbd> from the tab context menu.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Show execution timestamps</span></div>
+                        <div class="action-desc">Prints execution start and completion summary banners with timestamps and adaptive elapsed duration in the output panel (enabled by default). Execution timing is still recorded in the navigation dropdown even when banners are hidden.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/fold.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/unfold.png" alt="" aria-hidden="true">Fold / Unfold</span><kbd>ALT + -</kbd> / <kbd>ALT + +</kbd></div>
@@ -914,6 +935,10 @@
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/zoom_in.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/zoom_out.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/zoom_reset.png" alt="" aria-hidden="true">Zoom in / Zoom out / Reset zoom</span><kbd>CTRL + +</kbd> / <kbd>CTRL + -</kbd> / <kbd>CTRL + 0</kbd></div>
                         <div class="action-desc">Temporarily adjusts editor text size across tabs; <kbd>CTRL + =</kbd> also zooms in. <strong>Reset zoom</strong> restores the base font size. Use Choose font or the Theme Editor to save a font preference.</div>
                     </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Compact mode</span><kbd>F11</kbd></div>
+                        <div class="action-desc">Hides menus, toolbars, sidebar, tab bar, breadcrumbs, output panel, and status bar so only the code editor and line-number gutter remain visible. Press <kbd>F11</kbd> again to restore the previous layout.</div>
+                    </div>
                 </div>
 
                 <!-- Help -->
@@ -921,7 +946,7 @@
                 <div class="action-grid">
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/help.png" alt="" aria-hidden="true">Quick help</span><kbd>F1</kbd></div>
-                        <div class="action-desc">Runs contextual help for the word under the cursor and displays the result in the output panel.</div>
+                        <div class="action-desc">Looks up online documentation for the word under the cursor (Qt for Python <code>QtWidgets</code>/<code>QtGui</code>/<code>QtCore</code>, Maya API and commands, and Python standard library or built-ins) and opens the matching page in your web browser.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/docs.png" alt="" aria-hidden="true">Documentation</span></div>
@@ -971,14 +996,14 @@
                 <p>This changes the window title and clears the output panel. The same code can be saved in a Python file and selected in <strong>File</strong> mode.</p>
                 <ul class="rtd-list">
                     <li><strong>Once per window:</strong> Hiding and showing an existing window does not rerun its startup script.</li>
-                    <li><strong>Shared namespace:</strong> Startup code has the same editor helpers and host modules as manually executed code. Imports and variables remain available afterward; see <a href="#python-execution">Python Execution &amp; Namespace</a>.</li>
+                    <li><strong>Shared namespace:</strong> Startup code has the same editor helpers and host modules as manually executed code. Imports and variables remain available afterward; see <a href="#python-execution">Python Execution &amp; Output</a>.</li>
                     <li><strong>Output:</strong> Execution uses the normal output pipeline and honors <strong>Clear output before execution</strong>. Python exceptions are reported in the output panel.</li>
                     <li><strong>Missing or empty input:</strong> An empty path or empty code does nothing. A missing or unreadable file reports a message in the output panel and skips startup execution.</li>
                 </ul>
             </section>
 
             <section id="python-execution">
-                <h2>Python Execution &amp; Namespace</h2>
+                <h2>Python Execution &amp; Output</h2>
                 <p>Python commands run in a persistent namespace shared by the editor's tabs. Variables, functions, and imports from one execution remain available to later executions, including snippets and startup code. In embedded mode, the namespace includes the active host environment.</p>
                 <div class="action-grid">
                     <div class="action-card">
@@ -986,7 +1011,7 @@
                         <div class="action-desc">
                             <ul class="feature-list-box">
                                 <li><code>self_main</code>: the editor's main window, for example <code>self_main.clearHistory()</code>.</li>
-                                <li><code>self_output</code>: the output widget.</li>
+                                <li><code>self_output</code>: the active tab's output widget (shared output or that tab's dedicated output).</li>
                                 <li><code>self_version</code>: the current editor version.</li>
                                 <li><code>self_context</code>: the current host context.</li>
                                 <li><code>self_help()</code>: prints the built-in help.</li>
@@ -994,12 +1019,43 @@
                         </div>
                     </div>
                     <div class="action-card">
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/stop_execution.png" alt="" aria-hidden="true">Stopping running executions</span></div>
+                        <div class="action-desc">The main execution toolbar includes a <strong>Stop</strong> button displaying the number of active executions (enabled whenever code is running). Low-overhead monitoring (<code>sys.monitoring</code> on Python 3.12+ and sampled tracing on earlier Python versions, while preserving external debuggers) keeps Qt responsive during Python execution. Clicking Stop cancels only the innermost running execution—raising an internal control exception that ordinary <code>except Exception:</code> handlers do not swallow—and marks it <strong>Stopped</strong> while any paused outer nested executions automatically resume.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/unfold.png" alt="" aria-hidden="true">Execution timing, navigation &amp; queries</span></div>
+                        <div class="action-desc">Each output window features an <strong>Execution navigation</strong> bar (<strong>View &raquo; Execution navigation</strong>) listing every recorded run as <code>#N · Tab · Elapsed &lt;duration&gt; · Start HH:MM:SS · End HH:MM:SS · &lt;status&gt;</code>. Elapsed durations format adaptively (<code>ms</code> under 1 s, seconds under 1 min, and <code>HH:MM:SS.mmm</code> from 1 min onward). Active runs display <strong>Running…</strong>, suspended outer nested runs display <strong>Paused…</strong>, and interrupted or failing runs display <strong>Stopped</strong> or <strong>Failed</strong>. Selecting an entry jumps to its end with a brief highlight; the single toggle button alternates between the start and end of the selected run. <strong>View &raquo; Show execution timestamps</strong> controls whether start/summary banners are printed into the output text without affecting recorded timing history. Run-menu inspection queries (<code>dir()</code>, <code>help()</code>, <code>print()</code>, <code>type()</code>) are excluded from the timing history, but the toggle button still jumps between the start and end of the latest query output (<code>help()</code> automatically scrolls to its start).</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Hybrid per-tab output windows</span></div>
+                        <div class="action-desc">Tabs share a single <strong>Shared</strong> output window by default. Enable <strong>View &raquo; Per-tab output</strong> to automatically give every tab its own output window, or toggle <strong>Dedicated Output Window</strong> (<kbd>ALT + SHIFT + D</kbd>) for individual tabs from the tab context menu. Tabs with a dedicated output show a console icon on the tab header and a neutral theme-matched scope badge in the navigation bar. Running code stays bound to the originating tab's output even if you switch tabs, output zoom (<kbd>CTRL + MOUSE WHEEL</kbd>) stays synchronized across outputs, and both <code>per_tab_output</code> and per-tab dedicated flags persist across restarts.</div>
+                    </div>
+                    <div class="action-card">
                         <div class="action-header"><span class="action-title">Session save before execution</span></div>
                         <div class="action-desc">The workspace is saved before commands run, including selections, full scripts, snippets, and startup code. This preserves unsaved tab content in the session; it does not save modified scripts back to their files. Use <strong>Save script</strong> for that.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Results and errors</span></div>
-                        <div class="action-desc">Printed text, non-None expression results, and Python error tracebacks appear in the output panel. Execution runs in the application's Python process, so a long-running script can keep the editor busy until it returns.</div>
+                        <div class="action-desc">Printed text, non-None expression results, and Python error tracebacks appear in the tab's active output window. Qt events continue processing during Python execution so output streams live and long-running Python scripts can be stopped from the toolbar; blocking C/native calls still wait until control returns to Python.</div>
+                    </div>
+                </div>
+            </section>
+
+            <section id="autocomplete">
+                <h2>Autocomplete &amp; Dict Keys</h2>
+                <p>Python tabs (including untitled tabs) combine instant live-runtime suggestions with asynchronous static analysis via bundled Jedi/Parso, controlled by <strong>Options &raquo; Autocomplete</strong> (<kbd>ALT + A</kbd>) and manually triggered with <kbd>CTRL + SPACE</kbd>.</p>
+                <div class="action-grid">
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/show_autocomplete.png" alt="" aria-hidden="true">Isolated persistent worker process</span></div>
+                        <div class="action-desc">Live runtime completions from the active namespace, imported modules, and DCC hosts return immediately, while static Jedi/Parso completions run in a single persistent background Python process (no worker threads) to keep typing responsive. The worker selects a standalone Python interpreter (including <code>mayapy</code> when invoked under it, skipping WindowsApps stubs) and isolates the child environment from host <code>PYTHONPATH</code>/<code>PYTHONHOME</code> while preserving external analysis paths. Docstrings load lazily on demand when <strong>Options &raquo; Show docstrings</strong> is enabled.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Dictionary key completion</span></div>
+                        <div class="action-desc">Completes string dictionary keys inside <code>.get('...')</code> calls, bracket subscripts (<code>data['...']</code>), object attributes (<code>obj.data['...']</code>, <code>obj.data.get('...')</code>), and f-strings. Keys are gathered from live runtime dictionaries (including dict subclasses) as well as statically analyzed dictionary literals, <code>.update(...)</code> calls, subscript assignments, and augmented unions (<code>|=</code>). Insertions respect <strong>Options &raquo; Prefer single quotes</strong> and safely escape special characters.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Smart trigger filtering</span></div>
+                        <div class="action-desc">Automatic typing triggers are bounded to the current line and suppressed during cursor navigation, structural edits, and clipboard operations so popups do not interrupt editing. Press <kbd>CTRL + SPACE</kbd> at any time to invoke suggestions manually.</div>
                     </div>
                 </div>
             </section>
@@ -1077,6 +1133,10 @@
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/git.png" alt="" aria-hidden="true">Git submenu</span></div>
                         <div class="action-desc">When Git is enabled and the file belongs to a repository, provides <strong>Commit File...</strong>, <strong>Discard Changes...</strong>, <strong>Git Diff (vs HEAD)</strong>, <strong>Stage File</strong> or <strong>Unstage File</strong>, <strong>Copy Path Relative to Repo</strong>, and <strong>File History / Log...</strong>.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Dedicated Output Window</span><kbd>ALT + SHIFT + D</kbd></div>
+                        <div class="action-desc">Toggles an independent output window for the tab, showing a console icon on the tab header and a tab scope badge in the output navigation bar. When global <strong>View &raquo; Per-tab output</strong> is enabled, this item appears checked and disabled because every tab already uses a dedicated output. Disabling it discards the tab's dedicated output and returns to the shared output.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/menu.png" alt="" aria-hidden="true">Show menus</span><kbd>CTRL + ALT + M</kbd></div>
@@ -1160,7 +1220,7 @@
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/save_output_to_tab.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/save_output_as.png" alt="" aria-hidden="true">Output actions</span></div>
-                        <div class="action-desc"><strong>Selection to tab</strong> copies only selected console text. <strong>Output to tab</strong> copies the complete output, and <strong>Save output to...</strong> writes it to disk. Standard copy, select-all, and clear behavior remains available.</div>
+                        <div class="action-desc"><strong>Selection to tab</strong> copies only selected console text. <strong>Output to tab</strong> copies the complete output, and <strong>Save output to...</strong> writes it to disk. Standard copy, select-all, and clear behavior remains available, and local files dropped onto the output panel open in the editor.</div>
                     </div>
                 </div>
             </section>
@@ -1198,7 +1258,7 @@ if owns_app:
     else:
         app.exec_()</code></pre>
                 <p>In an existing application, keep a reference to <code>dialog</code> on the host window (for example, <code>self.mse_dialog = dialog</code>) and optionally pass that window as the dialog's parent. Reuse the existing event loop; do not start another one. To open a file, call <code>editor.loadScript(file_path)</code>.</p>
-                <p>Without an explicit directory, MSE uses <code>MSE_SETTINGS_DIR</code> when defined, otherwise its normal host-specific preference location. Pass <code>settings_dir=r"C:\MyApp\mse_settings"</code> to <code>create_editor_instance</code> to choose a separate directory. Compact mode controls presentation only: it does not disable code execution, preference writes, session restoration, or autosave. Integrations that need read-only preferences or an isolated preview lifecycle must handle those policies explicitly.</p>
+                <p>Without an explicit directory, MSE uses <code>MSE_SETTINGS_DIR</code> when defined, otherwise its normal host-specific preference location. Pass <code>settings_dir=r"C:\MyApp\mse_settings"</code> to <code>create_editor_instance</code> to choose a separate directory. Compact mode can also be toggled interactively at runtime via <strong>View &raquo; Compact mode</strong> (<kbd>F11</kbd>). Compact mode controls presentation only: it does not disable code execution, preference writes, session restoration, or autosave. Integrations that need read-only preferences or an isolated preview lifecycle must handle those policies explicitly.</p>
 
                 <h3>Blender</h3>
                 <ul class="rtd-list">
@@ -1211,14 +1271,15 @@ if owns_app:
                 <ul class="rtd-list">
                     <li>Completes node types for <code>createNode</code>, <code>createInputNode</code>, and <code>createOutputNode</code>, plus quoted node paths, children, parameters, and parameter tuples.</li>
                     <li>Alt-modified node or parameter drops generate <code>hou.node</code>, <code>hou.parm</code>, or <code>hou.parmTuple</code> expressions.</li>
-                    <li><strong>Read From Node</strong> and <strong>Save To Node</strong> transfer Python SOP parameters or Python-capable HDA sections. <strong>Read from hou.session Sourse</strong> and <strong>Save to hou.session</strong> transfer the <code>hou.session</code> module source.</li>
+                    <li><strong>Read From Node</strong> and <strong>Save To Node</strong> transfer Python SOP parameters or Python-capable HDA sections. <strong>Read from hou.session Source</strong> and <strong>Save to hou.session</strong> transfer the <code>hou.session</code> module source.</li>
                 </ul>
 
                 <h3>Maya</h3>
                 <ul class="rtd-list">
                     <li>Completes Maya node types for <code>cmds.createNode</code>/<code>pm.createNode</code> and scene nodes for <code>PyNode</code>.</li>
                     <li>Alt-modified node drops generate PyMEL <code>PyNode</code> expressions when PyMEL is active or quoted node names for <code>maya.cmds</code>.</li>
-                    <li><strong>Save to shelf</strong> creates a Python button on the current shelf using the active tab and a selectable Maya icon. Floating and dock-control launch modes are supported.</li>
+                    <li><strong>Save to shelf</strong> creates a Python button on the current shelf using the active tab and a selectable Maya icon. Floating and docked launch modes are supported (<code>multi_script_editor.show(dock=True)</code> embeds into a Maya <code>workspaceControl</code>, with legacy <code>dockControl</code> fallback).</li>
+                    <li>Static autocompletion runs in an isolated background Python worker without leaking host <code>PYTHONPATH</code>/<code>PYTHONHOME</code> variables while preserving external analysis paths.</li>
                 </ul>
 
                 <h3>Nuke</h3>
@@ -1235,12 +1296,12 @@ if owns_app:
                 <p>Preferences are stored in an <code>mse_settings</code> directory under the current host's user-preference location. <strong>Options &raquo; Open settings folder</strong> opens the exact directory. Existing legacy preference files and named-session folders are migrated there when possible.</p>
                 <div class="action-grid">
                     <div class="action-card">
-                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/restore_backup.png" alt="" aria-hidden="true">Automatic session and backup</span></div>
-                        <div class="action-desc">Autosave checks the workspace every 60 seconds and skips unchanged backups. Tab switching, closing, and reordering also schedule a session save. Session data preserves tab order, disk paths, untitled or modified text, cursor/scroll positions, bookmarks, and folding; preferences retain the active tab, splitters, and panels. Normal shutdown saves the workspace and removes the crash backup.</div>
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/restore_backup.png" alt="" aria-hidden="true">Automatic session, backup &amp; shared file state</span></div>
+                        <div class="action-desc">Autosave checks the workspace every 60 seconds and skips unchanged backups. Tab switching, closing, reordering, and dedicated-output toggles also schedule a session save. Session data preserves tab order, disk paths, untitled or modified text, cursor/scroll positions, and per-tab <code>dedicated_output</code> flags; preferences retain the active tab, splitters, panels, and <code>per_tab_output</code> mode. For unmodified saved files, bookmarks and folding state are stored per file path in <code>pw_scriptEditor_file_states.json</code> so they persist across sessions and concurrent instances even after closing and reopening a file; untitled and modified tabs keep recoverable bookmarks and folds in the session file until saved. Normal shutdown saves the workspace and removes the crash backup.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Concurrent editor instances</span></div>
-                        <div class="action-desc">When instances share a settings directory, session saves merge changed tabs with the stored session and preference saves merge changed settings. An unchanged tab or preference in an older window does not overwrite a newer saved change from another instance. This is persistence between saves, not live synchronization of open editors.</div>
+                        <div class="action-desc">When instances share a settings directory, session saves merge changed tabs with the stored session, preference saves merge changed settings, and shared file states merge per file path. An unchanged tab or preference in an older window does not overwrite a newer saved change from another instance. This is persistence between saves, not live synchronization of open editors.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/saved_session.png" alt="" aria-hidden="true">Named sessions</span></div>
@@ -1248,15 +1309,19 @@ if owns_app:
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/snippets.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/paste.png" alt="" aria-hidden="true">Snippets and clipboard history</span></div>
-                        <div class="action-desc">User snippets can be saved, imported, exported, inserted with Return, or executed with Enter/Numpad Enter; built-in snippets cannot be deleted. Clipboard history persists separately and is searchable.</div>
+                        <div class="action-desc">User snippets can be saved, imported from JSON, inserted with Return, or executed with Enter/Numpad Enter; built-in snippets cannot be deleted. Clipboard history persists separately and is searchable.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Status bar</span></div>
                         <div class="action-desc">Reports cursor position, selection or occurrence count, total lines, language, word-wrap state, temporary status tips, and—when enabled—Git branch and file status.</div>
                     </div>
                     <div class="action-card">
-                        <div class="action-header"><span class="action-title">Editor toolbar</span></div>
-                        <div class="action-desc">Provides icon access to file comparison, output export, tab closing, bookmarks, search/navigation, formatting, multi-cursor actions, completion, folding, and zoom. It can be hidden without disabling its window-level shortcuts.</div>
+                        <div class="action-header"><span class="action-title">Toolbars</span></div>
+                        <div class="action-desc">The top <strong>Execution toolbar</strong> provides quick access to Stop execution (with active count badge), Execute all, Execute line, Execute selected, and Clear output. The <strong>Editor toolbar</strong> above the tabs provides Open script, file comparison, output export, tab closing, bookmarks, clipboard manager, search/navigation, formatting, line edits, multi-cursor actions, completion, folding, and zoom. It can be hidden without disabling window-level shortcuts.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Windows native title bar</span></div>
+                        <div class="action-desc">On Windows 10 and 11, the native window caption bar automatically adapts to match the active editor theme color (custom caption color on Windows 11, dark/light mode on Windows 10).</div>
                     </div>
                 </div>
             </section>
@@ -1264,7 +1329,7 @@ if owns_app:
             <!-- Theme Editor Section -->
             <section id="code-theme-editor">
                 <h2>Theme Editor</h2>
-                <p>Access the Theme Editor via <strong>Theme &raquo; Edit...</strong> (<kbd>CTRL + SHIFT + T</kbd>). It provides comprehensive real-time customization of UI colors, syntax tokens, font families, and element text sizes.</p>
+                <p>Access the Theme Editor via <strong>Theme &raquo; Edit...</strong> (<kbd>CTRL + SHIFT + T</kbd>) or from the Command Palette (<kbd>CTRL + SHIFT + P</kbd> &raquo; <strong>Theme: Theme Editor...</strong>). It provides comprehensive real-time customization of UI colors, syntax tokens, font families, and element text sizes.</p>
 
                 <div class="admonition tip">
                     <div class="admonition-title">Tip</div>

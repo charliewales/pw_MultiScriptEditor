@@ -14,6 +14,9 @@ menubar = nuke.menu("Nuke")
 toolMenu = menubar.addMenu('&Tools')
 toolMenu.addCommand("Multi Script Editor", multi_script_editor.show)
 
-# create new pane
+# create new floating window
 multi_script_editor.show()
+
+# or register as a Nuke panel
+# multi_script_editor.show(panel=True)
 ```

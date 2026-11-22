@@ -11,6 +11,3 @@
 import multi_script_editor
 multi_script_editor.show()
 ```
-
-Also you can use .pypanel file:
->/managers/houdini/multi_script_editor_16.pypanel (for Houdini 16+)
