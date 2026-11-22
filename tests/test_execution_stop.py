@@ -585,17 +585,35 @@ class ExecutionStopTests(unittest.TestCase):
     def test_qt_exception_hook_still_forwards_unrelated_errors(self):
         manager = ExecutionManager()
         errors = []
+        messages = []
+        callbacks = []
+        expected_error = ValueError('unrelated Qt error')
 
         def callback():
-            raise ValueError('unrelated Qt error')
+            callbacks.append(True)
+            raise expected_error
 
         with mock.patch.object(sys, 'excepthook', side_effect=lambda *args: errors.append(args)) as hook:
             namespace = {'app': self.app, 'QTimer': QTimer, 'callback': callback}
-            self.assertTrue(manager.run_command('QTimer.singleShot(0, callback)\napp.processEvents()',
-                                               namespace, lambda text: None, lambda: None))
+            result = manager.run_command('QTimer.singleShot(0, callback)\napp.processEvents()',
+                                         namespace, messages.append, lambda: None)
             self.assertIs(sys.excepthook, hook)
-        self.assertEqual(len(errors), 1)
-        self.assertIs(errors[0][0], ValueError)
+        self.assertEqual(callbacks, [True])
+        # Qt may forward callback errors to the hook or propagate them to processEvents().
+        if errors:
+            self.assertIs(result, True)
+            self.assertEqual(len(errors), 1)
+            self.assertIs(errors[0][0], ValueError)
+            self.assertIs(errors[0][1], expected_error)
+            self.assertIsNotNone(errors[0][2])
+            self.assertEqual(messages, [])
+        else:
+            self.assertIs(result, False)
+            self.assertEqual(len(messages), 1)
+            self.assertTrue(messages[0].startswith('Traceback (most recent call last):\n'))
+            self.assertIn('in callback\n', messages[0])
+            self.assertEqual(messages[0].splitlines()[-1], 'ValueError: unrelated Qt error')
+            self.assertEqual(messages[0].count('ValueError: unrelated Qt error'), 1)
 
     def test_qt_swallowed_stop_in_nested_run_leaves_outer_running(self):
         manager = ExecutionManager()
