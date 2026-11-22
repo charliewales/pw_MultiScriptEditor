@@ -101,20 +101,9 @@ class ExecutionNavigation(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(6, 3, 6, 3)
         self.start_button = QToolButton(self)
-        self.end_button = QToolButton(self)
-        for button, text, tip, callback in (
-            (self.start_button, '', 'Go to the start of the selected execution',
-             lambda: self.output.jump_to_execution(self.selector.currentIndex())),
-            (self.end_button, '', 'Go to the end of the selected execution',
-             lambda: self.output.jump_to_execution(self.selector.currentIndex(), end=True)),
-        ):
-            button.setText(text)
-            button.setToolTip(tip)
-            button.setStatusTip(tip)
-            button.setAccessibleName(tip)
-            button.clicked.connect(callback)
-        self.start_button.setIcon(QIcon(icons['up']))
-        self.end_button.setIcon(QIcon(icons['down']))
+        self.start_button.setCheckable(True)
+        self.start_button.setIcon(QIcon(icons['unfold']))
+        self.start_button.clicked.connect(self._toggle_execution)
         self.selector = QComboBox(self)
         self.selector.setMinimumContentsLength(12)
         self.selector.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -122,7 +111,6 @@ class ExecutionNavigation(QWidget):
         self.selector.setStatusTip(self.selector.toolTip())
         self.selector.setAccessibleName('Output executions')
         layout.addWidget(self.start_button)
-        layout.addWidget(self.end_button)
         layout.addWidget(self.selector, 1)
         self.selector.currentIndexChanged.connect(self._select_execution)
         self.selector.activated.connect(self._select_execution)
@@ -133,12 +121,14 @@ class ExecutionNavigation(QWidget):
         self.selector.blockSignals(True)
         if index < 0:
             self.selector.clear()
+            self.start_button.setChecked(False)
         else:
             record = self.output.executions[index]
             text = '#{} · {}'.format(index + 1, execution_summary(record))
             if index == self.selector.count():
                 self.selector.addItem(text)
                 self.selector.setCurrentIndex(index)
+                self.start_button.setChecked(False)
             else:
                 self.selector.setItemText(index, text)
         self.selector.blockSignals(False)
@@ -146,13 +136,22 @@ class ExecutionNavigation(QWidget):
 
     def _select_execution(self, index):
         self.output.jump_to_execution(index, end=True)
+        self.start_button.setChecked(False)
+        self._update_buttons()
+
+    def _toggle_execution(self, checked):
+        self.output.jump_to_execution(self.selector.currentIndex(), end=not checked)
         self._update_buttons()
 
     def _update_buttons(self):
         index = self.selector.currentIndex()
         self.selector.setEnabled(bool(self.selector.count()))
         self.start_button.setEnabled(index >= 0)
-        self.end_button.setEnabled(index >= 0)
+        at_start = self.start_button.isChecked()
+        tip = 'Go to the {} of the selected execution'.format('end' if at_start else 'start')
+        self.start_button.setToolTip(tip)
+        self.start_button.setStatusTip(tip)
+        self.start_button.setAccessibleName(tip)
 
 
 class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
