@@ -873,6 +873,58 @@ class ExecutionStopWidgetTests(unittest.TestCase):
         self.assertIs(sys.gettrace(), trace)
         self.assertIs(sys.excepthook, hook)
 
+    def test_notification_nested_run_sees_all_paused_labels_and_stops_only_itself(self):
+        for separate in (False, True):
+            for stop in (False, True):
+                with self.subTest(separate=separate, stop=stop):
+                    self.editor.clear_output()
+                    first = self.editor.out
+                    second = type(first)(settings_dir=self.folder.name) if separate else first
+                    selected = [first]
+                    snapshots, entered = {}, []
+
+                    def inspect(stage):
+                        snapshots[stage] = [output.execution_navigation.selector.itemText(index).split(' · ')[-1]
+                                            for output in (first, second)[:2 if separate else 1]
+                                            for index, record in enumerate(output.executions)
+                                            if record['success'] is None]
+
+                    def from_notification(index):
+                        if index == 1 - int(separate) and not entered:
+                            entered.append(True)
+                            self.execute("inspect_state('third')\n" +
+                                         ("arm_stop(); print('third stop')" if stop else 'third_completed = True'))
+
+                    def middle():
+                        selected[0] = second
+                        try:
+                            self.execute("inspect_state('middle')\nmiddle_completed = True")
+                        finally:
+                            selected[0] = first
+
+                    namespace = self.editor.namespace
+                    namespace.pop('third_completed', None)
+                    namespace.update(inspect_state=inspect, run_middle=middle,
+                                     arm_stop=lambda: QTimer.singleShot(0, self.editor._exec_manager.request_stop))
+                    second.execution_changed.connect(from_notification)
+                    try:
+                        with mock.patch.object(self.editor, 'get_execution_output', side_effect=lambda: selected[0]):
+                            self.execute("run_middle()\ninspect_state('outer')\nouter_completed = True")
+                        self.assertEqual(snapshots['third'], ['Paused…', 'Paused…', 'Running…'])
+                        self.assertEqual(snapshots['middle'], ['Paused…', 'Running…'])
+                        self.assertEqual(snapshots['outer'], ['Running…'])
+                        self.assertTrue(namespace['middle_completed'])
+                        self.assertTrue(namespace['outer_completed'])
+                        self.assertEqual('third_completed' in namespace, not stop)
+                        self.assertEqual(second.executions[-1]['success'], 'stopped' if stop else True)
+                        self.assertEqual(self.editor._presenter._execution_stack, [])
+                    finally:
+                        second.execution_changed.disconnect(from_notification)
+                        if separate:
+                            second.close()
+                            second.deleteLater()
+                            self.app.processEvents()
+
     def test_nested_rows_pause_and_resume_after_completion_stop_error_and_exit(self):
         for outcome in ('complete', 'stop', 'error', 'exit'):
             with self.subTest(outcome=outcome):

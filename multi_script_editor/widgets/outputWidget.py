@@ -398,7 +398,11 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
                 changed.append((output, record))
         if first is not None:
             changed.insert(0, first)
-        # Update every state before notifying slots that may execute another script.
+        # Synchronize existing rows before inserting the new row or notifying reentrant slots.
+        for output, record in reversed(changed):
+            if (not output._discarded and record['generation'] == output._execution_generation
+                    and record['success'] is None):
+                output.execution_navigation._update_execution(record['index'])
         for output, record in changed:
             if (not output._discarded and record['generation'] == output._execution_generation
                     and record['success'] is None):

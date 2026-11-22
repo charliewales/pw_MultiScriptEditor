@@ -63,6 +63,41 @@ class OutputExecutionReentryTests(unittest.TestCase):
                 output.deleteLater()
                 self.app.processEvents()
 
+    def test_clear_and_new_run_from_notification_discards_pending_state_updates(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = outputClass(settings_dir=folder)
+            outer = output.begin_execution(None, 'Outer')
+            cleared = []
+
+            def clear_and_run(index):
+                if index == 1 and not cleared:
+                    cleared.append(True)
+                    output.clear()
+                    fresh = output.begin_execution(None, 'After clear', show_timestamps=False)
+                    self.assertEqual(output.execution_navigation.selector.count(), 1)
+                    self.assertTrue(output.execution_navigation.selector.currentText().endswith(' · Running…'))
+                    output.finish_execution(fresh, None, .01, True)
+
+            output.execution_changed.connect(clear_and_run)
+            errors = []
+            try:
+                with patch('sys.excepthook', side_effect=lambda *args: errors.append(args)):
+                    middle = output.begin_execution(datetime.now(), 'Middle')
+                    output.finish_execution(middle, None, .02, True)
+                    output.finish_execution(outer, None, .03, True)
+                self.assertEqual(errors, [])
+                self.assertEqual(cleared, [True])
+                self.assertEqual(output.toPlainText(), '')
+                self.assertEqual(output.execution_navigation.selector.count(), 1)
+                self.assertTrue(output.execution_navigation.selector.currentText().startswith('#1 · After clear'))
+                self.assertTrue(output.executions[0]['success'])
+                self.assertEqual(output._execution_stack, [])
+            finally:
+                output.execution_changed.disconnect(clear_and_run)
+                output.close()
+                output.deleteLater()
+                self.app.processEvents()
+
     def test_text_changed_reentry_keeps_both_execution_numbers_and_navigation_targets(self):
         with tempfile.TemporaryDirectory() as folder:
             output = outputClass(settings_dir=folder)
