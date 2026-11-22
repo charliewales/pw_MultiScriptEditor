@@ -22,6 +22,7 @@ tests/*
 !tests/test_maximized_startup.py
 !tests/test_execution_stop.py
 !tests/test_execution_timestamp_visibility.py
+!tests/test_per_tab_output.py
 !tests/test_output_execution_controls.py
 !tests/test_outline_parser.py
 .tokensave/

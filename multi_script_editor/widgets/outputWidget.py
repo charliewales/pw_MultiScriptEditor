@@ -254,6 +254,7 @@ class ExecutionNavigation(QWidget):
 class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
     execution_changed = Signal(int)
     stop_requested = Signal()
+    font_size_changed = Signal(int)
 
     def __init__(self, theme='Multi Script Editor', settings_dir=None, stop_button=None):
         self.settings_dir = settings_dir
@@ -318,6 +319,14 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
     def set_active_execution_count(self, count):
         self.stop_button.set_active_count(count)
+
+    def setFontSize(self, size):
+        if size >= 8:
+            prev = self.getFontSize()
+            super().setFontSize(size)
+            new_size = self.getFontSize()
+            if new_size != prev:
+                self.font_size_changed.emit(new_size)
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -389,35 +398,49 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
                 index + 1, tab_label, start.strftime('%H:%M:%S')))
         return record
 
+    @staticmethod
+    def _remove_from_execution_stack(record):
+        stack = record.pop('execution_stack', None)
+        if stack is None:
+            return None
+        for index, (_, active_record) in enumerate(stack):
+            if active_record is record:
+                del stack[index]
+                break
+        return stack
+
     def _update_execution_states(self, stack, first=None):
         changed = []
-        for index, (output, record) in enumerate(stack):
-            paused = index < len(stack) - 1
+        active = [(output, record) for output, record in stack if record['success'] is None]
+        for index, (output, record) in enumerate(active):
+            paused = index < len(active) - 1
             if record['paused'] != paused:
                 record['paused'] = paused
                 changed.append((output, record))
+        first_record = first[1] if first is not None else None
         if first is not None:
             changed.insert(0, first)
         # Synchronize existing rows before inserting the new row or notifying reentrant slots.
         for output, record in reversed(changed):
             if (not output._discarded and record['generation'] == output._execution_generation
-                    and record['success'] is None):
+                    and (record['success'] is None or record is first_record)):
                 output.execution_navigation._update_execution(record['index'])
         for output, record in changed:
             if (not output._discarded and record['generation'] == output._execution_generation
-                    and record['success'] is None):
+                    and (record['success'] is None or record is first_record)):
                 output.execution_changed.emit(record['index'])
 
     def finish_execution(self, record, end, elapsed, success):
+        stack = None
+        notified = False
         try:
-            self._active_execution_count = max(0, self._active_execution_count - 1)
-            if self._discarded:
-                if self._active_execution_count == 0:
-                    self.deleteLater()
+            stack = self._remove_from_execution_stack(record)
+            if self._discarded or record['generation'] != self._execution_generation:
                 return
-            if record['generation'] != self._execution_generation:
-                return
-            record.update(end_time=end, elapsed=elapsed, success=success)
+            record.update(end_time=end, elapsed=elapsed, success=success, paused=False)
+            # Synchronize the finished row before inserting the footer so reentrant
+            # textChanged slots do not observe a completed run still marked Running.
+            self.execution_navigation._update_execution(record['index'])
             block = self.document().lastBlock()
             if record['show_timestamps'] and (end is not None or elapsed is not None):
                 cursor = QTextCursor(block)
@@ -432,19 +455,24 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
                     block = block.previous()
                 cursor = QTextCursor(block)
                 cursor.setKeepPositionOnInsert(True)
-            # textChanged can clear the output while the footer is inserted.
-            if record['generation'] != self._execution_generation:
+            # textChanged can clear or discard the output while the footer is inserted.
+            if self._discarded or record['generation'] != self._execution_generation:
                 return
             record['end'] = cursor
-            self.execution_changed.emit(record['index'])
-        finally:
-            stack = record.pop('execution_stack', None)
             if stack is not None:
-                for index, (_, active_record) in enumerate(stack):
-                    if active_record is record:
-                        del stack[index]
-                        break
+                notified = True
+                self._update_execution_states(stack, first=(self, record))
+            else:
+                self.execution_changed.emit(record['index'])
+        finally:
+            if stack is None:
+                stack = self._remove_from_execution_stack(record)
+            if stack is not None and not notified:
                 self._update_execution_states(stack)
+            # Keep the active execution guard until all reentrant notifications unwind.
+            self._active_execution_count = max(0, self._active_execution_count - 1)
+            if self._discarded and self._active_execution_count == 0:
+                self.deleteLater()
 
     def jump_to_execution(self, index, end=False):
         if not 0 <= index < len(self.executions):

@@ -615,6 +615,23 @@ class ExecutionStopTests(unittest.TestCase):
             self.assertEqual(messages[0].splitlines()[-1], 'ValueError: unrelated Qt error')
             self.assertEqual(messages[0].count('ValueError: unrelated Qt error'), 1)
 
+        # Always verify qt_exception forwards non-stop errors to previous_excepthook
+        # on both Qt5 and Qt6 (Qt6 propagates QTimer callback exceptions directly).
+        forwarded = []
+        direct_error = ValueError('direct hook error')
+        with mock.patch.object(sys, 'excepthook', side_effect=lambda *args: forwarded.append(args)) as hook:
+            namespace = {'sys': sys, 'direct_error': direct_error}
+            result = manager.run_command(
+                'try:\n    raise direct_error\nexcept ValueError:\n    sys.excepthook(*sys.exc_info())',
+                namespace, lambda text: None, lambda: None,
+            )
+            self.assertIs(sys.excepthook, hook)
+        self.assertIs(result, True)
+        self.assertEqual(len(forwarded), 1)
+        self.assertIs(forwarded[0][0], ValueError)
+        self.assertIs(forwarded[0][1], direct_error)
+        self.assertIsNotNone(forwarded[0][2])
+
     def test_qt_swallowed_stop_in_nested_run_leaves_outer_running(self):
         manager = ExecutionManager()
         counts = []
@@ -1027,6 +1044,65 @@ class ExecutionStopWidgetTests(unittest.TestCase):
         self.execute('pass')
         self.assertEqual(len(output.executions), 2)
         self.assertNotIn('Paused', output.execution_navigation.selector.currentText())
+
+    def test_finish_execution_synchronizes_stack_and_labels_before_reentry(self):
+        output = self.editor.out
+        self.editor.recordExecutionTime_act.setChecked(True)
+        nav = output.execution_navigation.selector
+        reentered = []
+        during_third = []
+        on_middle_completed = []
+
+        def on_text_changed():
+            if not reentered and '#2 · ' in output.toPlainText() and 'Elapsed ' in output.toPlainText():
+                reentered.append(True)
+                self.execute("inspect_third()")
+
+        def inspect_third():
+            during_third.extend(
+                (i, rec['success'], rec['paused'], nav.itemText(i))
+                for i, rec in enumerate(output.executions)
+            )
+
+        def on_execution_changed(index):
+            if index == 1 and len(output.executions) > 1 and output.executions[1]['success'] is True:
+                on_middle_completed.append((
+                    output.executions[0]['paused'],
+                    nav.itemText(0),
+                    nav.itemText(1),
+                ))
+
+        self.editor.namespace.update(
+            inspect_third=inspect_third,
+            run_middle=lambda: self.execute("print('middle')"),
+        )
+        output.textChanged.connect(on_text_changed)
+        output.execution_changed.connect(on_execution_changed)
+        try:
+            self.execute("run_middle()\nouter_done = True")
+        finally:
+            output.textChanged.disconnect(on_text_changed)
+            output.execution_changed.disconnect(on_execution_changed)
+
+        self.assertEqual(reentered, [True])
+        self.assertTrue(self.editor.namespace['outer_done'])
+        self.assertEqual(len(during_third), 3)
+        # #1 is paused, #2 is already finished (not paused, not Running), #3 is running.
+        self.assertIsNone(during_third[0][1])
+        self.assertTrue(during_third[0][2])
+        self.assertTrue(during_third[0][3].endswith(' · Paused…'))
+        self.assertTrue(during_third[1][1])
+        self.assertFalse(during_third[1][2])
+        self.assertNotIn('Running…', during_third[1][3])
+        self.assertIn('Elapsed ', during_third[1][3])
+        self.assertIsNone(during_third[2][1])
+        self.assertFalse(during_third[2][2])
+        self.assertTrue(during_third[2][3].endswith(' · Running…'))
+        # When #2 emits completion, outer #1 is already resumed.
+        self.assertTrue(on_middle_completed)
+        self.assertFalse(on_middle_completed[0][0])
+        self.assertTrue(on_middle_completed[0][1].endswith(' · Running…'))
+        self.assertEqual(self.editor._presenter._execution_stack, [])
 
     def test_clear_from_pause_notification_does_not_print_a_stale_header(self):
         output = self.editor.out

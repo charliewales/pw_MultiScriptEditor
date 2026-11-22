@@ -715,21 +715,24 @@ class tabWidgetClass(QTabWidget):
                     menu.addSeparator()
 
         # Tab management actions (available for all tabs)
-        close_action = QAction('Close Tab', self)
+        close_action = QAction('Close Tab', menu)
         close_action.setShortcut('Ctrl+W')
+        close_action.setStatusTip('Close this tab')
         if 'close_tab' in icons:
             close_action.setIcon(QIcon(icons['close_tab']))
         close_action.triggered.connect(lambda checked=False, idx=index: self.closeTab(idx))
         menu.addAction(close_action)
 
         if self.count() > 1:
-            close_others_action = QAction('Close Other Tabs', self)
+            close_others_action = QAction('Close Other Tabs', menu)
+            close_others_action.setStatusTip('Close all tabs except this one')
             if 'close_other_tabs' in icons:
                 close_others_action.setIcon(QIcon(icons['close_other_tabs']))
             close_others_action.triggered.connect(lambda checked=False, idx=index: self.closeOtherTabs(idx))
             menu.addAction(close_others_action)
 
-            close_all_action = QAction('Close All Tabs', self)
+            close_all_action = QAction('Close All Tabs', menu)
+            close_all_action.setStatusTip('Close all open tabs')
             if 'close_all_tabs' in icons:
                 close_all_action.setIcon(QIcon(icons['close_all_tabs']))
             close_all_action.triggered.connect(lambda checked=False: self.closeAllTabs())
@@ -737,22 +740,29 @@ class tabWidgetClass(QTabWidget):
 
         menu.addSeparator()
 
-        del_action = QAction('Delete file', self)
+        del_action = QAction('Delete file', menu)
+        del_action.setStatusTip('Delete the file associated with this tab')
         if 'delete_file' in icons:
             del_action.setIcon(QIcon(icons['delete_file']))
         del_action.triggered.connect(lambda checked=False, idx=index: self.deleteFile(idx))
         menu.addAction(del_action)
 
         dup_title = 'Duplicate file' if has_file else 'Duplicate Tab'
-        dup_action = QAction(dup_title, self)
+        dup_action = QAction(dup_title, menu)
+        dup_action.setStatusTip(
+            'Duplicate this file into a new tab' if has_file else 'Duplicate this tab'
+        )
         if 'duplicate_file' in icons:
             dup_action.setIcon(QIcon(icons['duplicate_file']))
         dup_action.triggered.connect(lambda checked=False, idx=index: self.duplicateTab(idx))
         menu.addAction(dup_action)
 
         ren_title = 'Rename File' if has_file else 'Rename Tab'
-        ren_action = QAction(ren_title, self)
+        ren_action = QAction(ren_title, menu)
         ren_action.setShortcut('Alt+R')
+        ren_action.setStatusTip(
+            'Rename the file associated with this tab' if has_file else 'Rename this tab'
+        )
         if 'rename_file' in icons:
             ren_action.setIcon(QIcon(icons['rename_file']))
         ren_action.triggered.connect(lambda checked=False, idx=index: self.renameTab(idx))
@@ -762,6 +772,7 @@ class tabWidgetClass(QTabWidget):
         if has_file:
             reload_action = QAction('Reload file', menu)
             reload_action.setShortcut('Ctrl+Alt+Shift+L')
+            reload_action.setStatusTip('Reload this file from disk')
             reload_action.setEnabled(os.path.exists(widget.file_path))
             if 'clear' in icons:
                 reload_action.setIcon(QIcon(icons['clear']))
@@ -772,8 +783,9 @@ class tabWidgetClass(QTabWidget):
 
             menu.addSeparator()
 
-            copy_action = QAction('Copy file path', self)
+            copy_action = QAction('Copy file path', menu)
             copy_action.setShortcut('Alt+Shift+C')
+            copy_action.setStatusTip('Copy the full file path to the clipboard')
             if 'copy' in icons:
                 copy_action.setIcon(QIcon(icons['copy']))
             copy_action.triggered.connect(lambda checked=False, idx=index: self.copyFilePath(idx))
@@ -781,6 +793,9 @@ class tabWidgetClass(QTabWidget):
 
 
             compare_menu = menu.addMenu('Compare with...')
+            compare_tip = 'Compare this file with another open tab or file'
+            compare_menu.setStatusTip(compare_tip)
+            compare_menu.menuAction().setStatusTip(compare_tip)
             if 'git_diff' in icons:
                 compare_menu.setIcon(QIcon(icons['git_diff']))
             if hasattr(self.p, 'menubar') and self.p.menubar:
@@ -794,7 +809,8 @@ class tabWidgetClass(QTabWidget):
 
         if hasattr(self.p, 'menubar') and not self.p.menubar.isVisible():
             menu.addSeparator()
-            show_menus_action = QAction("Show menus\tCtrl+Alt+M", self)
+            show_menus_action = QAction("Show menus\tCtrl+Alt+M", menu)
+            show_menus_action.setStatusTip('Show or hide the menu bar')
             if 'menu' in icons:
                 show_menus_action.setIcon(QIcon(icons['menu']))
             if hasattr(self.p, 'toggleMenus_act'):
@@ -808,7 +824,7 @@ class tabWidgetClass(QTabWidget):
             and self.p.perTabOutput_act.isChecked()
         )
         has_dedicated = bool(getattr(widget, 'has_dedicated_output', False))
-        dedicated_output_action = QAction('Dedicated Output Window', self)
+        dedicated_output_action = QAction('Dedicated Output Window', menu)
         dedicated_output_action.setCheckable(True)
         dedicated_output_action.setShortcut('Alt+Shift+D')
         dedicated_output_action.setIcon(
@@ -840,7 +856,10 @@ class tabWidgetClass(QTabWidget):
         dedicated_output_action.setToolTip(dedicated_tip)
         menu.addAction(dedicated_output_action)
 
-        menu.exec_(QCursor.pos())
+        try:
+            menu.exec_(QCursor.pos())
+        finally:
+            menu.deleteLater()
 
     def build_git_menu(self, git_menu, index):
         widget = self.widget(index)

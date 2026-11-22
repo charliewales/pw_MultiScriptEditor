@@ -145,6 +145,8 @@ class scriptEditorClass(QMainWindow):
 
         self.tab.currentChanged.connect(self.statusBar().clearMessage)
         self.tab.currentChanged.connect(self._sync_active_output_for_current_tab)
+        if getattr(self, 'shared_out', None) is not None and hasattr(self.shared_out, 'font_size_changed'):
+            self.shared_out.font_size_changed.connect(self._on_output_font_size_changed)
         self.tab.currentChanged.connect(self.updateStatusBarInfo)
         self.tab.currentChanged.connect(self.updateGitStatusBarInfo)
         self.tab.currentChanged.connect(self._on_tab_changed_sync_explorer)
@@ -230,6 +232,8 @@ class scriptEditorClass(QMainWindow):
             output.set_start_font(out_font_data)
         elif getattr(self, 'shared_out', None) is not None:
             output.setFont(QFont(self.shared_out.font()))
+            output.fs = self.shared_out.getFontSize()
+        output.font_size_changed.connect(self._on_output_font_size_changed)
         output.wordWrap(self.out_wordWrap_act.isChecked())
         output.render_whitespace(self.whitespace_act.isChecked())
         output.execution_navigation.setVisible(
@@ -246,6 +250,19 @@ class scriptEditorClass(QMainWindow):
         )
         self.output_stack.addWidget(output)
         return output
+
+    def _on_output_font_size_changed(self, size):
+        if getattr(self, '_syncing_output_font_size', False):
+            return
+        self._syncing_output_font_size = True
+        try:
+            if getattr(self, '_current_out_font_data', None):
+                self._current_out_font_data['pointSize'] = size
+            for output in self.iter_outputs():
+                if output.getFontSize() != size:
+                    output.setFontSize(size)
+        finally:
+            self._syncing_output_font_size = False
 
     def refresh_tab_output_scope(self, container):
         if container is None:
