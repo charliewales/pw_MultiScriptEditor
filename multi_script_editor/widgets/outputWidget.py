@@ -47,7 +47,7 @@ def execution_summary(record):
     if record['end_time'] is not None:
         parts.append('End ' + record['end_time'].strftime('%H:%M:%S'))
     if record['success'] is None:
-        parts.append('Running…')
+        parts.append('Paused…' if record.get('paused', False) else 'Running…')
     elif record['success'] == 'stopped':
         parts.append('Stopped')
     elif not record['success']:
@@ -274,6 +274,7 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self._highlight_word_cache = None
         self._execution_generation = 0
         self._active_execution_count = 0
+        self._execution_stack = []
         self._discarded = False
         self.executions = []
         self._selection_highlight_timer = QTimer(self)
@@ -367,51 +368,79 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         super().clear()
         self.execution_changed.emit(-1)
 
-    def begin_execution(self, start, tab_label, show_timestamps=True):
+    def begin_execution(self, start, tab_label, show_timestamps=True, execution_stack=None):
         self._active_execution_count += 1
         index = len(self.executions)
         cursor = QTextCursor(self.document().lastBlock())
         cursor.setKeepPositionOnInsert(True)
         # Register first: textChanged handlers can start another execution.
-        record = dict(generation=self._execution_generation, index=index,
+        stack = self._execution_stack if execution_stack is None else execution_stack
+        record = dict(generation=self._execution_generation, index=index, paused=False,
+                      execution_stack=stack,
                       start=cursor, end=None, start_chars=self.document().characterCount(),
                       time=start, end_time=None, elapsed=None, success=None,
                       tab_label=tab_label, show_timestamps=show_timestamps)
         self.executions.append(record)
-        self.execution_changed.emit(record['index'])
-        if show_timestamps and start is not None:
+        stack.append((self, record))
+        self._update_execution_states(stack, first=(self, record))
+        if (show_timestamps and start is not None and not self._discarded
+                and record['generation'] == self._execution_generation):
             self.showMessage('#{} · {} · Start {}'.format(
                 index + 1, tab_label, start.strftime('%H:%M:%S')))
         return record
 
+    def _update_execution_states(self, stack, first=None):
+        changed = []
+        for index, (output, record) in enumerate(stack):
+            paused = index < len(stack) - 1
+            if record['paused'] != paused:
+                record['paused'] = paused
+                changed.append((output, record))
+        if first is not None:
+            changed.insert(0, first)
+        # Update every state before notifying slots that may execute another script.
+        for output, record in changed:
+            if (not output._discarded and record['generation'] == output._execution_generation
+                    and record['success'] is None):
+                output.execution_changed.emit(record['index'])
+
     def finish_execution(self, record, end, elapsed, success):
-        self._active_execution_count = max(0, self._active_execution_count - 1)
-        if self._discarded:
-            if self._active_execution_count == 0:
-                self.deleteLater()
-            return
-        if record['generation'] != self._execution_generation:
-            return
-        record.update(end_time=end, elapsed=elapsed, success=success)
-        block = self.document().lastBlock()
-        if record['show_timestamps'] and (end is not None or elapsed is not None):
-            cursor = QTextCursor(block)
-            cursor.setKeepPositionOnInsert(True)
-            self.showMessage('#{} · {}\n'.format(record['index'] + 1, execution_summary(record)))
-        elif self.document().characterCount() <= record.get('start_chars', 0):
-            # Silent runs with hidden timestamps and disabled code echo produce no output block.
-            record['start'] = None
-            cursor = None
-        else:
-            if not block.text() and block.previous().isValid():
-                block = block.previous()
-            cursor = QTextCursor(block)
-            cursor.setKeepPositionOnInsert(True)
-        # textChanged can clear the output while the footer is inserted.
-        if record['generation'] != self._execution_generation:
-            return
-        record['end'] = cursor
-        self.execution_changed.emit(record['index'])
+        try:
+            self._active_execution_count = max(0, self._active_execution_count - 1)
+            if self._discarded:
+                if self._active_execution_count == 0:
+                    self.deleteLater()
+                return
+            if record['generation'] != self._execution_generation:
+                return
+            record.update(end_time=end, elapsed=elapsed, success=success)
+            block = self.document().lastBlock()
+            if record['show_timestamps'] and (end is not None or elapsed is not None):
+                cursor = QTextCursor(block)
+                cursor.setKeepPositionOnInsert(True)
+                self.showMessage('#{} · {}\n'.format(record['index'] + 1, execution_summary(record)))
+            elif self.document().characterCount() <= record.get('start_chars', 0):
+                # Silent runs with hidden timestamps and disabled code echo produce no output block.
+                record['start'] = None
+                cursor = None
+            else:
+                if not block.text() and block.previous().isValid():
+                    block = block.previous()
+                cursor = QTextCursor(block)
+                cursor.setKeepPositionOnInsert(True)
+            # textChanged can clear the output while the footer is inserted.
+            if record['generation'] != self._execution_generation:
+                return
+            record['end'] = cursor
+            self.execution_changed.emit(record['index'])
+        finally:
+            stack = record.pop('execution_stack', None)
+            if stack is not None:
+                for index, (_, active_record) in enumerate(stack):
+                    if active_record is record:
+                        del stack[index]
+                        break
+                self._update_execution_states(stack)
 
     def jump_to_execution(self, index, end=False):
         if not 0 <= index < len(self.executions):

@@ -6,6 +6,7 @@ import tempfile
 import time
 import unittest
 from contextlib import nullcontext
+from datetime import datetime
 from threading import Thread, get_ident
 from unittest import mock
 from pathlib import Path
@@ -871,6 +872,114 @@ class ExecutionStopWidgetTests(unittest.TestCase):
         self.assertIs(sys.stdout, stdout)
         self.assertIs(sys.gettrace(), trace)
         self.assertIs(sys.excepthook, hook)
+
+    def test_nested_rows_pause_and_resume_after_completion_stop_error_and_exit(self):
+        for outcome in ('complete', 'stop', 'error', 'exit'):
+            with self.subTest(outcome=outcome):
+                self.editor.clear_output()
+                output = self.editor.out
+                snapshots, counts = {}, []
+                manager = self.editor._exec_manager
+                manager.active_count_changed.connect(counts.append)
+
+                def inspect(stage):
+                    nav = output.execution_navigation.selector
+                    snapshots[stage] = [nav.itemText(index).split(' · ')[-1]
+                                        for index, record in enumerate(output.executions)
+                                        if record['success'] is None]
+
+                endings = dict(complete='pass', error="raise ValueError('inner failure')",
+                               exit='raise SystemExit()', stop="arm_stop(); print('stop checkpoint')")
+                namespace = self.editor.namespace
+                namespace.update(inspect_state=inspect,
+                                 arm_stop=lambda: QTimer.singleShot(0, manager.request_stop))
+                namespace['run_inner'] = lambda: self.execute("inspect_state('inner')\n" + endings[outcome])
+                namespace['run_middle'] = lambda: self.execute(
+                    "inspect_state('middle')\nrun_inner()\ninspect_state('middle resumed')")
+                try:
+                    with mock.patch.object(self.editor, 'close') as close:
+                        self.execute("inspect_state('outer')\nrun_middle()\ninspect_state('outer resumed')")
+                    self.assertEqual(close.call_count, int(outcome == 'exit'))
+                finally:
+                    manager.active_count_changed.disconnect(counts.append)
+                self.assertEqual(snapshots, {
+                    'outer': ['Running…'], 'middle': ['Paused…', 'Running…'],
+                    'inner': ['Paused…', 'Paused…', 'Running…'],
+                    'middle resumed': ['Paused…', 'Running…'], 'outer resumed': ['Running…']})
+                self.assertEqual(counts, [1, 2, 3, 2, 1, 0])
+                self.assertEqual(output.executions[2]['success'],
+                                 'stopped' if outcome == 'stop' else outcome != 'error')
+                self.assertEqual(self.editor._presenter._execution_stack, [])
+
+    def test_nested_states_are_shared_across_outputs_and_restore_after_stop(self):
+        first = self.editor.out
+        second = type(first)(settings_dir=self.folder.name)
+        selected = [first]
+        snapshots = []
+
+        def inspect():
+            snapshots.append((first.execution_navigation.selector.itemText(0),
+                              second.execution_navigation.selector.itemText(0)))
+
+        def nested():
+            selected[0] = second
+            try:
+                self.execute("inspect_state()\narm_stop(); print('inner')")
+            finally:
+                selected[0] = first
+
+        self.editor.namespace.update(inspect_state=inspect, run_inner=nested,
+                                     arm_stop=lambda: QTimer.singleShot(0, self.editor._exec_manager.request_stop))
+        try:
+            with mock.patch.object(self.editor, 'get_execution_output', side_effect=lambda: selected[0]):
+                self.execute('run_inner()\ninspect_state()')
+            self.assertTrue(snapshots[0][0].endswith(' · Paused…'))
+            self.assertTrue(snapshots[0][1].endswith(' · Running…'))
+            self.assertTrue(snapshots[1][0].endswith(' · Running…'))
+            self.assertTrue(snapshots[1][1].endswith(' · Stopped'))
+            self.assertEqual(self.editor._presenter._execution_stack, [])
+        finally:
+            second.close()
+            second.deleteLater()
+            self.app.processEvents()
+
+    def test_clear_during_nested_run_does_not_restore_stale_rows(self):
+        output = self.editor.out
+        self.editor.namespace.update(clear_running_output=output.clear,
+                                     run_after_clear=lambda: self.execute('pass'))
+        self.editor.namespace['run_inner'] = lambda: self.execute(
+            'clear_running_output()\nrun_after_clear()')
+        self.execute('run_inner()')
+        self.assertEqual(len(output.executions), 1)
+        self.assertEqual(output.execution_navigation.selector.count(), 1)
+        self.assertTrue(output.executions[0]['success'])
+        self.assertEqual(self.editor._presenter._execution_stack, [])
+        self.execute('pass')
+        self.assertEqual(len(output.executions), 2)
+        self.assertNotIn('Paused', output.execution_navigation.selector.currentText())
+
+    def test_clear_from_pause_notification_does_not_print_a_stale_header(self):
+        output = self.editor.out
+        outer = output.begin_execution(None, 'Outer')
+        cleared = []
+
+        def clear_when_paused(index):
+            if index == 0 and output.executions and output.executions[0]['paused']:
+                cleared.append(True)
+                output.clear()
+
+        output.execution_changed.connect(clear_when_paused)
+        try:
+            now = datetime.now()
+            inner = output.begin_execution(now, 'Inner')
+            self.assertEqual(cleared, [True])
+            self.assertEqual(output.toPlainText(), '')
+            output.finish_execution(inner, now, .01, True)
+            output.finish_execution(outer, now, .02, True)
+            self.assertEqual(output.execution_navigation.selector.count(), 0)
+            self.assertEqual(output._execution_stack, [])
+        finally:
+            output.execution_changed.disconnect(clear_when_paused)
 
     def test_prints_repaint_and_stop_while_large_loop_is_running(self):
         self.editor.show()

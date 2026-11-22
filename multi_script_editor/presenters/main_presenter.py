@@ -21,6 +21,7 @@ class MainPresenter:
     def __init__(self, view, execution_manager):
         self.view = view
         self.execution_manager = execution_manager
+        self._execution_stack = []
         self.settings_model = SettingsModel(owner=view)
         self.session_model = SessionModel(settings_dir=self.settings_model.settings_dir)
         self.autocomplete_provider = AutocompleteProvider()
@@ -117,7 +118,8 @@ class MainPresenter:
         show_timestamps = self.view.recordExecutionTime_act.isChecked()
         start = datetime.now()
         tab_label = self.view.tab.tabText(self.view.tab.currentIndex())
-        record = output.begin_execution(start, tab_label, show_timestamps=show_timestamps)
+        record = output.begin_execution(start, tab_label, show_timestamps=show_timestamps,
+                                        execution_stack=self._execution_stack)
         if self.view.echo_code_act.isChecked():
             output.showMessage(command)
 
