@@ -464,51 +464,65 @@ class AutocompleteProvider:
                             pass
                 continue
             # Read later literal updates in the same scope without calling user code.
-            container = stmt.parent
-            if container is not None and container.type == 'simple_stmt':
+            is_bare_name = tree_name.parent is None or tree_name.parent.type != 'trailer'
+            container = stmt.parent if is_bare_name else None
+            if container is not None and container.type in ('simple_stmt', 'error_node'):
                 container = container.parent
             for sibling in getattr(container, 'children', ()):
-                if not (stmt.end_pos <= sibling.start_pos < (line, receiver_end)):
+                if sibling.end_pos <= stmt.end_pos or sibling.start_pos >= (line, receiver_end):
                     continue
                 # Parso already parsed the document; reject unrelated statements cheaply.
-                candidates = sibling.children if sibling.type == 'simple_stmt' else (sibling,)
-                relevant = False
+                if sibling.type == 'simple_stmt':
+                    candidates = sibling.children
+                elif sibling.type == 'error_node':
+                    # Only inspect completed semicolon-delimited prefix statements
+                    # so inner/nested expressions inside error_node cannot leak.
+                    candidates = []
+                    children = sibling.children
+                    for idx in range(0, len(children) - 1, 2):
+                        sep = children[idx + 1]
+                        if sep.type != 'operator' or sep.value != ';':
+                            break
+                        candidates.append(children[idx])
+                else:
+                    candidates = (sibling,)
                 for candidate in candidates:
+                    if candidate.type != 'atom_expr':
+                        continue
+                    if not (stmt.end_pos <= candidate.start_pos < (line, receiver_end)):
+                        continue
                     first = candidate.get_first_leaf()
-                    if first.value != tree_name.value:
+                    if first is None or first.value != tree_name.value:
                         continue
                     dot = first.get_next_leaf()
                     method = dot.get_next_leaf() if dot is not None else None
-                    if dot is not None and dot.value == '.' and method is not None and method.value == 'update':
-                        relevant = True
-                        break
-                if not relevant:
-                    continue
-                try:
-                    statements = ast.parse(sibling.get_code(include_prefix=False)).body
-                except (SyntaxError, ValueError):
-                    continue
-                for update in statements:
-                    call = update.value if isinstance(update, ast.Expr) else None
-                    if not (isinstance(call, ast.Call)
-                            and isinstance(call.func, ast.Attribute)
-                            and call.func.attr == 'update'
-                            and isinstance(call.func.value, ast.Name)
-                            and call.func.value.id == tree_name.value):
+                    if dot is None or dot.value != '.' or method is None or method.value != 'update':
                         continue
-                    keys.extend(kw.arg for kw in call.keywords if kw.arg)
-                    for arg in call.args:
-                        try:
-                            mapping = ast.literal_eval(arg)
-                        except (ValueError, TypeError):
+                    try:
+                        statements = ast.parse(candidate.get_code(include_prefix=False)).body
+                    except (SyntaxError, ValueError):
+                        continue
+                    for update in statements:
+                        call = update.value if isinstance(update, ast.Expr) else None
+                        if not (isinstance(call, ast.Call)
+                                and isinstance(call.func, ast.Attribute)
+                                and call.func.attr == 'update'
+                                and isinstance(call.func.value, ast.Name)
+                                and call.func.value.id == tree_name.value):
                             continue
-                        if isinstance(mapping, dict):
-                            keys.extend(key for key in mapping if isinstance(key, str))
-                        elif isinstance(mapping, (list, tuple)):
-                            if all(isinstance(pair, (list, tuple)) and len(pair) == 2
-                                   for pair in mapping):
-                                keys.extend(pair[0] for pair in mapping
-                                            if isinstance(pair[0], str))
+                        keys.extend(kw.arg for kw in call.keywords if kw.arg)
+                        for arg in call.args:
+                            try:
+                                mapping = ast.literal_eval(arg)
+                            except (ValueError, TypeError):
+                                continue
+                            if isinstance(mapping, dict):
+                                keys.extend(key for key in mapping if isinstance(key, str))
+                            elif isinstance(mapping, (list, tuple)):
+                                if all(isinstance(pair, (list, tuple)) and len(pair) == 2
+                                       for pair in mapping):
+                                    keys.extend(pair[0] for pair in mapping
+                                                if isinstance(pair[0], str))
             stmt_code = stmt.get_code(include_prefix=False)
             if stmt.type == 'param':
                 stmt_code = stmt_code.rstrip().rstrip(',')
