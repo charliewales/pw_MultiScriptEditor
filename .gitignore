@@ -17,6 +17,7 @@ AGENTS.md
 CLAUDE.md
 .claude/
 tests/*
+!tests/test_host_theme_startup.py
 !tests/test_output_execution_reentry.py
 !tests/test_maximized_startup.py
 !tests/test_execution_stop.py

@@ -930,6 +930,8 @@ class scriptEditorClass(QMainWindow):
             editor.unfold_current()
 
     def applyTheme(self, name):
+        # Resolve inherited host styles before installing our own QSS (Qt5).
+        self.ensurePolished()
         colors = design.getColors(name, owner=self).copy()
         qss = design.applyColorToMainStyle(colors)
         self._current_editor_style_cache = qss
