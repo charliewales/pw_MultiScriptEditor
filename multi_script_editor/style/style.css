@@ -46,7 +46,8 @@ QSplitter::handle:pressed {
 }
 /**************TOOLBAR*************/
 
-QToolBar QToolButton
+QToolBar QToolButton,
+QToolBar QToolButton:disabled
 {
     background: transparent;
     border: none;
