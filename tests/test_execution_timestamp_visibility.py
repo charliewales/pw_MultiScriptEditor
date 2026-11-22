@@ -30,6 +30,8 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
     def tearDown(self):
         for index in range(self.editor.tab.count()):
             self.editor.tab.widget(index).edit.document().setModified(False)
+        self.editor.autosave_timer.stop()
+        self.editor.session_save_timer.stop()
         self.editor.close()
         self.editor.saveSession = lambda *args, **kwargs: None
         self.editor.deleteLater()
@@ -38,6 +40,133 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
 
     def execute(self, command):
         self.editor.execute_command_requested.emit(command, False, False)
+
+    def test_queries_toggle_between_result_bounds_without_history(self):
+        self.editor.echo_code_act.setChecked(False)
+        self.editor.namespace['query_target'] = [101, 202]
+        edit = self.editor.tab.currentWidget().edit
+        edit.setPlainText('query_target')
+        edit.selectAll()
+        output = self.editor.out
+        nav = output.execution_navigation
+        for action in (self.editor.dir_act, self.editor.help_act, self.editor.print_act, self.editor.type_act):
+            with self.subTest(action=action.text()):
+                output.clear()
+                output.showMessage('previous output')
+                start = output.document().lastBlock().blockNumber()
+                action.trigger()
+                block = output.document().lastBlock()
+                while not block.text() and block.previous().blockNumber() >= start:
+                    block = block.previous()
+                end = block.blockNumber()
+                self.assertTrue(nav.start_button.isEnabled())
+                self.assertEqual(nav.start_button.isChecked(), action is self.editor.help_act)
+                if nav.start_button.isChecked():
+                    nav.start_button.click()
+                    self.assertEqual(output.textCursor().blockNumber(), end)
+                nav.start_button.click()
+                self.assertEqual(output.textCursor().blockNumber(), start)
+                self.assertFalse(output.textCursor().hasSelection())
+                nav.start_button.click()
+                self.assertEqual(output.textCursor().blockNumber(), end)
+                output.showMessage('unrelated later output')
+                nav.start_button.click()
+                nav.start_button.click()
+                self.assertEqual(output.textCursor().blockNumber(), end)
+                self.assertEqual(output.executions, [])
+                self.assertEqual(nav.selector.count(), 0)
+
+    def test_empty_print_query_still_has_a_safe_navigation_range(self):
+        self.editor.echo_code_act.setChecked(False)
+        self.editor.namespace['empty_query'] = ''
+        edit = self.editor.tab.currentWidget().edit
+        edit.setPlainText('empty_query')
+        edit.selectAll()
+        self.editor.print_act.trigger()
+        nav = self.editor.output_navigation
+        self.assertTrue(nav.start_button.isEnabled())
+        nav.start_button.click()
+        self.assertEqual(self.editor.out.textCursor().blockNumber(), 0)
+        nav.start_button.click()
+        self.assertEqual(self.editor.out.textCursor().blockNumber(), 0)
+        self.assertEqual(self.editor.out.executions, [])
+
+    def test_query_navigation_returns_to_selected_execution_and_clears(self):
+        self.editor.echo_code_act.setChecked(False)
+        self.execute("print('recorded')")
+        output = self.editor.out
+        record = output.executions[0]
+        edit = self.editor.tab.currentWidget().edit
+        edit.setPlainText('list')
+        edit.selectAll()
+        self.editor.help_act.trigger()
+        nav = output.execution_navigation
+        self.assertEqual(len(output.executions), 1)
+        self.assertEqual(nav.selector.count(), 1)
+        self.assertEqual(nav.selector.currentIndex(), -1)
+        self.assertIn('query', nav.start_button.statusTip())
+        nav.selector.setCurrentIndex(0)
+        self.assertEqual(output.textCursor().blockNumber(), record['end'].blockNumber())
+        nav.start_button.click()
+        self.assertEqual(output.textCursor().blockNumber(), record['start'].blockNumber())
+        self.assertNotIn('query', nav.start_button.statusTip())
+        self.editor.help_act.trigger()
+        self.execute("print('new execution')")
+        nav.start_button.click()
+        self.assertEqual(output.textCursor().blockNumber(), output.executions[1]['start'].blockNumber())
+        output.clear()
+        self.assertFalse(nav.start_button.isEnabled())
+        self.assertFalse(nav.start_button.isChecked())
+        self.assertEqual(nav.selector.count(), 0)
+
+    def test_help_scrolls_to_first_result_line_with_previous_output_and_code_echo(self):
+        self.editor.show()
+        self.editor.out.resize(850, 300)
+        self.app.processEvents()
+        self.editor.recordExecutionTime_act.setChecked(True)
+        self.editor.echo_code_act.setChecked(True)
+        self.editor.namespace['help_target'] = list
+        edit = self.editor.tab.currentWidget().edit
+        edit.setPlainText('help_target')
+        edit.selectAll()
+        output = self.editor.out
+        output.showMessage('\n'.join('previous {}'.format(index) for index in range(150)))
+        first_result = output.document().lastBlock().blockNumber() + 1
+        self.editor.help_act.trigger()
+        self.app.processEvents()
+        self.assertEqual(output.textCursor().blockNumber(), first_result)
+        self.assertTrue(output.textCursor().block().text().startswith('Help on class list'))
+        self.assertFalse(output.textCursor().hasSelection())
+        self.assertEqual(output.textCursor().selectedText(), '')
+        self.assertTrue(output.viewport().rect().contains(output.cursorRect().topLeft()))
+        self.assertGreater(output.document().blockCount(), first_result + 40)
+        self.assertLess(output.verticalScrollBar().value(), output.verticalScrollBar().maximum())
+        self.assertEqual(output.executions, [])
+        self.assertEqual(output.execution_navigation.selector.count(), 0)
+        self.editor.print_act.trigger()
+        self.assertEqual(output.textCursor().blockNumber(), output.document().lastBlock().blockNumber())
+
+    def test_help_does_not_restore_a_position_discarded_by_output_clear(self):
+        output = self.editor.out
+
+        def clearing_help(value):
+            print('obsolete help header')
+            output.clear()
+            for index in range(80):
+                print('after clear {}'.format(index))
+
+        self.editor.namespace.update(help=clearing_help, help_target=list)
+        edit = self.editor.tab.currentWidget().edit
+        edit.setPlainText('help_target')
+        edit.selectAll()
+        try:
+            self.editor.help_act.trigger()
+            self.assertNotIn('obsolete help header', output.toPlainText())
+            self.assertIn('after clear 79', output.toPlainText())
+            self.assertEqual(output.textCursor().blockNumber(), output.document().lastBlock().blockNumber())
+            self.assertEqual(output.executions, [])
+        finally:
+            self.editor.namespace.pop('help', None)
 
     def test_run_query_actions_keep_results_without_clocks_history_or_clearing(self):
         self.editor.recordExecutionTime_act.setChecked(True)

@@ -121,6 +121,7 @@ class ExecutionNavigation(QWidget):
     def __init__(self, output):
         super().__init__(output)
         self.output = output
+        self._query_range = None
         layout = QHBoxLayout(self)
         layout.setContentsMargins(6, 3, 6, 3)
         self.start_button = QToolButton(self)
@@ -218,11 +219,13 @@ class ExecutionNavigation(QWidget):
         self.selector.blockSignals(True)
         if index < 0:
             self.selector.clear()
+            self._query_range = None
             self.start_button.setChecked(False)
         else:
             record = self.output.executions[index]
             text = '#{} · {}'.format(index + 1, execution_summary(record))
             if index == self.selector.count():
+                self._query_range = None
                 self.selector.addItem(text)
                 self.selector.setCurrentIndex(index)
                 self.start_button.setChecked(False)
@@ -232,20 +235,39 @@ class ExecutionNavigation(QWidget):
         self._update_buttons()
 
     def _select_execution(self, index):
+        self._query_range = None
         self.output.jump_to_execution(index, end=True)
         self.start_button.setChecked(False)
         self._update_buttons()
 
+    def set_query_range(self, start, end, at_start=False):
+        self._query_range = (QTextCursor(start), QTextCursor(end))
+        for cursor in self._query_range:
+            cursor.clearSelection()
+            cursor.setKeepPositionOnInsert(True)
+        blocked = self.selector.blockSignals(True)
+        self.selector.setCurrentIndex(-1)
+        self.selector.blockSignals(blocked)
+        self.start_button.setChecked(at_start)
+        self._update_buttons()
+
     def _toggle_execution(self, checked):
-        self.output.jump_to_execution(self.selector.currentIndex(), end=not checked)
+        if self._query_range is not None:
+            cursor = QTextCursor(self._query_range[0 if checked else 1])
+            cursor.clearSelection()
+            self.output.setTextCursor(cursor)
+            self.output.ensureCursorVisible()
+        else:
+            self.output.jump_to_execution(self.selector.currentIndex(), end=not checked)
         self._update_buttons()
 
     def _update_buttons(self):
         index = self.selector.currentIndex()
         self.selector.setEnabled(bool(self.selector.count()))
-        self.start_button.setEnabled(index >= 0)
+        self.start_button.setEnabled(index >= 0 or self._query_range is not None)
         at_start = self.start_button.isChecked()
-        tip = 'Go to the {} of the selected execution'.format('end' if at_start else 'start')
+        target = 'latest query output' if self._query_range is not None else 'selected execution'
+        tip = 'Go to the {} of the {}'.format('end' if at_start else 'start', target)
         self.start_button.setToolTip(tip)
         self.start_button.setStatusTip(tip)
         self.start_button.setAccessibleName(tip)

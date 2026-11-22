@@ -15,6 +15,7 @@ from core.autocomplete_provider import (
 from core.linter_provider import LinterProvider
 from core.autocomplete_process import AutocompleteProcess
 from multi_script_editor import managers
+from vendor.Qt.QtGui import QTextCursor
 from vendor.Qt.QtWidgets import QApplication
 
 class MainPresenter:
@@ -30,7 +31,8 @@ class MainPresenter:
         # Connect view signals to presenter slots
         self.view.execute_command_requested.connect(self.handle_execute_command)
         self.view.query_command_requested.connect(
-            lambda command: self.handle_execute_command(command, record_execution=False))
+            lambda command: self.handle_execute_command(
+                command, record_execution=False, scroll_to_start=command.startswith('help(')))
         if hasattr(self.view, 'stop_button'):
             self.view.stop_button.clicked.connect(self.execution_manager.request_stop)
             self.execution_manager.active_count_changed.connect(
@@ -100,7 +102,8 @@ class MainPresenter:
         symbols = OutlineParser.parse(code, ext, tree=tree)
         self.view.set_outline_symbols(symbols, ext)
 
-    def handle_execute_command(self, command, echo_command=False, clear_history=False, *, record_execution=True):
+    def handle_execute_command(self, command, echo_command=False, clear_history=False, *,
+                               record_execution=True, scroll_to_start=False):
         """
         Handles the execution of a command triggered from the View.
         """
@@ -129,7 +132,15 @@ class MainPresenter:
 
         namespace = self.view.get_namespace()
 
+        first_output = None
+        output_generation = None
+
         def output_callback(text):
+            nonlocal first_output, output_generation
+            if not record_execution and first_output is None and not output._discarded:
+                first_output = QTextCursor(output.document().lastBlock())
+                first_output.setKeepPositionOnInsert(True)
+                output_generation = output._execution_generation
             output.showMessage(text)
 
         close_requested = False
@@ -150,6 +161,19 @@ class MainPresenter:
                 elapsed = time.perf_counter() - clock_start
                 end = datetime.now()
                 output.finish_execution(record, end, elapsed, success)
+            if (first_output is not None and not first_output.isNull() and not output._discarded
+                    and output_generation == output._execution_generation):
+                first_output.clearSelection()
+                block = output.document().lastBlock()
+                while (not block.text() and block.previous().isValid()
+                       and block.previous().position() >= first_output.position()):
+                    block = block.previous()
+                output.execution_navigation.set_query_range(
+                    first_output, QTextCursor(block), at_start=scroll_to_start)
+                if (scroll_to_start and not output._discarded
+                        and output_generation == output._execution_generation):
+                    output.setTextCursor(first_output)
+                    output.ensureCursorVisible()
             if close_requested:
                 self.view.close()
 
