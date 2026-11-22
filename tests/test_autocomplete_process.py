@@ -6,6 +6,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
@@ -201,6 +202,29 @@ class AutocompleteProcessTests(unittest.TestCase):
             QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
             self.pump(.4)
             self.assertFalse(self.edit.completer.isVisible())
+
+    def test_get_receiver_subclass_and_live_rejection(self):
+        for namespace, source in (
+            ({'obj': SimpleNamespace(data={'alpha': 1}), 'data': []}, 'obj.data.get('),
+            ({}, 'from collections import defaultdict\nconfig = defaultdict(int, alpha=1)\nconfig.get('),
+            ({}, "class Custom(dict):\n    pass\nconfig = Custom(alpha=1)\nconfig.get("),
+        ):
+            self.window.namespace = namespace
+            self.prepare(source)
+            QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+            self.until(lambda: self.edit.completer.isVisible())
+            self.assertIn('alpha', self.edit.completer.item(0).text())
+        for namespace, source in (
+            ({'config': []}, "config = {'alpha': 1}\nconfig.get("),
+            ({'obj': SimpleNamespace(data=[]), 'data': {'alpha': 1}}, 'obj.data.get('),
+        ):
+            self.window.namespace = namespace
+            self.prepare(source)
+            with patch.object(AutocompleteProcess, 'submit') as submit:
+                QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+                self.pump(.4)
+                submit.assert_not_called()
+                self.assertFalse(self.edit.completer.isVisible())
 
     def test_filter_cost_does_not_grow_with_document_lines(self):
         for lines in (1000, 5000, 15000):

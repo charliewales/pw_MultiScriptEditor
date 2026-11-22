@@ -162,6 +162,8 @@ class MainPresenter:
 
         self.cancel_autocomplete()
         local = self.autocomplete_provider.get_completions(**arguments, runtime_only=True)
+        if local is None:
+            return []
         if local:
             return local
 

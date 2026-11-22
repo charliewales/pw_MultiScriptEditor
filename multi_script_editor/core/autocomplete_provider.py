@@ -177,21 +177,53 @@ class AutocompleteProvider:
         key_call = re.search(r'''\.get\(\s*(?:['"][^'"\n]*)?$''', before)
         if key_call:
             receiver = before[:key_call.start()]
-            name = re.search(r'\b([A-Za-z_]\w*)$', receiver)
-            live = name and namespace and name.group(1) in namespace
-            is_dict = isinstance(namespace[name.group(1)], dict) if live else False
+            name = re.search(r'\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)$', receiver)
+            parts = name.group(1).split('.') if name else []
+            live = bool(parts and namespace and parts[0] in namespace)
+            value = namespace[parts[0]] if live else None
+            if live:
+                try:
+                    for part in parts[1:]:
+                        value = vars(value)[part]
+                except (KeyError, TypeError):
+                    return None if runtime_only else []
+            is_dict = isinstance(value, dict) if live else False
+            if live and not is_dict:
+                return None if runtime_only else []
             if not live and not runtime_only:
                 try:
                     inferred = self._get_jedi().Script(code=text).infer(
                         line=line, column=key_call.start())
                     is_dict = bool(inferred) and all(
-                        item.full_name == 'builtins.dict' for item in inferred)
+                        any(base.py__name__() == 'dict'
+                            and base.get_qualified_names() == ('dict',)
+                            for value in item._name.infer()
+                            for base in value.py__class__().py__mro__())
+                        for item in inferred)
                 except Exception:
                     is_dict = False
             if not is_dict:
                 return []
-            # Analyze the equivalent subscript without executing the method.
             argument = before[key_call.start():].split('(', 1)[1].lstrip()
+            keys = list(dict.keys(value)) if live else None
+            if keys is None and name:
+                try:
+                    for statement in ast.parse('\n'.join(lines[:line - 1])).body:
+                        if (isinstance(statement, ast.Assign)
+                                and any(isinstance(target, ast.Name) and target.id == name.group(1)
+                                        for target in statement.targets)
+                                and isinstance(statement.value, ast.Call)):
+                            keys = [kw.arg for kw in statement.value.keywords if kw.arg]
+                except SyntaxError:
+                    pass
+            if keys is not None:
+                quote = argument[:1] or ("'" if prefer_single_quotes else '"')
+                prefix = argument[1:] if argument else ''
+                return [CompletionItem(
+                    quote + key + quote, (quote if not argument else '') + key[len(prefix):] + quote,
+                    'string', prefix_length=len(prefix))
+                    for key in keys if isinstance(key, str) and key.startswith(prefix)]
+            # Analyze the equivalent subscript without executing the method.
             replacement = '[' + argument
             lines[line - 1] = before[:key_call.start()] + replacement
             text = '\n'.join(lines[:line])
