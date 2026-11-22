@@ -470,6 +470,20 @@ class AutocompleteProvider:
             for sibling in getattr(container, 'children', ()):
                 if not (stmt.end_pos <= sibling.start_pos < (line, receiver_end)):
                     continue
+                # Parso already parsed the document; reject unrelated statements cheaply.
+                candidates = sibling.children if sibling.type == 'simple_stmt' else (sibling,)
+                relevant = False
+                for candidate in candidates:
+                    first = candidate.get_first_leaf()
+                    if first.value != tree_name.value:
+                        continue
+                    dot = first.get_next_leaf()
+                    method = dot.get_next_leaf() if dot is not None else None
+                    if dot is not None and dot.value == '.' and method is not None and method.value == 'update':
+                        relevant = True
+                        break
+                if not relevant:
+                    continue
                 try:
                     statements = ast.parse(sibling.get_code(include_prefix=False)).body
                 except (SyntaxError, ValueError):
@@ -490,6 +504,11 @@ class AutocompleteProvider:
                             continue
                         if isinstance(mapping, dict):
                             keys.extend(key for key in mapping if isinstance(key, str))
+                        elif isinstance(mapping, (list, tuple)):
+                            if all(isinstance(pair, (list, tuple)) and len(pair) == 2
+                                   for pair in mapping):
+                                keys.extend(pair[0] for pair in mapping
+                                            if isinstance(pair[0], str))
             stmt_code = stmt.get_code(include_prefix=False)
             if stmt.type == 'param':
                 stmt_code = stmt_code.rstrip().rstrip(',')

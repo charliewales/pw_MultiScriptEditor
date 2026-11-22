@@ -402,7 +402,10 @@ class AutocompleteProcessTests(unittest.TestCase):
     def test_get_static_update_keys(self):
         self.window.namespace = {}
         for constructor in ('dict(alpha=1)', "{'alpha': 1}"):
-            for update in ("config.update({'beta': 2})", 'config.update(beta=2)'):
+            for update in ("config.update({'beta': 2})", 'config.update(beta=2)',
+                           "config.update([('beta', 2)])",
+                           "config.update([['beta', 2]])",
+                           "unrelated = 1; config.update([('beta', 2)])"):
                 self.prepare('config = ' + constructor + '\n' + update + '\nconfig.get(')
                 QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
                 self.until(lambda: self.edit.completer.isVisible())
