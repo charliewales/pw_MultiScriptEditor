@@ -263,6 +263,16 @@ class AutocompleteProcessTests(unittest.TestCase):
             QTest.keyClick(self.edit.completer, Qt.Key_Return)
             self.assertEqual(ast.literal_eval(self.edit.toPlainText().split('get(', 1)[1]), expected)
 
+    def test_get_constructor_duplicate_keys_appear_once(self):
+        self.window.namespace = {}
+        self.prepare("config = dict({'alpha': 1}, alpha=2)\nconfig.get(")
+        QTest.keyClick(self.edit, Qt.Key_Space, Qt.ControlModifier)
+        self.until(lambda: self.edit.completer.isVisible())
+        self.assertEqual(self.edit.completer.count(), 1)
+        self.assertEqual(ast.literal_eval(self.edit.completer.item(0).text()), 'alpha')
+        QTest.keyClick(self.edit.completer, Qt.Key_Return)
+        self.assertEqual(ast.literal_eval(self.edit.toPlainText().split('get(', 1)[1]), 'alpha')
+
     def test_filter_cost_does_not_grow_with_document_lines(self):
         for lines in (1000, 5000, 15000):
             self.prepare('x = 123\n' * lines + 'pr')

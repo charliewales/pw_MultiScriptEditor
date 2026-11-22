@@ -233,7 +233,7 @@ class AutocompleteProvider:
                 quote = argument[:1] or ("'" if prefer_single_quotes else '"')
                 prefix = argument[1:] if argument else ''
                 items = []
-                for key in keys:
+                for key in dict.fromkeys(keys):
                     if not isinstance(key, str):
                         continue
                     literal = json.dumps(key, ensure_ascii=False)
