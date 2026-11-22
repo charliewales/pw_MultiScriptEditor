@@ -219,8 +219,9 @@ class AutocompleteProvider:
                 quote = None
         return quote if quote in ('"""', "'''") else None
 
-    @staticmethod
+    @classmethod
     def _replace_get_with_subscript(
+        cls,
         line_text,
         receiver_end,
         column=None,
@@ -230,10 +231,12 @@ class AutocompleteProvider:
     ):
         line_text = line_text.rstrip('\r')
         prefix = line_text[:receiver_end]
+        prefix_chars = None
         pairs = {'(': ')', '[': ']', '{': '}'}
         closers = {')': '(', ']': '[', '}': '{'}
         stack = []
         quote = initial_quote
+        is_fstring = bool(initial_quote)
         escape = False
         idx = 0
         while idx < len(prefix):
@@ -241,19 +244,28 @@ class AutocompleteProvider:
             if quote:
                 if escape:
                     escape = False
+                    if is_fstring and ch == '{':
+                        # Work around parso treating '\{' in f-strings as an escaped
+                        # brace (including '\{{{expr}'); preserve column offsets.
+                        if prefix_chars is None:
+                            prefix_chars = list(prefix)
+                        prefix_chars[idx - 1] = ' '
                 elif ch == '\\':
                     escape = True
                 elif prefix.startswith(quote, idx):
                     idx += len(quote)
                     quote = None
+                    is_fstring = False
                     continue
                 idx += 1
                 continue
             if prefix[idx:idx + 3] in ('"""', "'''"):
+                is_fstring = cls._string_prefix_is_fstring(prefix, idx)
                 quote = prefix[idx:idx + 3]
                 idx += 3
                 continue
             if ch in ('"', "'"):
+                is_fstring = cls._string_prefix_is_fstring(prefix, idx)
                 quote = ch
             elif ch == '#':
                 break
@@ -262,6 +274,8 @@ class AutocompleteProvider:
             elif ch in closers and stack and stack[-1] == ch:
                 stack.pop()
             idx += 1
+        if prefix_chars is not None:
+            prefix = ''.join(prefix_chars)
         outer_quote = quote
         outer_escape = escape
 
@@ -436,8 +450,7 @@ class AutocompleteProvider:
                         top[3] += 1
                     elif ch in (')', ']'):
                         top[3] = max(0, top[3] - 1)
-                    elif (ch == ':' and top[3] == 0 and top[2] == 1
-                          and (idx + 1 >= length or line_text[idx + 1] != '=')):
+                    elif ch == ':' and top[3] == 0 and top[2] == 1:
                         top[4] = top[2]
                     elif ch == '{':
                         top[2] += 1
@@ -447,17 +460,19 @@ class AutocompleteProvider:
                             top[4] = None
                     idx += 1
                     continue
-                if escape:
+                if top[1] and ch == '{':
+                    # Backslash never escapes '{' in Python f-strings; only '{{' does.
                     escape = False
-                elif ch == '\\':
-                    escape = True
-                elif top[1] and ch == '{':
                     if idx + 1 < length and line_text[idx + 1] == '{':
                         idx += 2
                         continue
                     top[2] = 1
                     top[3] = 0
                     top[4] = None
+                elif escape:
+                    escape = False
+                elif ch == '\\':
+                    escape = True
                 elif line_text.startswith(top[0], idx):
                     idx += len(top[0])
                     frames.pop()
@@ -601,17 +616,182 @@ class AutocompleteProvider:
 
     @staticmethod
     def _ast_node_end_pos(base_pos, stmt_lines, node):
+        end_lineno = getattr(node, 'end_lineno', None)
+        end_col_offset = getattr(node, 'end_col_offset', None)
+        if end_lineno is None or end_col_offset is None:
+            lineno = getattr(node, 'lineno', None)
+            col_offset = getattr(node, 'col_offset', None)
+            if (lineno is None or col_offset is None
+                    or not (1 <= lineno <= len(stmt_lines))):
+                return None
+            if isinstance(node, ast.Name):
+                end_lineno = lineno
+                end_col_offset = col_offset + len(node.id.encode('utf-8'))
+            else:
+                return None
+        if not (1 <= end_lineno <= len(stmt_lines)):
+            return None
         base_line, base_col = base_pos
-        line_text = stmt_lines[node.end_lineno - 1]
+        line_text = stmt_lines[end_lineno - 1]
         char_col = len(
-            line_text.encode('utf-8')[:node.end_col_offset].decode('utf-8')
+            line_text.encode('utf-8')[:end_col_offset].decode('utf-8')
         )
-        abs_line = base_line + node.end_lineno - 1
-        abs_col = (base_col + char_col) if node.end_lineno == 1 else char_col
+        abs_line = base_line + end_lineno - 1
+        abs_col = (base_col + char_col) if end_lineno == 1 else char_col
         return abs_line, abs_col
 
     @staticmethod
-    def _extract_subscript_key(atom_node):
+    def _subscript_slice_node(slice_node):
+        # Python 3.7/3.8 wraps subscript slices in ast.Index(value=...).
+        index_cls = getattr(ast, 'Index', None)
+        if index_cls is not None and isinstance(slice_node, index_cls):
+            return slice_node.value
+        return slice_node
+
+    @staticmethod
+    def _dedupe_queue_entries(entries):
+        seen = set()
+        result = []
+        for item in entries:
+            defn_item, up = item
+            key = (defn_item.module_path, defn_item.line, defn_item.column, up)
+            if key not in seen:
+                seen.add(key)
+                result.append(item)
+        return result
+
+    @classmethod
+    def _make_local_override(
+        cls, target_parts, scoped_keys, scoped_queued, rebound, include_unrebound=False
+    ):
+        if not rebound and not include_unrebound:
+            return None
+        dedup_keys = list(dict.fromkeys(scoped_keys))
+        dedup_queued = cls._dedupe_queue_entries(scoped_queued)
+        if not rebound and not dedup_keys and not dedup_queued:
+            return None
+        return (target_parts, dedup_keys, dedup_queued, bool(rebound))
+
+    @staticmethod
+    def _definition_container(stmt):
+        if stmt is None:
+            return None
+        if stmt.type == 'param':
+            owner = stmt.parent
+            while owner is not None and owner.type not in ('funcdef', 'lambdef'):
+                owner = owner.parent
+            if owner is not None and owner.type == 'funcdef':
+                return next(
+                    (child for child in owner.children if child.type == 'suite'),
+                    None,
+                )
+            return None
+        container = stmt.parent
+        if container is not None and container.type in ('simple_stmt', 'error_node'):
+            container = container.parent
+        return container
+
+    @classmethod
+    def _suite_header_bound_parts(cls, suite_node):
+        parent = getattr(suite_node, 'parent', None)
+        if parent is None:
+            return []
+        children = getattr(parent, 'children', ())
+        try:
+            suite_idx = children.index(suite_node)
+        except ValueError:
+            return []
+        target_codes = []
+        if parent.type == 'for_stmt':
+            # Only the loop body binds the loop target; skip any trailing else suite.
+            is_else = (
+                suite_idx >= 2
+                and children[suite_idx - 2].type == 'keyword'
+                and children[suite_idx - 2].value == 'else'
+            )
+            if not is_else and len(children) >= 2:
+                target_codes.append(children[1].get_code(include_prefix=False))
+        elif parent.type == 'with_stmt':
+            for child in children[:suite_idx]:
+                if child.type == 'with_item':
+                    item_children = getattr(child, 'children', ())
+                    for idx, item_child in enumerate(item_children[:-1]):
+                        if item_child.type == 'keyword' and item_child.value == 'as':
+                            target_codes.append(
+                                item_children[idx + 1].get_code(include_prefix=False)
+                            )
+        elif parent.type == 'try_stmt':
+            if suite_idx >= 2 and children[suite_idx - 2].type == 'except_clause':
+                clause_children = getattr(children[suite_idx - 2], 'children', ())
+                for idx, clause_child in enumerate(clause_children[:-1]):
+                    if clause_child.type == 'keyword' and clause_child.value == 'as':
+                        target_codes.append(
+                            clause_children[idx + 1].get_code(include_prefix=False)
+                        )
+        bound = []
+        for code in target_codes:
+            try:
+                node = ast.parse(f'{code} = None').body[0]
+            except (SyntaxError, ValueError, IndexError):
+                continue
+            if isinstance(node, ast.Assign) and node.targets:
+                bound.extend(cls._assigned_dotted_targets(node.targets[0]))
+        return bound
+
+    def _resolve_owner_attr_definitions(
+        self,
+        script,
+        owner_line,
+        owner_col,
+        attr_name,
+        def_cls,
+        skip_aug=False,
+        skip_stmt=None,
+        skip_after_pos=None,
+        skip_containers=None,
+    ):
+        resolved = []
+        try:
+            for owner_item in script.infer(line=owner_line, column=owner_col):
+                for owner_val in owner_item._name.infer():
+                    for filt in owner_val.get_filters():
+                        matched = []
+                        for attr_item in filt.get(attr_name):
+                            attr_tn = getattr(attr_item, 'tree_name', None)
+                            attr_stmt = (
+                                attr_tn.get_definition()
+                                if attr_tn is not None else None
+                            )
+                            if attr_stmt is not None:
+                                if skip_stmt is not None and attr_stmt is skip_stmt:
+                                    continue
+                                if (skip_after_pos is not None
+                                        and skip_containers
+                                        and id(self._definition_container(attr_stmt)) in skip_containers
+                                        and attr_stmt.start_pos >= skip_after_pos):
+                                    continue
+                                if skip_aug:
+                                    try:
+                                        attr_node = ast.parse(
+                                            attr_stmt.get_code(include_prefix=False)
+                                        ).body[0]
+                                    except (SyntaxError, IndexError):
+                                        attr_node = None
+                                    if isinstance(attr_node, ast.AugAssign):
+                                        continue
+                            matched.append(attr_item)
+                        if matched:
+                            for attr_item in matched:
+                                resolved.append(
+                                    def_cls(script._inference_state, attr_item)
+                                )
+                            break
+        except Exception:
+            pass
+        return resolved
+
+    @classmethod
+    def _extract_subscript_key(cls, atom_node):
         try:
             sub_node = ast.parse(
                 atom_node.get_code(include_prefix=False), mode='eval'
@@ -623,18 +803,28 @@ class AutocompleteProvider:
             return None, None
         target_dump = ast.dump(sub_node.value)
         try:
-            key = ast.literal_eval(sub_node.slice)
+            key = ast.literal_eval(cls._subscript_slice_node(sub_node.slice))
         except (ValueError, TypeError):
             return target_dump, None
         return target_dump, key if isinstance(key, str) else None
 
     def _extract_mapping_arg_keys(
-        self, arg, base_pos, stmt_lines, script, keys, queue, upper_pos, local_override=None
+        self,
+        arg,
+        base_pos,
+        stmt_lines,
+        script,
+        keys,
+        queue,
+        upper_pos,
+        local_override=None,
+        self_assign_context=None,
     ):
         if isinstance(arg, (ast.Dict, ast.BinOp, ast.Call, ast.Name, ast.Attribute)):
             self._extract_rhs_keys(
                 arg, base_pos, stmt_lines, script, keys, queue, upper_pos,
                 local_override=local_override,
+                self_assign_context=self_assign_context,
             )
         elif isinstance(arg, (ast.List, ast.Tuple)):
             if all(isinstance(elt, (ast.List, ast.Tuple)) and len(elt.elts) == 2
@@ -648,7 +838,16 @@ class AutocompleteProvider:
                         keys.append(key)
 
     def _extract_rhs_keys(
-        self, expr, base_pos, stmt_lines, script, keys, queue, upper_pos, local_override=None
+        self,
+        expr,
+        base_pos,
+        stmt_lines,
+        script,
+        keys,
+        queue,
+        upper_pos,
+        local_override=None,
+        self_assign_context=None,
     ):
         if isinstance(expr, ast.Dict):
             for key_node, val_node in zip(expr.keys, expr.values):
@@ -656,6 +855,7 @@ class AutocompleteProvider:
                     self._extract_rhs_keys(
                         val_node, base_pos, stmt_lines, script, keys, queue, upper_pos,
                         local_override=local_override,
+                        self_assign_context=self_assign_context,
                     )
                     continue
                 try:
@@ -668,21 +868,27 @@ class AutocompleteProvider:
             self._extract_rhs_keys(
                 expr.left, base_pos, stmt_lines, script, keys, queue, upper_pos,
                 local_override=local_override,
+                self_assign_context=self_assign_context,
             )
             self._extract_rhs_keys(
                 expr.right, base_pos, stmt_lines, script, keys, queue, upper_pos,
                 local_override=local_override,
+                self_assign_context=self_assign_context,
             )
         elif isinstance(expr, ast.Call):
             func = expr.func
             try:
-                func_line, func_col = self._ast_node_end_pos(base_pos, stmt_lines, func)
-                inferred_func = script.infer(line=func_line, column=func_col)
-                is_dict_ctor = bool(inferred_func) and all(
-                    val.is_class() and self._is_builtins_dict_class(val)
-                    for item in inferred_func
-                    for val in item._name.infer()
-                )
+                func_end = self._ast_node_end_pos(base_pos, stmt_lines, func)
+                if func_end is None:
+                    is_dict_ctor = False
+                else:
+                    func_line, func_col = func_end
+                    inferred_func = script.infer(line=func_line, column=func_col)
+                    is_dict_ctor = bool(inferred_func) and all(
+                        val.is_class() and self._is_builtins_dict_class(val)
+                        for item in inferred_func
+                        for val in item._name.infer()
+                    )
             except Exception:
                 is_dict_ctor = False
             if not is_dict_ctor:
@@ -691,21 +897,70 @@ class AutocompleteProvider:
                 self._extract_mapping_arg_keys(
                     arg, base_pos, stmt_lines, script, keys, queue, upper_pos,
                     local_override=local_override,
+                    self_assign_context=self_assign_context,
                 )
             for kw in expr.keywords:
                 if kw.arg:
                     keys.append(kw.arg)
+                else:
+                    self._extract_rhs_keys(
+                        kw.value, base_pos, stmt_lines, script, keys, queue, upper_pos,
+                        local_override=local_override,
+                        self_assign_context=self_assign_context,
+                    )
         elif isinstance(expr, (ast.Name, ast.Attribute)):
-            if local_override is not None and self._dotted_name_parts(expr) == local_override[0]:
+            expr_parts = self._dotted_name_parts(expr)
+            if local_override is not None and expr_parts == local_override[0]:
                 keys.extend(local_override[1])
                 queue.extend(local_override[2])
+                if local_override[3]:
+                    return
+            ref_end = self._ast_node_end_pos(base_pos, stmt_lines, expr)
+            if ref_end is None:
                 return
-            ref_line, ref_col = self._ast_node_end_pos(base_pos, stmt_lines, expr)
+            ref_line, ref_col = ref_end
             try:
-                for defn in script.goto(line=ref_line, column=ref_col):
-                    queue.append((defn, upper_pos))
+                goto_defs = list(script.goto(line=ref_line, column=ref_col))
             except Exception:
-                pass
+                goto_defs = []
+            # Self-referencing attribute assignments in __init__ (e.g.
+            # self.data = self.data | {...}) resolve back to themselves via
+            # script.goto; fall back to owner filters to reach class attributes.
+            if (self_assign_context is not None
+                    and isinstance(expr, ast.Attribute)
+                    and expr_parts == self_assign_context[1]
+                    and goto_defs):
+                current_stmt, _, skip_containers, def_cls = self_assign_context
+                non_self_defs = []
+                for defn in goto_defs:
+                    defn_tn = getattr(defn._name, 'tree_name', None)
+                    defn_stmt = defn_tn.get_definition() if defn_tn is not None else None
+                    if defn_stmt is current_stmt:
+                        continue
+                    if (defn_stmt is not None and skip_containers
+                            and id(self._definition_container(defn_stmt)) in skip_containers
+                            and defn_stmt.start_pos >= upper_pos):
+                        continue
+                    non_self_defs.append(defn)
+                if not non_self_defs:
+                    owner_end = self._ast_node_end_pos(base_pos, stmt_lines, expr.value)
+                    if owner_end is not None:
+                        fallback_defs = self._resolve_owner_attr_definitions(
+                            script,
+                            owner_end[0],
+                            owner_end[1],
+                            expr.attr,
+                            def_cls,
+                            skip_stmt=current_stmt,
+                            skip_after_pos=upper_pos,
+                            skip_containers=skip_containers,
+                        )
+                        for defn in fallback_defs:
+                            queue.append((defn, upper_pos))
+                        return
+                goto_defs = non_self_defs
+            for defn in goto_defs:
+                queue.append((defn, upper_pos))
 
     def _collect_scope_mutations(
         self,
@@ -779,9 +1034,8 @@ class AutocompleteProvider:
                     except (SyntaxError, ValueError):
                         continue
                     stmt_lines = re.split(r'\r\n|\r|\n', candidate_code)
-                    local_override = (
-                        (target_parts, list(scoped_keys), list(scoped_queued))
-                        if rebound else None
+                    local_override = self._make_local_override(
+                        target_parts, scoped_keys, scoped_queued, rebound
                     )
                     for stmt_node in statements:
                         call = stmt_node.value if isinstance(stmt_node, ast.Expr) else None
@@ -790,7 +1044,20 @@ class AutocompleteProvider:
                                 and self._dotted_name_parts(call.func.value) == target_parts):
                             continue
                         if call.func.attr == 'update':
-                            scoped_keys.extend(kw.arg for kw in call.keywords if kw.arg)
+                            for kw in call.keywords:
+                                if kw.arg:
+                                    scoped_keys.append(kw.arg)
+                                else:
+                                    self._extract_rhs_keys(
+                                        kw.value,
+                                        candidate.start_pos,
+                                        stmt_lines,
+                                        script,
+                                        scoped_keys,
+                                        scoped_queued,
+                                        upper_pos=candidate.start_pos,
+                                        local_override=local_override,
+                                    )
                             for arg in call.args:
                                 self._extract_mapping_arg_keys(
                                     arg,
@@ -832,9 +1099,12 @@ class AutocompleteProvider:
                     )
                     if reassigned_prefix:
                         if reset_on_assign:
-                            local_override = (
-                                (target_parts, list(scoped_keys), list(scoped_queued))
-                                if rebound else None
+                            local_override = self._make_local_override(
+                                target_parts,
+                                scoped_keys,
+                                scoped_queued,
+                                rebound,
+                                include_unrebound=True,
                             )
                             scoped_keys.clear()
                             scoped_queued.clear()
@@ -863,7 +1133,9 @@ class AutocompleteProvider:
                         if (isinstance(target, ast.Subscript)
                                 and self._dotted_name_parts(target.value) == target_parts):
                             try:
-                                key = ast.literal_eval(target.slice)
+                                key = ast.literal_eval(
+                                    self._subscript_slice_node(target.slice)
+                                )
                             except (ValueError, TypeError):
                                 key = None
                             if isinstance(key, str):
@@ -873,9 +1145,12 @@ class AutocompleteProvider:
                     if target_p is not None and target_parts[:len(target_p)] == target_p:
                         if node.value is not None:
                             if reset_on_assign:
-                                local_override = (
-                                    (target_parts, list(scoped_keys), list(scoped_queued))
-                                    if rebound else None
+                                local_override = self._make_local_override(
+                                    target_parts,
+                                    scoped_keys,
+                                    scoped_queued,
+                                    rebound,
+                                    include_unrebound=True,
                                 )
                                 scoped_keys.clear()
                                 scoped_queued.clear()
@@ -898,7 +1173,9 @@ class AutocompleteProvider:
                           and isinstance(node.target, ast.Subscript)
                           and self._dotted_name_parts(node.target.value) == target_parts):
                         try:
-                            key = ast.literal_eval(node.target.slice)
+                            key = ast.literal_eval(
+                                self._subscript_slice_node(node.target.slice)
+                            )
                         except (ValueError, TypeError):
                             key = None
                         if isinstance(key, str):
@@ -907,16 +1184,17 @@ class AutocompleteProvider:
                     if (isinstance(node.target, ast.Subscript)
                             and self._dotted_name_parts(node.target.value) == target_parts):
                         try:
-                            key = ast.literal_eval(node.target.slice)
+                            key = ast.literal_eval(
+                                self._subscript_slice_node(node.target.slice)
+                            )
                         except (ValueError, TypeError):
                             key = None
                         if isinstance(key, str):
                             scoped_keys.append(key)
                     elif (isinstance(node.op, ast.BitOr)
                           and self._dotted_name_parts(node.target) == target_parts):
-                        local_override = (
-                            (target_parts, list(scoped_keys), list(scoped_queued))
-                            if rebound else None
+                        local_override = self._make_local_override(
+                            target_parts, scoped_keys, scoped_queued, rebound
                         )
                         self._extract_rhs_keys(
                             node.value,
@@ -959,6 +1237,7 @@ class AutocompleteProvider:
         script = fallback_script if fallback_script is not None else sub_script
         cursor_pos = (line, receiver_end)
         cursor_containers = []
+        cursor_leaf = None
         module_node = getattr(script, '_module_node', None)
         if module_node is not None and receiver_parts:
             try:
@@ -967,6 +1246,10 @@ class AutocompleteProvider:
                 )
                 node_iter = cursor_leaf
                 while node_iter is not None:
+                    if node_iter.type == 'lambdef':
+                        # Lambdas are deferred callables, so enclosing module/function
+                        # scopes may legally define referenced globals after the lambda.
+                        break
                     if node_iter.type in ('file_input', 'suite'):
                         cursor_containers.append(node_iter)
                         parent_type = (
@@ -979,6 +1262,7 @@ class AutocompleteProvider:
                 cursor_containers.reverse()
             except Exception:
                 cursor_containers = []
+                cursor_leaf = None
 
         try:
             queue = [
@@ -993,35 +1277,99 @@ class AutocompleteProvider:
         cursor_mutations = []
         cursor_rebound = False
 
-        # Scan enclosing cursor containers for dotted receivers. If a non-augmented
-        # definition lives in an outer container (e.g. __init__), still scan any
-        # strictly deeper control-flow containers (e.g. if/for/with/try) up to cursor_pos.
-        deepest_def_idx = -1
+        # Drop same-container definitions positioned at or after the cursor
+        # (e.g. later self.data = ... in __init__) so future keys do not leak.
         container_index_by_id = {id(c): i for i, c in enumerate(cursor_containers)}
-        if cursor_containers and receiver_parts and len(receiver_parts) > 1:
+        if container_index_by_id and queue:
+            filtered_queue = []
+            had_post_cursor_def = False
+            post_cursor_def_cls = None
+            for defn, up in queue:
+                if defn.module_path == script.path:
+                    tn = getattr(defn._name, 'tree_name', None)
+                    defn_stmt = tn.get_definition() if tn is not None else None
+                    defn_container = self._definition_container(defn_stmt)
+                    if (defn_stmt is not None
+                            and id(defn_container) in container_index_by_id
+                            and defn_stmt.start_pos >= cursor_pos):
+                        had_post_cursor_def = True
+                        post_cursor_def_cls = type(defn)
+                        continue
+                filtered_queue.append((defn, up))
+            if had_post_cursor_def:
+                keys = []
+                queue = filtered_queue
+                if (not queue and receiver_parts and len(receiver_parts) > 1
+                        and cursor_leaf is not None and post_cursor_def_cls is not None):
+                    dot = cursor_leaf.get_previous_leaf()
+                    owner_leaf = (
+                        dot.get_previous_leaf()
+                        if dot is not None and dot.value == '.' else None
+                    )
+                    if owner_leaf is not None:
+                        owner_line, owner_col = owner_leaf.end_pos
+                        fallback_defs = self._resolve_owner_attr_definitions(
+                            script,
+                            owner_line,
+                            owner_col,
+                            receiver_parts[-1],
+                            post_cursor_def_cls,
+                            skip_after_pos=cursor_pos,
+                            skip_containers=container_index_by_id,
+                        )
+                        for defn in fallback_defs:
+                            queue.append((defn, cursor_pos))
+
+        # Scan enclosing cursor containers for receiver mutations. If a non-augmented
+        # definition lives in an outer container (e.g. module or __init__), still scan
+        # strictly deeper active suites (e.g. if/for/with/try) up to cursor_pos.
+        deepest_def_idx = -1
+        if cursor_containers and receiver_parts:
             for defn, _ in queue:
                 if defn.module_path != script.path:
                     continue
                 tn = getattr(defn._name, 'tree_name', None)
-                defn_stmt = tn.get_definition() if tn is not None else None
-                if defn_stmt is None:
+                if tn is None:
                     continue
-                defn_container = defn_stmt.parent
-                if defn_container is not None and defn_container.type in ('simple_stmt', 'error_node'):
-                    defn_container = defn_container.parent
-                idx = container_index_by_id.get(id(defn_container), -1)
-                if idx == -1:
+                defn_stmt = tn.get_definition()
+                defn_pos = defn_stmt.start_pos if defn_stmt is not None else tn.start_pos
+                if defn_pos >= cursor_pos:
                     continue
-                try:
-                    defn_node = ast.parse(defn_stmt.get_code(include_prefix=False)).body[0]
-                except (SyntaxError, IndexError):
-                    defn_node = None
-                if not isinstance(defn_node, ast.AugAssign) and idx > deepest_def_idx:
+                if defn_stmt is not None:
+                    try:
+                        defn_code = defn_stmt.get_code(include_prefix=False)
+                        if defn_stmt.type == 'param':
+                            defn_code = defn_code.rstrip().rstrip(',')
+                        defn_node = ast.parse(defn_code).body[0]
+                    except (SyntaxError, IndexError):
+                        defn_node = None
+                    if isinstance(defn_node, ast.AugAssign):
+                        continue
+                    defn_container = self._definition_container(defn_stmt)
+                    idx = container_index_by_id.get(id(defn_container), -1)
+                    if idx == -1 and len(receiver_parts) == 1:
+                        # Bare-variable bindings inside nested branches (e.g. if/for)
+                        # belong to their enclosing cursor container; do not re-scan
+                        # that outer container with reset_on_assign=True.
+                        for c_idx, c in enumerate(cursor_containers):
+                            if c.start_pos <= defn_pos <= c.end_pos:
+                                idx = c_idx
+                elif len(receiver_parts) == 1:
+                    # Subscript assignments (e.g. d['k'] = 1) have defn_stmt is None;
+                    # map to the deepest enclosing cursor container so earlier opaque
+                    # bindings in that container are not wiped.
+                    idx = -1
+                    for c_idx, c in enumerate(cursor_containers):
+                        if c.start_pos <= defn_pos <= c.end_pos:
+                            idx = c_idx
+                else:
+                    idx = -1
+                if idx > deepest_def_idx:
                     deepest_def_idx = idx
 
         containers_to_scan = (
             cursor_containers[deepest_def_idx + 1:]
-            if (cursor_containers and receiver_parts and len(receiver_parts) > 1)
+            if (cursor_containers and receiver_parts)
             else []
         )
         if containers_to_scan:
@@ -1029,6 +1377,11 @@ class AutocompleteProvider:
             cursor_queue = []
             rebound = False
             for container in containers_to_scan:
+                bound_parts = self._suite_header_bound_parts(container)
+                if any(receiver_parts[:len(p)] == p for p in bound_parts):
+                    scoped_keys.clear()
+                    cursor_queue.clear()
+                    rebound = False
                 _, rebound = self._collect_scope_mutations(
                     container,
                     receiver_parts,
@@ -1111,6 +1464,25 @@ class AutocompleteProvider:
                             pass
                 continue
 
+            stmt_container = self._definition_container(stmt)
+            if (id(stmt_container) in container_index_by_id
+                    and stmt.start_pos >= upper_pos):
+                continue
+
+            stmt_target_parts = None
+            if tree_name.parent is None or tree_name.parent.type != 'trailer':
+                stmt_target_parts = (tree_name.value,)
+            else:
+                atom = tree_name.parent.parent
+                if atom is not None and atom.type == 'atom_expr':
+                    try:
+                        atom_ast = ast.parse(
+                            atom.get_code(include_prefix=False), mode='eval'
+                        ).body
+                        stmt_target_parts = self._dotted_name_parts(atom_ast)
+                    except SyntaxError:
+                        stmt_target_parts = None
+
             if prev_max is None:
                 stmt_code = stmt.get_code(include_prefix=False)
                 if stmt.type == 'param':
@@ -1126,12 +1498,34 @@ class AutocompleteProvider:
                     # converting AST UTF-8 byte offsets to Unicode columns.
                     stmt_lines = re.split(r'\r\n|\r|\n', stmt_code)
                     rhs = None
-                    if (isinstance(node, ast.Assign)
-                            and node.targets
-                            and all(isinstance(target, (ast.Name, ast.Attribute)) for target in node.targets)):
-                        rhs = node.value
+                    self_assign_context = None
+                    if isinstance(node, ast.Assign) and node.targets:
+                        if all(isinstance(target, (ast.Name, ast.Attribute)) for target in node.targets):
+                            rhs = node.value
+                        elif stmt_target_parts is not None:
+                            for target in node.targets:
+                                matched_val, rhs_val = self._extract_assigned_value(
+                                    target, node.value, stmt_target_parts
+                                )
+                                if matched_val and rhs_val is not None:
+                                    rhs = rhs_val
+                                    break
+                        if stmt_target_parts is not None and len(stmt_target_parts) > 1:
+                            skip_containers = set(container_index_by_id)
+                            if stmt_container is not None:
+                                skip_containers.add(id(stmt_container))
+                            self_assign_context = (
+                                stmt, stmt_target_parts, skip_containers, type(definition)
+                            )
                     elif isinstance(node, ast.AnnAssign) and node.value is not None:
                         rhs = node.value
+                        if stmt_target_parts is not None and len(stmt_target_parts) > 1:
+                            skip_containers = set(container_index_by_id)
+                            if stmt_container is not None:
+                                skip_containers.add(id(stmt_container))
+                            self_assign_context = (
+                                stmt, stmt_target_parts, skip_containers, type(definition)
+                            )
                     elif (isinstance(node, ast.AugAssign)
                             and isinstance(node.op, ast.BitOr)
                             and isinstance(node.target, (ast.Name, ast.Attribute))):
@@ -1146,41 +1540,25 @@ class AutocompleteProvider:
                                 for name in previous
                             )
                         elif isinstance(node.target, ast.Attribute):
-                            owner_line, owner_col = self._ast_node_end_pos(
+                            owner_end = self._ast_node_end_pos(
                                 stmt.start_pos, stmt_lines, node.target.value
                             )
-                            try:
-                                for owner_item in script.infer(line=owner_line, column=owner_col):
-                                    for owner_val in owner_item._name.infer():
-                                        for filt in owner_val.get_filters():
-                                            non_aug = []
-                                            for attr_name in filt.get(node.target.attr):
-                                                attr_tn = getattr(attr_name, 'tree_name', None)
-                                                attr_stmt = (
-                                                    attr_tn.get_definition()
-                                                    if attr_tn is not None else None
-                                                )
-                                                if attr_stmt is not None:
-                                                    try:
-                                                        attr_node = ast.parse(
-                                                            attr_stmt.get_code(include_prefix=False)
-                                                        ).body[0]
-                                                    except (SyntaxError, IndexError):
-                                                        attr_node = None
-                                                    if isinstance(attr_node, ast.AugAssign):
-                                                        continue
-                                                non_aug.append(attr_name)
-                                            if non_aug:
-                                                for attr_name in non_aug:
-                                                    queue.append((
-                                                        type(definition)(
-                                                            script._inference_state, attr_name
-                                                        ),
-                                                        stmt.start_pos,
-                                                    ))
-                                                break
-                            except Exception:
-                                pass
+                            if owner_end is not None:
+                                skip_containers = set(container_index_by_id)
+                                if stmt_container is not None:
+                                    skip_containers.add(id(stmt_container))
+                                prev_defs = self._resolve_owner_attr_definitions(
+                                    script,
+                                    owner_end[0],
+                                    owner_end[1],
+                                    node.target.attr,
+                                    type(definition),
+                                    skip_aug=True,
+                                    skip_after_pos=stmt.start_pos,
+                                    skip_containers=skip_containers or None,
+                                )
+                                for prev_def in prev_defs:
+                                    queue.append((prev_def, stmt.start_pos))
                     if rhs is not None:
                         self._extract_rhs_keys(
                             rhs,
@@ -1190,26 +1568,11 @@ class AutocompleteProvider:
                             keys,
                             queue,
                             upper_pos=stmt.start_pos,
+                            self_assign_context=self_assign_context,
                         )
 
             # Read later literal updates in the same scope without calling user code.
-            stmt_target_parts = None
-            if tree_name.parent is None or tree_name.parent.type != 'trailer':
-                stmt_target_parts = (tree_name.value,)
-            else:
-                atom = tree_name.parent.parent
-                if atom is not None and atom.type == 'atom_expr':
-                    try:
-                        atom_ast = ast.parse(
-                            atom.get_code(include_prefix=False), mode='eval'
-                        ).body
-                        stmt_target_parts = self._dotted_name_parts(atom_ast)
-                    except SyntaxError:
-                        stmt_target_parts = None
-
-            container = stmt.parent if stmt_target_parts is not None else None
-            if container is not None and container.type in ('simple_stmt', 'error_node'):
-                container = container.parent
+            container = stmt_container if stmt_target_parts is not None else None
             if container is not None and container.type in ('file_input', 'suite'):
                 in_container = (
                     container.start_pos <= upper_pos <= container.end_pos
@@ -1287,7 +1650,8 @@ class AutocompleteProvider:
                         cursor_line = lines[line - 1]
                         initial_quote = (
                             self._open_multiline_quote(lines[:line - 1])
-                            if ('"""' in cursor_line or "'''" in cursor_line) else None
+                            if ('"""' in cursor_line or "'''" in cursor_line
+                                or '\\{' in cursor_line[:receiver_end]) else None
                         )
                         sub_lines = list(lines)
                         sub_lines[line - 1] = self._replace_get_with_subscript(

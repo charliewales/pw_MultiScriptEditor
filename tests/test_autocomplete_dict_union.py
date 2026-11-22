@@ -1,6 +1,8 @@
+import ast
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "multi_script_editor"
@@ -707,6 +709,141 @@ class AutocompleteDictUnionTests(unittest.TestCase):
                 "class Test:\n    def __init__(self, cond):\n        self.data = {'base': 1}\n        if cond:\n            self.data.update({'in_if': 2})\n            self.data[]",
                 6, 22, {'"base"', '"in_if"'},
             ),
+            (
+                "raw_fstring_backslash_before_open_brace",
+                "config = {'alpha': 1, 'beta': 2}\ns = rf\"C:\\{config['a",
+                2, 20, {"'alpha'"},
+            ),
+            (
+                "raw_fstring_backslash_before_escaped_brace_and_expr",
+                "config = {'alpha': 1, 'beta': 2}\ns = rf\"\\{{{config['a",
+                2, 20, {"'alpha'"},
+            ),
+            (
+                "multiline_raw_fstring_backslash_brace_without_triple_quote_on_line",
+                "config = {'alpha': 1}\ns = rf\"\"\"C:\\\n\\{config['a\n\"\"\"",
+                3, 11, {"'alpha'"},
+            ),
+            (
+                "fstring_backslash_before_open_brace",
+                "config = {'alpha': 1, 'beta': 2}\ns = f\"\\{config['b",
+                2, 17, {"'beta'"},
+            ),
+            (
+                "bare_call_returned_dict_keeps_base_keys_after_subscript_assign",
+                "def make():\n    return {'a': 1}\nd = make()\nd['b'] = 2\nd[]",
+                5, 2, {'"a"', '"b"'},
+            ),
+            (
+                "bare_nested_subscript_dict_keeps_base_keys_after_subscript_assign",
+                "outer = {'x': {'inner': 1}}\nd = outer['x']\nd['b'] = 2\nd[]",
+                4, 2, {'"inner"', '"b"'},
+            ),
+            (
+                "bare_dict_comp_keeps_base_keys_after_subscript_assign",
+                "d = {'comp': i for i in [1]}\nd['b'] = 2\nd[]",
+                3, 2, {'"comp"', '"b"'},
+            ),
+            (
+                "bare_ternary_dict_keeps_base_keys_after_subscript_assign",
+                "cond = True\nd = {'a': 1} if cond else {'b': 2}\nd['c'] = 3\nd[]",
+                4, 2, {'"a"', '"b"', '"c"'},
+            ),
+            (
+                "nested_if_self_union_keeps_class_attr_with_post_cursor_init_assign",
+                "class Test:\n    data = {'from_class': 1}\n    def __init__(self):\n        if True:\n            self.data = self.data | {'beta': 2}\n            self.data[]\n        self.data = {'after': 3}",
+                6, 22, {'"from_class"', '"beta"'},
+            ),
+            (
+                "nested_if_aug_union_keeps_class_attr_with_post_cursor_init_assign",
+                "class Test:\n    data = {'from_class': 1}\n    def __init__(self):\n        if True:\n            self.data |= {'beta': 2}\n            self.data[]\n        self.data = {'after': 3}",
+                6, 22, {'"from_class"', '"beta"'},
+            ),
+            (
+                "fstring_align_equals_format_spec_bracket",
+                "config = dict(alpha=1)\nconfig.update({'beta': 2})\ns = f\"{n:=#10x}\" + config['b",
+                3, 28, {"'beta'"},
+            ),
+            (
+                "fstring_align_equals_quote_fill_format_spec",
+                "config = {'alpha': 1}\ns = f\"{n:='<10}\"; config.get('a",
+                2, 31, {"'alpha'"},
+            ),
+            (
+                "self_referencing_attr_rebind_keeps_prior_update",
+                "class Test:\n    data = {'base': 1}\nt = Test()\nt.data.update({'added': 2})\nt.data = t.data | {'union': 3}\nt.data[]",
+                6, 7, {'"base"', '"added"', '"union"'},
+            ),
+            (
+                "self_referencing_attr_unpack_keeps_prior_subscript",
+                "class Test:\n    data = {'base': 1}\nt = Test()\nt.data['added'] = 2\nt.data = {**t.data, 'union': 3}\nt.data[]",
+                6, 7, {'"base"', '"added"', '"union"'},
+            ),
+            (
+                "bare_param_default_update_keys",
+                "def f(config={'alpha': 1}):\n    config.update({'beta': 2})\n    config[]",
+                3, 11, {'"alpha"', '"beta"'},
+            ),
+            (
+                "bare_param_annotated_update_keys",
+                "def f(config: dict):\n    config.update({'beta': 2})\n    config[]",
+                3, 11, {'"beta"'},
+            ),
+            (
+                "bare_var_update_inside_if_block",
+                "config = {'alpha': 1}\nif True:\n    config.update({'beta': 2})\n    config[]",
+                4, 11, {'"alpha"', '"beta"'},
+            ),
+            (
+                "bare_var_update_inside_closure",
+                "config = {'alpha': 1}\ndef f():\n    config.update({'beta': 2})\n    config[]",
+                4, 11, {'"alpha"', '"beta"'},
+            ),
+            (
+                "post_cursor_init_assign_does_not_leak_or_hide_class_and_update",
+                "class Test:\n    data = {'from_class': 1}\n    def __init__(self):\n        self.data.update({'added': 2})\n        self.data[]\n        self.data = {'after_cursor': 3}",
+                5, 18, {'"from_class"', '"added"'},
+            ),
+            (
+                "post_cursor_init_assign_does_not_leak_after_earlier_assign",
+                "class Test:\n    def __init__(self):\n        self.data = {'before': 1}\n        self.data[]\n        self.data = {'after': 2}",
+                4, 18, {'"before"'},
+            ),
+            (
+                "update_double_star_mapping_unpacking",
+                "other = {'beta': 2}\nconfig = {'alpha': 1}\nconfig.update(**other)\nconfig[]",
+                4, 7, {'"alpha"', '"beta"'},
+            ),
+            (
+                "dict_ctor_double_star_mapping_unpacking",
+                "other = {'beta': 2}\nconfig = dict(alpha=1, **other)\nconfig |= {'gamma': 3}\nconfig[]",
+                4, 7, {'"alpha"', '"beta"', '"gamma"'},
+            ),
+            (
+                "tuple_unpacked_dict_preserved_after_augmented_union",
+                "a, b = dict(alpha=1), dict(beta=2)\na |= {'gamma': 3}\na[]",
+                3, 2, {'"alpha"', '"gamma"'},
+            ),
+            (
+                "tuple_unpacked_self_attr_union",
+                "class T:\n    def __init__(self):\n        self.a, self.b = {'alpha': 1} | {'delta': 4}, {'beta': 2}\n        self.a[]",
+                4, 15, {'"alpha"', '"delta"'},
+            ),
+            (
+                "init_self_union_preserves_class_attr",
+                "class Test:\n    data = {'alpha': 1}\n    def __init__(self):\n        self.data = self.data | {'beta': 2}\n        self.data[]",
+                5, 18, {'"alpha"', '"beta"'},
+            ),
+            (
+                "for_loop_header_resets_outer_attr_mutations",
+                "class Test:\n    data = {'base': 1}\nt = Test()\nt.data.update({'stale': 2})\nfor t in [Test()]:\n    t.data[]",
+                6, 11, {'"base"'},
+            ),
+            (
+                "with_header_resets_outer_attr_mutations",
+                "class Test:\n    data = {'base': 1}\n    def __enter__(self): return self\n    def __exit__(self, *a): pass\nt = Test()\nt.data.update({'stale': 2})\nwith Test() as t:\n    t.data[]",
+                8, 11, {'"base"'},
+            ),
         )
         for label, text, line, column, expected in rightmost_cases:
             with self.subTest(case=label):
@@ -716,7 +853,7 @@ class AutocompleteDictUnionTests(unittest.TestCase):
                 self.assertEqual({item.name for item in items}, expected)
 
         # Backslash-continued single-line string must not trigger live dict completion.
-        ns = {'config': {'alpha': 1}}
+        ns = {'config': {'alpha': 1, 'beta': 2}}
         self.assertEqual(
             provider.get_completions("s = \"hello \\\nconfig['a", 2, 9, namespace=ns, runtime_only=True, fuzzy=False),
             [],
@@ -725,6 +862,53 @@ class AutocompleteDictUnionTests(unittest.TestCase):
             "s = f\"{n:#x}\" + config['a", 1, 25, namespace=ns, runtime_only=True, fuzzy=False,
         )
         self.assertEqual([(i.name, i.complete) for i in live_after_spec], [("'alpha'", None)])
+        live_raw_fstring = provider.get_completions(
+            "s = rf\"C:\\{config['a", 1, 20, namespace=ns, runtime_only=True, fuzzy=False,
+        )
+        self.assertEqual([(i.name, i.complete) for i in live_raw_fstring], [("'alpha'", None)])
+        self.assertTrue(provider.is_in_quoted_dict_key("s = rf\"C:\\{config['a", 1, 20))
+        live_align_eq = provider.get_completions(
+            "s = f\"{n:=#10x}\" + config['b", 1, 28, namespace=ns, runtime_only=True, fuzzy=False,
+        )
+        self.assertEqual([(i.name, i.complete) for i in live_align_eq], [("'beta'", None)])
+        self.assertTrue(provider.is_in_quoted_dict_key("s = f\"{n:=#10x}\" + config['b", 1, 28))
+
+    def test_py37_missing_end_lineno_and_ast_index_fallbacks(self):
+        provider = AutocompleteProvider()
+        # Simulate Python 3.7 AST node lacking end_lineno/end_col_offset.
+        name_node = ast.Name(id='cfg', lineno=1, col_offset=4)
+        self.assertEqual(
+            provider._ast_node_end_pos((10, 0), ['x = cfg'], name_node),
+            (10, 7),
+        )
+        attr_node = ast.Attribute(value=name_node, attr='data', lineno=1, col_offset=4)
+        self.assertIsNone(provider._ast_node_end_pos((10, 0), ['x = cfg.data'], attr_node))
+
+        # Simulate Python 3.7/3.8 ast.Index wrapper on Subscript.slice.
+        class _FakeIndex:
+            def __init__(self, value):
+                self.value = value
+
+        inner = ast.Constant('k')
+        with mock.patch.object(ast, 'Index', _FakeIndex, create=True):
+            self.assertIs(provider._subscript_slice_node(_FakeIndex(inner)), inner)
+            self.assertIs(provider._subscript_slice_node(inner), inner)
+
+    def test_repeated_self_union_does_not_blow_up_exponentially(self):
+        provider = AutocompleteProvider()
+        lines = [
+            "class Test:",
+            "    data = {'base': 1}",
+            "t = Test()",
+            "t.data = {'seed': 1}",
+        ]
+        lines.extend(["t.data = t.data | t.data"] * 30)
+        lines.append("t.data[]")
+        code = "\n".join(lines)
+        items = provider.get_completions(
+            code, len(lines), 7, namespace={}, static_only=True, fuzzy=False,
+        )
+        self.assertEqual({item.name for item in items}, {'"seed"'})
 
 
 if __name__ == "__main__":
