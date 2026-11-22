@@ -206,15 +206,6 @@ def get_language_spec(extension):
     return LANGUAGE_BY_EXTENSION.get(ext)
 
 
-def get_language_name(extension, default='Plain Text'):
-    if not extension:
-        return 'Python'
-    ext = extension.lower()
-    if not ext.startswith('.'):
-        ext = '.' + ext
-    return LANGUAGE_NAME_BY_EXTENSION.get(ext, default)
-
-
 def build_file_dialog_filter():
     all_ext_str = ' '.join(f'*{ext}' for ext in sorted(SUPPORTED_EXTENSIONS))
     category_filters = [f'All Supported Files ({all_ext_str})']

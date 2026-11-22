@@ -42,12 +42,6 @@ class GitManager(object):
             return -1, '', str(e)
 
     @classmethod
-    def is_git_available(cls):
-        """Checks if git CLI executable is accessible."""
-        code, _, _ = cls.run_git_cmd(['--version'])
-        return code == 0
-
-    @classmethod
     def get_repo_root(cls, file_path):
         """
         Returns absolute path of the root directory of the git repo containing file_path,
@@ -65,19 +59,6 @@ class GitManager(object):
     def is_in_repo(cls, file_path):
         """Returns True if file_path is inside a git repository."""
         return cls.get_repo_root(file_path) is not None
-
-    @classmethod
-    def get_branch(cls, file_path):
-        """
-        Returns current branch name or HEAD commit hash for file's repo.
-        """
-        folder = os.path.dirname(os.path.abspath(file_path)) if file_path else None
-        if not folder or not os.path.exists(folder):
-            return ''
-        code, stdout, _ = cls.run_git_cmd(['rev-parse', '--abbrev-ref', 'HEAD'], cwd=folder)
-        if code == 0 and stdout:
-            return stdout.strip()
-        return ''
 
     @staticmethod
     def _empty_file_status():
@@ -335,22 +316,6 @@ class GitManager(object):
         if code == 0:
             return True, stdout or "Committed successfully."
         return False, stderr or stdout or "Failed to commit."
-
-    @classmethod
-    def get_file_diff(cls, file_path, staged=False):
-        """Returns unified diff string for file against HEAD (or index if staged=True)."""
-        repo_root = cls.get_repo_root(file_path)
-        if not repo_root:
-            return ''
-        rel_path = os.path.relpath(file_path, repo_root)
-        args = ['diff']
-        if staged:
-            args.append('--cached')
-        else:
-            args.append('HEAD')
-        args.extend(['--', rel_path])
-        code, stdout, _ = cls.run_git_cmd(args, cwd=repo_root)
-        return stdout if code == 0 else ''
 
     @classmethod
     def get_head_file_temp_path(cls, file_path):

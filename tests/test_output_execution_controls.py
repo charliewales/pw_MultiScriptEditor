@@ -25,7 +25,7 @@ class OutputExecutionControlsTests(unittest.TestCase):
         self.editor = scriptEditorClass(settings_dir=self.folder.name)
         self.editor.resize(1000, 750)
         self.editor.show()
-        self.editor.clear_output()
+        self.editor.clearHistory()
         self.editor.out.wordWrap(False)
         self.app.processEvents()
 
@@ -39,8 +39,8 @@ class OutputExecutionControlsTests(unittest.TestCase):
         self.folder.cleanup()
 
     def test_combo_goes_to_end_and_reselection_returns_from_start_to_end(self):
-        self.editor.execute_command_requested.emit("print('first')", False, False)
-        self.editor.execute_command_requested.emit("print('second')", False, False)
+        self.editor.execute_command_requested.emit("print('first')", False)
+        self.editor.execute_command_requested.emit("print('second')", False)
         output = self.editor.out
         nav = self.editor.output_navigation
         self.assertFalse(hasattr(nav, 'previous_button'))
@@ -73,17 +73,17 @@ class OutputExecutionControlsTests(unittest.TestCase):
 
     def test_toggle_resets_for_new_execution_selection_and_clear(self):
         nav = self.editor.output_navigation
-        self.editor.execute_command_requested.emit('pass', False, False)
+        self.editor.execute_command_requested.emit('pass', False)
         nav.start_button.click()
         self.assertTrue(nav.start_button.isChecked())
-        self.editor.execute_command_requested.emit('pass', False, False)
+        self.editor.execute_command_requested.emit('pass', False)
         self.assertFalse(nav.start_button.isChecked())
         nav.start_button.click()
         self.assertTrue(nav.start_button.isChecked())
         nav.selector.setCurrentIndex(0)
         self.assertFalse(nav.start_button.isChecked())
         nav.start_button.click()
-        self.editor.clear_output()
+        self.editor.clearHistory()
         self.assertFalse(nav.start_button.isChecked())
         self.assertFalse(nav.start_button.isEnabled())
 

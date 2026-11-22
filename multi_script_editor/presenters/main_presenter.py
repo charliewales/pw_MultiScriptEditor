@@ -10,8 +10,8 @@ from core.session_model import SessionModel
 from core.autocomplete_provider import (
     AutocompleteProvider,
     CompletionItem,
-    PYTHON_COMPLETION_EXTENSIONS,
 )
+from core.language_registry import PYTHON_COMPLETION_EXTENSIONS
 from core.linter_provider import LinterProvider
 from core.autocomplete_process import AutocompleteProcess
 from multi_script_editor import managers
@@ -102,7 +102,7 @@ class MainPresenter:
         symbols = OutlineParser.parse(code, ext, tree=tree)
         self.view.set_outline_symbols(symbols, ext)
 
-    def handle_execute_command(self, command, echo_command=False, clear_history=False, *,
+    def handle_execute_command(self, command, clear_history=False, *,
                                record_execution=True, scroll_to_start=False):
         """
         Handles the execution of a command triggered from the View.

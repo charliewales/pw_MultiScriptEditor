@@ -815,7 +815,7 @@ class ExecutionStopWidgetTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.editor = scriptEditorClass(settings_dir=self.folder.name)
-        self.editor.clear_output()
+        self.editor.clearHistory()
 
     def tearDown(self):
         self.editor.close()
@@ -825,7 +825,7 @@ class ExecutionStopWidgetTests(unittest.TestCase):
         self.folder.cleanup()
 
     def execute(self, code):
-        self.editor.execute_command_requested.emit(code, False, False)
+        self.editor.execute_command_requested.emit(code, False)
 
     def test_multiline_stop_drains_all_lines_with_qt_events_and_nested_runs(self):
         self.editor.show()
@@ -912,7 +912,7 @@ class ExecutionStopWidgetTests(unittest.TestCase):
         for separate in (False, True):
             for stop in (False, True):
                 with self.subTest(separate=separate, stop=stop):
-                    self.editor.clear_output()
+                    self.editor.clearHistory()
                     first = self.editor.out
                     second = type(first)(settings_dir=self.folder.name) if separate else first
                     selected = [first]
@@ -963,7 +963,7 @@ class ExecutionStopWidgetTests(unittest.TestCase):
     def test_nested_rows_pause_and_resume_after_completion_stop_error_and_exit(self):
         for outcome in ('complete', 'stop', 'error', 'exit'):
             with self.subTest(outcome=outcome):
-                self.editor.clear_output()
+                self.editor.clearHistory()
                 output = self.editor.out
                 snapshots, counts = {}, []
                 manager = self.editor._exec_manager

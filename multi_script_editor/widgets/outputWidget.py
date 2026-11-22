@@ -312,12 +312,10 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.execution_navigation = ExecutionNavigation(self)
         self.execution_navigation.installEventFilter(self)
         if stop_button is None:
-            self._owns_stop_button = True
             self.stop_button = ExecutionStopButton(self)
             self.stop_button.hide()
             self.stop_button.clicked.connect(self.stop_requested)
         else:
-            self._owns_stop_button = False
             self.stop_button = stop_button
         self.applyHightLighter(theme)
         self.horizontalScrollBar().installEventFilter(self)
@@ -675,7 +673,6 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
                 self.changeFontSize(True)
             else:
                 self.changeFontSize(False)
-        # super(outputClass, self).wheelEvent(event)
         QPlainTextEdit.wheelEvent(self, event)
 
     def applyHightLighter(self, theme=None, qss=None, colors=None):

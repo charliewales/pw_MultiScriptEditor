@@ -6,9 +6,8 @@ import webbrowser
 from bisect import bisect_right
 
 from multi_script_editor import managers
-from core.autocomplete_provider import PYTHON_COMPLETION_EXTENSIONS
 from core.base_text_widget import BaseTextWidgetMixin, configure_tab_stops, resolve_font_family
-from core.language_registry import get_language_spec
+from core.language_registry import PYTHON_COMPLETION_EXTENSIONS, get_language_spec
 from core.multi_cursor import MultiCursorManager
 from core.search_service import SearchService
 from core.settings_model import FileStateModel, SettingsModel
@@ -955,10 +954,6 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             self._restoring_file_state = False
             self._shared_state_path = path
 
-    def release_file_state(self):
-        self.save_file_state()
-        self._shared_state_path = None
-
     def _is_bookmarked_block(self, block):
         data = block.userData()
         return data and getattr(data, 'bookmarked', False)
@@ -1764,12 +1759,6 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         start_block = document.findBlock(start)
         end_block = document.findBlock(end_lookup)
         return start_block.blockNumber(), end_block.blockNumber()
-
-    def line_position(self, line):
-        block = self.document().findBlockByNumber(line)
-        if block.isValid():
-            return block.position()
-        return self.document().characterCount() - 1
 
     def _capture_block_state(self, block):
         data = block.userData()

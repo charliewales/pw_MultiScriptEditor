@@ -6,7 +6,6 @@ import os
 import re
 import sys
 
-from core.language_registry import PYTHON_COMPLETION_EXTENSIONS
 from multi_script_editor import managers
 
 

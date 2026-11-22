@@ -127,7 +127,7 @@ class HtmlDelegate(QStyledItemDelegate):
         return QSize(width, max(base_size.height(), height))
 
 
-def get_symbol_type_icon(sym_type, theme_colors=None):
+def get_symbol_type_icon(sym_type):
     """
     Returns a cached QIcon representing the symbol type.
     """
@@ -292,7 +292,7 @@ def create_symbol_item(sym, theme_colors=None, font=None, ext='.py'):
         else:
             item.setIcon(QIcon(icon))
     else:
-        item.setIcon(get_symbol_type_icon(sym_type, theme_colors))
+        item.setIcon(get_symbol_type_icon(sym_type))
 
     return item
 
@@ -322,6 +322,6 @@ def create_tree_symbol_item(sym, theme_colors=None, font=None, ext='.py'):
         else:
             item.setIcon(0, QIcon(icon))
     else:
-        item.setIcon(0, get_symbol_type_icon(sym_type, theme_colors))
+        item.setIcon(0, get_symbol_type_icon(sym_type))
 
     return item

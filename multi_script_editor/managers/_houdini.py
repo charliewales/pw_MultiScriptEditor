@@ -30,43 +30,8 @@ def show(*args, **kwargs):
     editor.show()
     return editor
 
-def get_widget():
-    parent = getMainWindow()
-    widget = scriptEditor.create_editor_instance(parent)
-    try:
-        widget.setStyleSheet(hou.ui.qtStyleSheet())
-    except AttributeError:
-        pass
-    return widget
-
-
-# EXAMPLE SHELF BUTTON
-# H13
-# path = 'path/to/MultiScriptEditor_module'
-# # example c:/houdini/python/lib
-# if not path in sys.path:
-#     sys.path.append(path)
-# import multi_script_editor
-# multi_script_editor.showHoudini(ontop=1)
-
-# H14
-#import sys
-# path = 'path/to/MultiScriptEditor_module'
-# # example c:/houdini/python/lib
-# if not path in sys.path:
-#     sys.path.append(path)
-# import multi_script_editor
-# multi_script_editor.showHoudini(name='Multi Script Editor',replacePyPanel=1, hideTitleMenu=0)
-
-
-
 
 ###################### CONTEXT FUNCTIONS
-
-# def saveToNode(code, node):
-#     definition = node.type().definition()
-#     definition.sections()["PythonCook"].setContents(code)
-# saveToNode('import hou',hou.selectedNodes()[0])
 
 def get_all_definitions():
     names = set()
@@ -74,8 +39,6 @@ def get_all_definitions():
         names.update(category.nodeTypes().keys())
     return list(names)
 
-
-getAllDifinitions = get_all_definitions
 
 roots = ['obj', 'stage', 'mat', 'ch', 'vex', 'img', 'cop', 'tasks', 'out']
 _nodes = None

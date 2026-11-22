@@ -40,7 +40,7 @@ from .pythonSyntax import design
 
 
 class themeEditorClass(QDialog):
-    def __init__(self, parent=None, desk=None):
+    def __init__(self, parent=None):
         super(themeEditorClass, self).__init__(parent)
         self._build_ui()
         self.preview_main_window = QMainWindow(self)
@@ -113,7 +113,6 @@ class themeEditorClass(QDialog):
         self.horizontalLayout_2.addWidget(self.cancel_btn)
         self.cancel_btn.clicked.connect(self.cancel)
 
-        # self.textSize_spb.valueChanged.connect(self.updateExample)
         self.textSize_spb.setContextMenuPolicy(Qt.CustomContextMenu)
         self.textSize_spb.customContextMenuRequested.connect(self.openSizeMenu)
         self.lineNumbersSize_spb.valueChanged.connect(self.updateExample)
@@ -581,7 +580,6 @@ class themeEditorClass(QDialog):
                 for control in self.widget.findChildren(QWidget):
                     control.setFont(interface_font)
                 self.themeList_cbb.setFont(interface_font)
-                # self._fit_preview_width(font)
         else:
             self.preview_twd.applyPreviewStyle(colors)
             if font_data and hasattr(self.preview_twd, 'set_start_font'):

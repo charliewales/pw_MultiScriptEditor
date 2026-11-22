@@ -449,9 +449,7 @@ class BreadcrumbTreePopup(QFrame):
             item = QTreeWidgetItem([name])
             item.setIcon(
                 0,
-                get_symbol_type_icon(
-                    symbol_type, self._theme_colors
-                ),
+                get_symbol_type_icon(symbol_type),
             )
             item.setData(
                 0,
@@ -646,7 +644,6 @@ class BreadcrumbItemWidget(QToolButton):
     def __init__(self, title, node_type="symbol", path_or_data=None, siblings=None, theme_colors=None, font=None, parent=None):
         super(BreadcrumbItemWidget, self).__init__(parent)
         self.setObjectName("breadcrumbItem")
-        self._title = title
         self._node_type = node_type  # 'dir', 'file', or 'symbol'
         self._path_or_data = path_or_data
         self._siblings = siblings or []
@@ -659,7 +656,6 @@ class BreadcrumbItemWidget(QToolButton):
         self.setAutoRaise(True)
         self.setFixedHeight(24)
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        # self.setStyleSheet("max-width: 16777215px;")
 
         if font:
             self.setFont(font)
@@ -680,7 +676,7 @@ class BreadcrumbItemWidget(QToolButton):
             sym_type = sym_data.get('type', 'function')
 
             self.setStatusTip("Jump to {0} (Line {1})".format(title, line))
-            self.setIcon(get_symbol_type_icon(sym_type, self._theme_colors))
+            self.setIcon(get_symbol_type_icon(sym_type))
             self.setIconSize(QSize(18, 18))
 
         metrics = self.fontMetrics()

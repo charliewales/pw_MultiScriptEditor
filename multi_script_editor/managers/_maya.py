@@ -152,7 +152,6 @@ def wrapDroppedText(namespace, text, event):
                 else:
                     syntax.append(node)
             return '\n'.join(syntax)
-                # return 'PyNode("%s")' % text
 
         # cmds with namespace
         for k, m in namespace.items():
@@ -195,7 +194,6 @@ class mayaMenuClass(QMenu):
 
     def saveToShelfDialog(self):
         self.dial = saveToShelfClass(self.par)
-        # dial.exec_()
         self.dial.show()
 
 

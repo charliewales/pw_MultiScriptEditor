@@ -34,9 +34,7 @@ from vendor.Qt.QtWidgets import (
 
 DIRECTORY_COLOR = "#e5c07b"
 
-SUPPORTED_EXTENSIONS_EXTRA = set()
 FILTERED_DIRECTORY_NAMES = {"__pycache__"}
-_SUPPORTED_EXTENSIONS_VERSION = 0
 _SUPPORTED_FILES_FILTER_ENABLED = True
 
 
@@ -51,31 +49,11 @@ def is_supported_files_filter_enabled():
     return _SUPPORTED_FILES_FILTER_ENABLED
 
 
-def register_supported_extension(ext):
-    """
-    Dynamically register an extra supported file extension for Explorer filtering.
-    """
-    if not ext:
-        return
-    if not ext.startswith("."):
-        ext = "." + ext
-    ext = ext.lower()
-    if ext in SUPPORTED_EXTENSIONS_EXTRA:
-        return
-
-    SUPPORTED_EXTENSIONS_EXTRA.add(ext)
-    global _SUPPORTED_EXTENSIONS_VERSION
-    _SUPPORTED_EXTENSIONS_VERSION += 1
-
-
 def get_supported_extensions():
     """
-    Returns built-in and dynamically registered file extensions.
+    Returns built-in supported file extensions.
     """
-    return (
-        set(FILE_TYPE_COLORS.keys())
-        | SUPPORTED_EXTENSIONS_EXTRA
-    )
+    return set(FILE_TYPE_COLORS.keys())
 
 
 def get_default_bookmarks():
@@ -106,8 +84,7 @@ class FileSystemFilterProxyModel(QSortFilterProxyModel):
             self.setRecursiveFilteringEnabled(True)
         self._filter_text = ""
         self._filter_supported_only = True
-        self._supported_extensions = set()
-        self._supported_extensions_version = -1
+        self._supported_extensions = None
 
     def _invalidate_filter(self):
         if hasattr(self, 'beginFilterChange') and hasattr(self, 'endFilterChange'):
@@ -117,9 +94,8 @@ class FileSystemFilterProxyModel(QSortFilterProxyModel):
             self.invalidateFilter()
 
     def _get_supported_extensions(self):
-        if self._supported_extensions_version != _SUPPORTED_EXTENSIONS_VERSION:
+        if self._supported_extensions is None:
             self._supported_extensions = get_supported_extensions()
-            self._supported_extensions_version = _SUPPORTED_EXTENSIONS_VERSION
         return self._supported_extensions
 
     def setFilterFixedString(self, pattern):
@@ -891,19 +867,12 @@ class ExplorerWidget(QWidget):
         self.bookmarks_menu_btn.setMenu(self.bookmarks_menu)
         self.bookmarks_menu_btn.setPopupMode(QToolButton.InstantPopup)
 
-        self.refresh_btn = QToolButton()
-        self.refresh_btn.setIconSize(QSize(24, 24))
-        self.refresh_btn.setToolTip("Refresh directory")
-        self.refresh_btn.setStatusTip("Refresh the file explorer view")
-        self.refresh_btn.setIcon(QIcon(icons.get("clear", "")))
-
         self.top_layout.addWidget(self.up_btn)
         self.top_layout.addWidget(self.sync_tab_btn)
         self.top_layout.addWidget(self.auto_sync_tab_btn)
         self.top_layout.addWidget(self.filter_supported_btn)
         self.top_layout.addWidget(self.add_bookmark_btn)
         self.top_layout.addWidget(self.bookmarks_menu_btn)
-        # self.top_layout.addWidget(self.refresh_btn)
 
         # Path filter input layout with margins matching Outline filter
         path_layout = QHBoxLayout()
@@ -939,7 +908,6 @@ class ExplorerWidget(QWidget):
         self.filter_supported_btn.toggled.connect(lambda state: self.options_changed.emit())
         self.bookmarks_changed.connect(lambda b: self.options_changed.emit())
         self.add_bookmark_btn.clicked.connect(self.add_current_to_bookmarks)
-        self.refresh_btn.clicked.connect(self.refresh_tree)
 
         self.tree_view.file_open_requested.connect(self.file_selected.emit)
         self.tree_view.directory_set_root_requested.connect(self.set_root_path)
@@ -1131,9 +1099,6 @@ class ExplorerWidget(QWidget):
                 r_act.triggered.connect(lambda checked=False, p=path: self.remove_bookmark(p))
                 remove_menu.addAction(r_act)
             self.bookmarks_menu.addMenu(remove_menu)
-
-    def _show_context_menu(self, position):
-        self.tree_view.show_context_menu(position)
 
     def _open_in_os_explorer(self, path):
         if not path or not os.path.exists(path):

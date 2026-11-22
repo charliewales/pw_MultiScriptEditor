@@ -246,8 +246,6 @@ class completeMenuClass(QListWidget):
             self.editor().setFocus()
             self.editor()._suppress_autocomplete = True
             return
-        # elif event.text():
-        #     self.editor().setFocus()
         elif event.key() == Qt.Key_Return or event.key() == Qt.Key_Enter:
             self.editor().setFocus()
             self.applyCurrentComplete()

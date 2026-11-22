@@ -3,13 +3,12 @@ from vendor.Qt.QtGui import (
     QBrush,
     QColor,
     QFontMetrics,
-    QGuiApplication,
     QPainter,
     QPalette,
     QPen,
     QPolygon,
 )
-from vendor.Qt.QtWidgets import QApplication, QWidget
+from vendor.Qt.QtWidgets import QWidget
 
 
 class lineNumberBarClass(QWidget):

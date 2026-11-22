@@ -1,6 +1,5 @@
 import re
 
-# import nuke
 main = __import__('__main__')
 ns = main.__dict__
 exec('import nuke', ns)
@@ -46,22 +45,6 @@ def showWindow():
     se.show()
 
 
-# add to menu.py
-# Add to menu.py
-# menubar = nuke.menu("Nuke")
-# toolMenu = menubar.addMenu('&Tools')
-# path = 'path/to/MultiScriptEditor_module'
-# # example c:/nuke/python/lib
-# if not path in sys.path:
-#     sys.path.append(path)
-#
-# import multi_script_editor
-# # add to menu
-# toolMenu.addCommand("Multi Script Editor", "multi_script_editor.showNuke()")
-# # create new pane
-# multi_script_editor.showNuke(panel=True)
-
-
 ############ COMPLETER
 
 def completer(line, ns):
@@ -77,11 +60,10 @@ def completer(line, ns):
             auto = nuke_nodes
         return [(x, x[prefix_len:], True) for x in auto], None
 
-    # p2 = r"nuke\.allNodes\(.*(filter=)*['\"](\w*)$"
     funcs = ['allNodes', 'selectedNodes']
     for f in funcs:
         p2 = r"nuke\." + f + r"\(\w*(filter=)*['\"]{1}(\w*)$"
-        m = re.search(p2, line)# or re.search(p2, line)
+        m = re.search(p2, line)
         if m:
             name = m.group(2)
             prefix_len = len(name)
@@ -96,8 +78,7 @@ def completer(line, ns):
     m = re.search(p3, line)
     if m:
         name = m.group(1)
-        # nuke.tprint(name)
-        nodes = [x.name() for x in nuke.allNodes()] + ['preferences', 'root'] #recurseGroups=True
+        nodes = [x.name() for x in nuke.allNodes()] + ['preferences', 'root']
         if name:
             result = [x for x in nodes if x.lower().startswith(name.lower())]
         else:
@@ -120,7 +101,6 @@ def completer(line, ns):
                     result = names
                 prefix_len = len(name)
                 return [(x, x[prefix_len:], True) for x in result if x], None
-            # nuke.tprint(ns[node])
     return None, None
 
 ################  CONTEXT MENU
@@ -194,7 +174,6 @@ class nukeContextMenu(QMenu):
             knob.setValue(text)
 
     def nodesFromClipboard(self):
-        # nuke.tprint(str(self.par))
         text = QApplication.clipboard().text()
         nodes = []
         if text:

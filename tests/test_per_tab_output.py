@@ -37,7 +37,7 @@ class PerTabOutputWindowTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.editor = scriptEditorClass(settings_dir=self.folder.name)
-        self.editor.clear_output()
+        self.editor.clearHistory()
 
     def tearDown(self):
         for index in range(self.editor.tab.count()):
@@ -50,7 +50,7 @@ class PerTabOutputWindowTests(unittest.TestCase):
         self.folder.cleanup()
 
     def execute(self, command):
-        self.editor.execute_command_requested.emit(command, False, False)
+        self.editor.execute_command_requested.emit(command, False)
 
     def test_cross_tab_execution_output_stays_bound_to_originating_tab(self):
         self.editor.tab.addNewTab('Second', '')

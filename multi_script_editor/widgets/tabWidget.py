@@ -1601,10 +1601,6 @@ class tabWidgetClass(QTabWidget):
             if widget and hasattr(widget, 'edit'):
                 yield widget.edit
 
-    def hideAllCompleters(self):
-        for editor in self._iter_editors():
-            editor.completer.hideMe()
-
     def current(self):
         w = self.widget(self.currentIndex())
         if w:

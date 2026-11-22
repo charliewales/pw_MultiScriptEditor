@@ -1,5 +1,4 @@
 import ctypes
-import json
 import os
 import sys
 import webbrowser
@@ -50,7 +49,6 @@ from vendor.Qt.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
-    QStyle,
     QToolTip,
     QVBoxLayout,
     QWidget,
@@ -61,8 +59,6 @@ from widgets.pythonSyntax import design, syntaxHighLighter
 from core.git_manager import GitManager
 from core.language_registry import (
     LANGUAGE_NAME_BY_EXTENSION as _LANGUAGE_BY_EXTENSION,
-    SUPPORTED_EXTENSIONS,
-    SUPPORTED_FILE_TYPES,
     build_file_dialog_filter,
 )
 
@@ -79,7 +75,7 @@ _STATUS_UPDATE_ALL = (
 
 
 class scriptEditorClass(QMainWindow):
-    execute_command_requested = Signal(str, bool, bool)
+    execute_command_requested = Signal(str, bool)
     query_command_requested = Signal(str)
     update_outline_requested = Signal(str, str)
     save_settings_requested = Signal(dict)
@@ -91,7 +87,6 @@ class scriptEditorClass(QMainWindow):
         self.compact = bool(compact)
         py_ver = sys.version.split(' ')[0]
         self.ver = f"{__version__} · Python-{py_ver} · {vendor.Qt.__binding__}-{vendor.Qt.__binding_version__}"
-        self.icon_path = os.path.dirname(__file__)
 
         # State variables initialized before building the UI
         self._current_settings = {}
@@ -557,12 +552,6 @@ class scriptEditorClass(QMainWindow):
             output.wordWrap(not out_wrap_state)
             output.wordWrap(out_wrap_state)
 
-    def toggle_word_wrap(self):
-        state = not self.wordWrap_act.isChecked()
-        self.wordWrap_act.setChecked(state)
-        self.tab.wordWrap(state)
-        self.updateStatusBarInfo()
-
     def choose_font(self):
         editor_font = self.tab.widget(0).edit.font()
         font_dialog = QFontDialog(self)
@@ -588,10 +577,6 @@ class scriptEditorClass(QMainWindow):
             self.applyTheme(current_theme)
             self.saveSettings()
 
-    def clear_exec(self, exec_func):
-        self.clearHistory()
-        exec_func()
-
     def show_clear_exec(self):
         if self.clear_exec_act.isChecked():
             self.toolBar.setStyleSheet("""
@@ -615,11 +600,6 @@ class scriptEditorClass(QMainWindow):
         if not enabled:
             self.print_command_act.setChecked(False)
         self.print_command_act.setEnabled(bool(enabled))
-
-    def get_builtin_icon(self, icon=QStyle.SP_DialogOpenButton):
-        builtin_icon = icon
-        action_icon = self.style().standardIcon(builtin_icon)
-        return action_icon
 
     def __del__(self):
         if hasattr(self, 'tab'):
@@ -763,7 +743,6 @@ class scriptEditorClass(QMainWindow):
         if script:
             self.execute_command_requested.emit(
                 script,
-                self.print_command_act.isChecked(),
                 self.clear_exec_act.isChecked(),
             )
 
@@ -1397,11 +1376,6 @@ class scriptEditorClass(QMainWindow):
         if self.activeShortcutProfile().casefold() == profile_name.casefold():
             self.applyShortcutProfile(ShortcutProfilesModel.DEFAULT_PROFILE, persist=True)
 
-    def getShortcut(self, action):
-        action_id = action.objectName() if isinstance(action, QAction) else action
-        sequences = self.shortcutProfileMapping(self.activeShortcutProfile()).get(action_id, [])
-        return sequences[0] if sequences else None
-
     def loadSession(self, sessions=None):
         if sessions is None:
             sessions = self._presenter.get_session_tabs()
@@ -1655,7 +1629,7 @@ class scriptEditorClass(QMainWindow):
         if self.print_command_act.isChecked():
             allText += '\n# Execute All'
         if allText:
-            self.execute_command_requested.emit(allText.strip(), self.print_command_act.isChecked(), self.clear_exec_act.isChecked())
+            self.execute_command_requested.emit(allText.strip(), self.clear_exec_act.isChecked())
 
     def executeLine(self):
         if hasattr(self, 'execLine_act') and not self.execLine_act.isEnabled():
@@ -1664,7 +1638,7 @@ class scriptEditorClass(QMainWindow):
         if self.print_command_act.isChecked():
             text += '\n# Execute Line'
         if text:
-            self.execute_command_requested.emit(text, self.print_command_act.isChecked(), self.clear_exec_act.isChecked())
+            self.execute_command_requested.emit(text, self.clear_exec_act.isChecked())
 
     def executeSelected(self):
         if hasattr(self, 'execSel_act') and not self.execSel_act.isEnabled():
@@ -1673,7 +1647,7 @@ class scriptEditorClass(QMainWindow):
         if self.print_command_act.isChecked():
             text += '\n# Execute Selected'
         if text:
-            self.execute_command_requested.emit(text, self.print_command_act.isChecked(), self.clear_exec_act.isChecked())
+            self.execute_command_requested.emit(text, self.clear_exec_act.isChecked())
 
     def deleteLine(self):
         i = self.tab.currentIndex()
@@ -1701,12 +1675,6 @@ class scriptEditorClass(QMainWindow):
 
     def get_namespace(self):
         return self.namespace
-
-    def clear_output(self):
-        self.clearHistory()
-
-    def append_output_message(self, text):
-        self.out.showMessage(text)
 
     def clearHistory(self):
         self.out.clear()
@@ -2641,7 +2609,7 @@ class scriptEditorClass(QMainWindow):
 
     def openThemeEditor(self):
         from widgets import themeEditor
-        self.dial = themeEditor.themeEditorClass(self, self.tab.desk)
+        self.dial = themeEditor.themeEditorClass(self)
         getattr(self.dial, 'exec', self.dial.exec_)()
         self.fillThemeMenu()
 
@@ -3148,10 +3116,6 @@ class scriptEditorClass(QMainWindow):
             edit.cursorPositionChanged.connect(self._on_editor_cursor_changed)
             edit._outline_cursor_connected = True
 
-    def filterOutline(self, text):
-        if hasattr(self, 'outline_widget'):
-            self.outline_widget.filter_le.setText(text)
-
     def autoSave(self):
         if not hasattr(self, '_presenter'):
             return
@@ -3531,7 +3495,7 @@ class scriptEditorClass(QMainWindow):
         if self.print_command_act.isChecked():
             text += '\n# Execute Snippet'
         if text:
-            self.execute_command_requested.emit(text, self.print_command_act.isChecked(), self.clear_exec_act.isChecked())
+            self.execute_command_requested.emit(text, self.clear_exec_act.isChecked())
 
     def deleteSnippet(self, name):
         res = self.show_question_msg(

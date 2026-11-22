@@ -24,7 +24,7 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.editor = scriptEditorClass(settings_dir=self.folder.name)
-        self.editor.clear_output()
+        self.editor.clearHistory()
         self.editor.recordExecutionTime_act.setChecked(False)
 
     def tearDown(self):
@@ -39,7 +39,7 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
         self.folder.cleanup()
 
     def execute(self, command):
-        self.editor.execute_command_requested.emit(command, False, False)
+        self.editor.execute_command_requested.emit(command, False)
 
     def test_query_end_reaches_last_wrapped_line_and_preserves_its_position(self):
         self.editor.resize(650, 500)
@@ -331,7 +331,7 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
         nav.selector.activated.emit(0)
         self.assertEqual(self.editor.out.textCursor().block().text(), 'first')
 
-        self.editor.clear_output()
+        self.editor.clearHistory()
         self.execute('y = 2')
         self.execute("print('second')")
         self.assertIsNone(self.editor.out.executions[0]['start'])
