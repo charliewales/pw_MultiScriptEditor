@@ -1,7 +1,8 @@
 import os
 import shutil
 import subprocess
-from core.settings_model import SettingsModel
+from multi_script_editor.core.settings_model import SettingsModel
+from multi_script_editor.vendor.Qt.QtWidgets import QMessageBox
 
 
 class DiffManager(object):
@@ -107,7 +108,7 @@ class DiffManager(object):
         """
         Opens a dialog to configure the diff tool executable path or command.
         """
-        from widgets.diff_dialog import DiffToolConfigDialog
+        from multi_script_editor.widgets.diff_dialog import DiffToolConfigDialog
         dialog = DiffToolConfigDialog(parent=parent, current_path=cls.get_diff_tool_path(parent))
         if dialog.exec_():
             new_path = dialog.get_path()
@@ -122,8 +123,6 @@ class DiffManager(object):
         Executes the diff tool with the given paths.
         If no tool is found or configured, prompts the user with a configuration dialog.
         """
-        from vendor.Qt.QtWidgets import QMessageBox
-
         if not path1 or not path2:
             if parent:
                 QMessageBox.warning(parent, "Diff Error", "Both paths must be provided to run a diff.")

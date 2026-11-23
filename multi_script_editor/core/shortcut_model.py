@@ -2,7 +2,7 @@ import json
 import os
 import re
 
-from core.settings_model import SettingsModel
+from multi_script_editor.core.settings_model import SettingsModel
 
 
 class ShortcutProfilesModel:

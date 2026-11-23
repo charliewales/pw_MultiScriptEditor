@@ -10,9 +10,6 @@ if not os.environ.get("QT_PREFERRED_BINDING"):
     )
 
 root = os.path.dirname(__file__)
-if root not in sys.path:
-    sys.path.append(root)
-
 vendor_path = os.path.join(root, 'vendor')
 if vendor_path not in sys.path:
     sys.path.insert(0, vendor_path)

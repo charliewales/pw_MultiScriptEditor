@@ -5,8 +5,8 @@ import os
 import shutil
 import sys
 
-from vendor.Qt.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
-from core.autocomplete_provider import CompletionItem
+from multi_script_editor.vendor.Qt.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
+from multi_script_editor.core.autocomplete_provider import CompletionItem
 
 
 class AutocompleteProcess(QObject):

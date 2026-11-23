@@ -1,8 +1,8 @@
 import re
 
-from vendor.Qt.QtGui import QBrush, QColor, QFont, QSyntaxHighlighter, QTextCharFormat
-from widgets.pythonSyntax import design, keywords
-from widgets.pythonSyntax.highlighter_utils import apply_multiline_highlighting
+from multi_script_editor.vendor.Qt.QtGui import QBrush, QColor, QFont, QSyntaxHighlighter, QTextCharFormat
+from multi_script_editor.widgets.pythonSyntax import design, keywords
+from multi_script_editor.widgets.pythonSyntax.highlighter_utils import apply_multiline_highlighting
 
 
 _TRI_SINGLE_RE = re.compile("'''")

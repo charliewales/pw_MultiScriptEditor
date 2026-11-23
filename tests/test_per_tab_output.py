@@ -8,12 +8,12 @@ from pathlib import Path
 from unittest import mock
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scriptEditor import scriptEditorClass
-from vendor.Qt.QtCore import QEvent, QEventLoop, QTimer
-from vendor.Qt.QtWidgets import QAction, QApplication, QMenu
-from widgets.outputWidget import format_elapsed
+from multi_script_editor.scriptEditor import scriptEditorClass
+from multi_script_editor.vendor.Qt.QtCore import QEvent, QEventLoop, QTimer
+from multi_script_editor.vendor.Qt.QtWidgets import QAction, QApplication, QMenu
+from multi_script_editor.widgets.outputWidget import format_elapsed
 
 
 class FormatElapsedTests(unittest.TestCase):
@@ -222,7 +222,7 @@ class PerTabOutputWindowTests(unittest.TestCase):
         temp_file.write_text('', encoding='utf-8')
         self.editor.tab.widget(0).file_path = str(temp_file)
 
-        with mock.patch('widgets.tabWidget.QMenu', _NoExecMenu):
+        with mock.patch('multi_script_editor.widgets.tabWidget.QMenu', _NoExecMenu):
             pos = self.editor.tab.tabBar().tabRect(0).center()
             for _ in range(5):
                 self.editor.tab.openMenu(pos)

@@ -10,16 +10,16 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from vendor import Qt as qt
-from vendor.Qt.QtCore import QObject, QProcess, QTimer, Qt
-from vendor.Qt.QtGui import QTextCursor, QInputMethodEvent
-from vendor.Qt.QtWidgets import QApplication
-from core.autocomplete_process import AutocompleteProcess
-from core.autocomplete_provider import CompletionItem
+from multi_script_editor.vendor import Qt as qt
+from multi_script_editor.vendor.Qt.QtCore import QObject, QProcess, QTimer, Qt
+from multi_script_editor.vendor.Qt.QtGui import QTextCursor, QInputMethodEvent
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication
+from multi_script_editor.core.autocomplete_process import AutocompleteProcess
+from multi_script_editor.core.autocomplete_provider import CompletionItem
 from multi_script_editor import managers
-from scriptEditor import scriptEditorClass
+from multi_script_editor.scriptEditor import scriptEditorClass
 
 QTest = importlib.import_module(qt.__binding__ + '.QtTest').QTest
 
@@ -492,14 +492,14 @@ class AutocompleteProcessTests(unittest.TestCase):
 
     def test_executable_accepts_maya_python_and_rejects_store_alias(self):
         with patch.object(sys, 'executable', r'C:\maya\bin\mayapy.exe'), \
-                patch('core.autocomplete_process.os.path.isfile', return_value=True):
+                patch('multi_script_editor.core.autocomplete_process.os.path.isfile', return_value=True):
             self.assertEqual(AutocompleteProcess._executable(), r'C:\maya\bin\mayapy.exe')
 
         with patch.object(sys, 'executable', r'C:\maya\bin\maya.exe'), \
                 patch.object(sys, 'base_prefix', r'C:\maya'), \
-                patch('core.autocomplete_process.shutil.which',
+                patch('multi_script_editor.core.autocomplete_process.shutil.which',
                       return_value=r'C:\WindowsApps\python.exe'), \
-                patch('core.autocomplete_process.os.path.isfile', return_value=False):
+                patch('multi_script_editor.core.autocomplete_process.os.path.isfile', return_value=False):
             with self.assertRaisesRegex(RuntimeError, 'No Python executable'):
                 AutocompleteProcess._executable()
 

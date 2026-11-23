@@ -1,5 +1,5 @@
-from vendor.Qt.QtCore import QPoint, QRect, Qt
-from vendor.Qt.QtGui import (
+from multi_script_editor.vendor.Qt.QtCore import QPoint, QRect, Qt
+from multi_script_editor.vendor.Qt.QtGui import (
     QBrush,
     QColor,
     QFontMetrics,
@@ -8,7 +8,7 @@ from vendor.Qt.QtGui import (
     QPen,
     QPolygon,
 )
-from vendor.Qt.QtWidgets import QWidget
+from multi_script_editor.vendor.Qt.QtWidgets import QWidget
 
 
 class lineNumberBarClass(QWidget):

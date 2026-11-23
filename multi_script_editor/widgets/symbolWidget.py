@@ -1,12 +1,12 @@
-from core.outline_parser import OutlineParser
-from vendor.Qt.QtCore import Qt, Signal
-from vendor.Qt.QtGui import QFontMetrics
-from widgets.outline_utils import (
+from multi_script_editor.core.outline_parser import OutlineParser
+from multi_script_editor.vendor.Qt.QtCore import Qt, Signal
+from multi_script_editor.vendor.Qt.QtGui import QFontMetrics
+from multi_script_editor.widgets.outline_utils import (
     HtmlDelegate,
     create_symbol_item,
     symbol_sort_key,
 )
-from widgets.searchPopupWidget import SearchPopupWidget
+from multi_script_editor.widgets.searchPopupWidget import SearchPopupWidget
 
 
 def _flatten_symbols_alphabetically(symbols):

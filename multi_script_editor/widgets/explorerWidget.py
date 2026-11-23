@@ -1,10 +1,10 @@
 import os
 import shutil
 
-from core.diff_manager import DiffManager
-from core.language_registry import FILE_TYPE_COLORS
-from icons import icons
-from vendor.Qt.QtCore import (
+from multi_script_editor.core.diff_manager import DiffManager
+from multi_script_editor.core.language_registry import FILE_TYPE_COLORS
+from multi_script_editor.icons import icons
+from multi_script_editor.vendor.Qt.QtCore import (
     QDir,
     QItemSelectionModel,
     QModelIndex,
@@ -15,8 +15,8 @@ from vendor.Qt.QtCore import (
     QUrl,
     QSize,
 )
-from vendor.Qt.QtGui import QColor, QDesktopServices, QIcon
-from vendor.Qt.QtWidgets import (
+from multi_script_editor.vendor.Qt.QtGui import QColor, QDesktopServices, QIcon
+from multi_script_editor.vendor.Qt.QtWidgets import (
     QAction,
     QAbstractItemView,
     QApplication,

@@ -1,10 +1,10 @@
 import os
 
-from vendor.Qt.QtCore import Qt
-from vendor.Qt.QtWidgets import QAction, QListWidgetItem, QMenu
-from widgets.gitPopupWidget import build_git_actions
-from widgets.outline_utils import HtmlDelegate, color_to_str
-from widgets.searchPopupWidget import (
+from multi_script_editor.vendor.Qt.QtCore import Qt
+from multi_script_editor.vendor.Qt.QtWidgets import QAction, QListWidgetItem, QMenu
+from multi_script_editor.widgets.gitPopupWidget import build_git_actions
+from multi_script_editor.widgets.outline_utils import HtmlDelegate, color_to_str
+from multi_script_editor.widgets.searchPopupWidget import (
     SearchPopupWidget,
     resize_popup_for_text,
 )

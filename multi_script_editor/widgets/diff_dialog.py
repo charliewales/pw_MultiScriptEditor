@@ -1,7 +1,7 @@
 import os
-from vendor.Qt.QtCore import Qt
-from vendor.Qt.QtGui import QFontMetrics, QIcon
-from vendor.Qt.QtWidgets import (
+from multi_script_editor.vendor.Qt.QtCore import Qt
+from multi_script_editor.vendor.Qt.QtGui import QFontMetrics, QIcon
+from multi_script_editor.vendor.Qt.QtWidgets import (
     QDialog,
     QVBoxLayout,
     QHBoxLayout,
@@ -12,9 +12,9 @@ from vendor.Qt.QtWidgets import (
     QDialogButtonBox,
     QListWidgetItem
 )
-from core.diff_manager import DiffManager
-from widgets.searchPopupWidget import SearchPopupWidget
-from icons import icons
+from multi_script_editor.core.diff_manager import DiffManager
+from multi_script_editor.widgets.searchPopupWidget import SearchPopupWidget
+from multi_script_editor.icons import icons
 
 
 class DiffToolConfigDialog(QDialog):

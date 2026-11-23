@@ -8,11 +8,11 @@ from datetime import datetime
 from pathlib import Path
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scriptEditor import scriptEditorClass
-from vendor.Qt.QtCore import QPoint, Qt
-from vendor.Qt.QtWidgets import QApplication
+from multi_script_editor.scriptEditor import scriptEditorClass
+from multi_script_editor.vendor.Qt.QtCore import QPoint, Qt
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication
 
 
 class OutputExecutionControlsTests(unittest.TestCase):

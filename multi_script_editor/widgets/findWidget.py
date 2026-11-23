@@ -1,7 +1,7 @@
-from icons import icons
-from vendor.Qt.QtCore import QEvent, Qt, QTimer, Signal
-from vendor.Qt.QtGui import QIcon
-from vendor.Qt.QtWidgets import (
+from multi_script_editor.icons import icons
+from multi_script_editor.vendor.Qt.QtCore import QEvent, Qt, QTimer, Signal
+from multi_script_editor.vendor.Qt.QtGui import QIcon
+from multi_script_editor.vendor.Qt.QtWidgets import (
     QCheckBox,
     QGridLayout,
     QLineEdit,

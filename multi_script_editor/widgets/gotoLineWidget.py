@@ -1,8 +1,8 @@
-from vendor.Qt.QtCore import Qt, Signal
-from vendor.Qt.QtGui import QIntValidator
-from widgets.bookmarkWidget import create_bookmark_item
-from widgets.outline_utils import HtmlDelegate
-from widgets.searchPopupWidget import SearchPopupWidget
+from multi_script_editor.vendor.Qt.QtCore import Qt, Signal
+from multi_script_editor.vendor.Qt.QtGui import QIntValidator
+from multi_script_editor.widgets.bookmarkWidget import create_bookmark_item
+from multi_script_editor.widgets.outline_utils import HtmlDelegate
+from multi_script_editor.widgets.searchPopupWidget import SearchPopupWidget
 
 
 class GotoLineWidget(SearchPopupWidget):

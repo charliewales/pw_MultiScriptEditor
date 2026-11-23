@@ -3,20 +3,20 @@ import re
 import time
 from datetime import datetime
 
-from core.execution_manager import ExecutionStopped
-from core.outline_parser import OutlineParser
-from core.settings_model import SettingsModel
-from core.session_model import SessionModel
-from core.autocomplete_provider import (
+from multi_script_editor.core.execution_manager import ExecutionStopped
+from multi_script_editor.core.outline_parser import OutlineParser
+from multi_script_editor.core.settings_model import SettingsModel
+from multi_script_editor.core.session_model import SessionModel
+from multi_script_editor.core.autocomplete_provider import (
     AutocompleteProvider,
     CompletionItem,
 )
-from core.language_registry import PYTHON_COMPLETION_EXTENSIONS
-from core.linter_provider import LinterProvider
-from core.autocomplete_process import AutocompleteProcess
+from multi_script_editor.core.language_registry import PYTHON_COMPLETION_EXTENSIONS
+from multi_script_editor.core.linter_provider import LinterProvider
+from multi_script_editor.core.autocomplete_process import AutocompleteProcess
 from multi_script_editor import managers
-from vendor.Qt.QtGui import QTextCursor
-from vendor.Qt.QtWidgets import QApplication
+from multi_script_editor.vendor.Qt.QtGui import QTextCursor
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication
 
 class MainPresenter:
     def __init__(self, view, execution_manager):

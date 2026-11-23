@@ -1,9 +1,9 @@
-from core.settings_model import SettingsModel
-from icons import icons
-from vendor.Qt.QtCore import QEvent, Qt
-from vendor.Qt.QtGui import QIcon
-from vendor.Qt.QtWidgets import QApplication, QPushButton, QTextEdit
-from widgets.pythonSyntax import design
+from multi_script_editor.core.settings_model import SettingsModel
+from multi_script_editor.icons import icons
+from multi_script_editor.vendor.Qt.QtCore import QEvent, Qt
+from multi_script_editor.vendor.Qt.QtGui import QIcon
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QPushButton, QTextEdit
+from multi_script_editor.widgets.pythonSyntax import design
 
 
 class MarkdownPreviewEdit(QTextEdit):

@@ -5,14 +5,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from vendor import Qt as qt
-from vendor.Qt.QtCore import QEventLoop, QMimeData, QTimer, Qt
-from vendor.Qt.QtGui import QInputMethodEvent, QTextCursor
-from vendor.Qt.QtWidgets import QApplication
-from core.autocomplete_provider import CompletionItem
-from scriptEditor import scriptEditorClass
+from multi_script_editor.vendor import Qt as qt
+from multi_script_editor.vendor.Qt.QtCore import QEventLoop, QMimeData, QTimer, Qt
+from multi_script_editor.vendor.Qt.QtGui import QInputMethodEvent, QTextCursor
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication
+from multi_script_editor.core.autocomplete_provider import CompletionItem
+from multi_script_editor.scriptEditor import scriptEditorClass
 
 QTest = importlib.import_module(qt.__binding__ + '.QtTest').QTest
 

@@ -1,8 +1,8 @@
-import icons
-from docs.constants import TESTED_TEXT
-from vendor.Qt.QtCore import QSize, Qt
-from vendor.Qt.QtGui import QFont, QIcon, QPixmap
-from vendor.Qt.QtWidgets import (
+from multi_script_editor.icons import icons
+from multi_script_editor.docs.constants import TESTED_TEXT
+from multi_script_editor.vendor.Qt.QtCore import QSize, Qt
+from multi_script_editor.vendor.Qt.QtGui import QFont, QIcon, QPixmap
+from multi_script_editor.vendor.Qt.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -29,13 +29,13 @@ class aboutClass(QDialog):
         )
         self.text_link_lb.setText(text)
         self.icon_lb.setPixmap(
-            QPixmap(icons.icons['pw']).scaled(
+            QPixmap(icons['pw']).scaled(
                 60, 60, Qt.KeepAspectRatio, Qt.SmoothTransformation
             )
         )
         self.donate_btn.setMinimumHeight(35)
         self.donate_btn.setIconSize(QSize(24, 24))
-        self.donate_btn.setIcon(QIcon(icons.icons['donate']))
+        self.donate_btn.setIcon(QIcon(icons['donate']))
         self.donate_btn.setStatusTip("Support the development of Multi Script Editor")
         self.donate_btn.setToolTip(self.donate_btn.statusTip())
         self.donate_btn.clicked.connect(lambda: parent.openLink('donate'))

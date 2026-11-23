@@ -9,8 +9,8 @@ import nukescripts
 
 nuke_nodes = dir(nuke.nodes)
 
-from vendor.Qt.QtCore import Qt
-from vendor.Qt.QtWidgets import (
+from multi_script_editor.vendor.Qt.QtCore import Qt
+from multi_script_editor.vendor.Qt.QtWidgets import (
     QAbstractItemView,
     QAction,
     QApplication,

@@ -1,6 +1,6 @@
 import os
-from vendor.Qt.QtCore import Qt
-from vendor.Qt.QtWidgets import (
+from multi_script_editor.vendor.Qt.QtCore import Qt
+from multi_script_editor.vendor.Qt.QtWidgets import (
     QDialog,
     QVBoxLayout,
     QHBoxLayout,
@@ -14,8 +14,8 @@ from vendor.Qt.QtWidgets import (
     QGroupBox,
     QWidget,
 )
-from core.git_manager import GitManager
-from core.diff_manager import DiffManager
+from multi_script_editor.core.git_manager import GitManager
+from multi_script_editor.core.diff_manager import DiffManager
 
 
 def get_theme_font(parent):

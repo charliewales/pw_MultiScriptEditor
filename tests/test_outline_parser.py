@@ -3,9 +3,9 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from core.outline_parser import OutlineParser
+from multi_script_editor.core.outline_parser import OutlineParser
 
 
 class OutlineParserTests(unittest.TestCase):

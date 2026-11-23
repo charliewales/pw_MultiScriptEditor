@@ -6,13 +6,13 @@ import webbrowser
 from bisect import bisect_right
 
 from multi_script_editor import managers
-from core.base_text_widget import BaseTextWidgetMixin, configure_tab_stops, resolve_font_family
-from core.language_registry import PYTHON_COMPLETION_EXTENSIONS, get_language_spec
-from core.multi_cursor import MultiCursorManager
-from core.search_service import SearchService
-from core.settings_model import FileStateModel, SettingsModel
-from vendor.Qt.QtCore import QPoint, Qt, QTimer, Signal
-from vendor.Qt.QtGui import (
+from multi_script_editor.core.base_text_widget import BaseTextWidgetMixin, configure_tab_stops, resolve_font_family
+from multi_script_editor.core.language_registry import PYTHON_COMPLETION_EXTENSIONS, get_language_spec
+from multi_script_editor.core.multi_cursor import MultiCursorManager
+from multi_script_editor.core.search_service import SearchService
+from multi_script_editor.core.settings_model import FileStateModel, SettingsModel
+from multi_script_editor.vendor.Qt.QtCore import QPoint, Qt, QTimer, Signal
+from multi_script_editor.vendor.Qt.QtGui import (
     QColor,
     QFont,
     QGuiApplication,
@@ -21,11 +21,12 @@ from vendor.Qt.QtGui import (
     QTextCursor,
     QTextFormat,
 )
-from vendor.Qt.QtWidgets import QAction, QApplication, QMessageBox, QPlainTextEdit, QTextEdit
-from widgets import completeWidget
-from widgets.clipboardWidget import ClipboardManager, ClipboardWidget
-from widgets.markdown_preview import MarkdownPreviewEdit
-from widgets.pythonSyntax import design, extraSyntaxes, syntaxHighLighter
+from multi_script_editor.vendor.Qt.QtWidgets import QAction, QApplication, QMessageBox, QPlainTextEdit, QTextEdit
+from multi_script_editor.widgets import completeWidget
+from multi_script_editor.widgets.bookmarkWidget import BookmarkWidget
+from multi_script_editor.widgets.clipboardWidget import ClipboardManager, ClipboardWidget
+from multi_script_editor.widgets.markdown_preview import MarkdownPreviewEdit
+from multi_script_editor.widgets.pythonSyntax import design, extraSyntaxes, syntaxHighLighter
 
 addEndBracket = True
 
@@ -1140,7 +1141,6 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                 self.messageSignal.emit("No bookmarks in this document.")
             return
 
-        from widgets.bookmarkWidget import BookmarkWidget
         qss, colors, popup_font = self._search_popup_style_args()
         highlighter_class = None
         if hasattr(self, 'hgl'):
@@ -1199,7 +1199,6 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             cursor = self.textCursor()
             cursor.insertText(text)
             self.setTextCursor(cursor)
-            from vendor.Qt.QtWidgets import QApplication
             QApplication.clipboard().setText(text)
 
         popup.textSelected.connect(on_selected)

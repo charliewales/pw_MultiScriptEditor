@@ -1,10 +1,10 @@
 import json
 import os
 
-from core.settings_model import SettingsModel, ThemesModel
-from vendor.Qt.QtCore import QSize, Qt
-from vendor.Qt.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QPixmap
-from vendor.Qt.QtWidgets import (
+from multi_script_editor.core.settings_model import SettingsModel, ThemesModel
+from multi_script_editor.vendor.Qt.QtCore import QSize, Qt
+from multi_script_editor.vendor.Qt.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QPixmap
+from multi_script_editor.vendor.Qt.QtWidgets import (
     QAction,
     QApplication,
     QCheckBox,
@@ -34,7 +34,7 @@ from vendor.Qt.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from widgets.tabWidget import tabWidgetClass
+from multi_script_editor.widgets.tabWidget import tabWidgetClass
 
 from .pythonSyntax import design
 

@@ -1,6 +1,7 @@
-from vendor.Qt.QtCore import Qt
-from vendor.Qt.QtGui import QColor, QTextCursor, QTextDocument
-from vendor.Qt.QtWidgets import QTextEdit
+from multi_script_editor.core.settings_model import SettingsModel
+from multi_script_editor.vendor.Qt.QtCore import Qt
+from multi_script_editor.vendor.Qt.QtGui import QColor, QTextCursor, QTextDocument
+from multi_script_editor.vendor.Qt.QtWidgets import QTextEdit
 
 
 _MAX_AUTO_OCCURRENCES = 500
@@ -37,7 +38,6 @@ class MultiCursorManager:
         if action is not None:
             return action.isChecked()
         try:
-            from core.settings_model import SettingsModel
             data = SettingsModel(owner=self.editor).read_settings() or {}
             return data.get('occurrences_case_sensitive', False)
         except ImportError:

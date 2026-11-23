@@ -1,6 +1,6 @@
-from vendor.Qt.QtCore import Qt, Signal
-from vendor.Qt.QtWidgets import QListWidgetItem, QMessageBox
-from widgets.searchPopupWidget import (
+from multi_script_editor.vendor.Qt.QtCore import Qt, Signal
+from multi_script_editor.vendor.Qt.QtWidgets import QListWidgetItem, QMessageBox
+from multi_script_editor.widgets.searchPopupWidget import (
     SearchPopupWidget,
     resize_popup_for_text,
 )

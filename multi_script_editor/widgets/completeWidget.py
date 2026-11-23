@@ -1,7 +1,7 @@
 from multi_script_editor import managers
-from vendor.Qt.QtCore import QSize, Qt, QTimer
-from vendor.Qt.QtGui import QBrush, QColor, QFont, QFontMetrics
-from vendor.Qt.QtWidgets import QApplication, QLabel, QListWidget, QListWidgetItem
+from multi_script_editor.vendor.Qt.QtCore import QSize, Qt, QTimer
+from multi_script_editor.vendor.Qt.QtGui import QBrush, QColor, QFont, QFontMetrics
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QLabel, QListWidget, QListWidgetItem
 
 from .outline_utils import get_symbol_type_icon
 from .pythonSyntax import design

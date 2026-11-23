@@ -1,7 +1,7 @@
-from icons import icons
-from vendor.Qt.QtCore import QRectF, QSize, Qt
-from vendor.Qt.QtGui import QColor, QFont, QIcon, QPainter, QPixmap, QTextDocument
-from vendor.Qt.QtWidgets import (
+from multi_script_editor.icons import icons
+from multi_script_editor.vendor.Qt.QtCore import QRectF, QSize, Qt
+from multi_script_editor.vendor.Qt.QtGui import QColor, QFont, QIcon, QPainter, QPixmap, QTextDocument
+from multi_script_editor.vendor.Qt.QtWidgets import (
     QApplication,
     QListWidgetItem,
     QStyle,

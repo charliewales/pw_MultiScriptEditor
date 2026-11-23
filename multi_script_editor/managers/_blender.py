@@ -1,6 +1,6 @@
 import bpy
 
-from vendor.Qt.QtWidgets import QApplication
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication
 
 from multi_script_editor import scriptEditor
 

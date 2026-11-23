@@ -1,6 +1,6 @@
 import re
 
-from vendor.Qt.QtGui import QTextCursor, QTextDocument
+from multi_script_editor.vendor.Qt.QtGui import QTextCursor, QTextDocument
 
 
 class SearchService:

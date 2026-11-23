@@ -9,11 +9,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scriptEditor import scriptEditorClass
-from vendor.Qt.QtCore import QTimer
-from vendor.Qt.QtWidgets import QApplication
+from multi_script_editor.scriptEditor import scriptEditorClass
+from multi_script_editor.vendor.Qt.QtCore import QTimer
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication
 
 
 class ExecutionTimestampVisibilityTests(unittest.TestCase):
@@ -220,8 +220,8 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
                                (self.editor.print_act, '[101, 202]'), (self.editor.type_act, "<class 'list'>")):
             with self.subTest(action=action.text()):
                 before = output.toPlainText()
-                with patch('presenters.main_presenter.time.perf_counter') as clock, \
-                        patch('presenters.main_presenter.datetime') as wall_clock:
+                with patch('multi_script_editor.presenters.main_presenter.time.perf_counter') as clock, \
+                        patch('multi_script_editor.presenters.main_presenter.datetime') as wall_clock:
                     wall_clock.now.return_value = datetime(2026, 11, 22, 12, 0, 0)
                     clock.return_value = 1.
                     action.trigger()
@@ -352,8 +352,8 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
     def test_hidden_messages_keep_exact_times_in_combo_and_navigation(self):
         start = datetime(2026, 11, 21, 14, 32, 10)
         end = datetime(2026, 11, 21, 14, 32, 11)
-        with patch('presenters.main_presenter.time.perf_counter', side_effect=[10., 11.25]), \
-                patch('presenters.main_presenter.datetime') as clock:
+        with patch('multi_script_editor.presenters.main_presenter.time.perf_counter', side_effect=[10., 11.25]), \
+                patch('multi_script_editor.presenters.main_presenter.datetime') as clock:
             clock.now.side_effect = [start, end]
             self.execute("print('result')")
         self.assertEqual(self.editor.out.toPlainText(), "print('result')\nresult\n")
@@ -382,8 +382,8 @@ class ExecutionTimestampVisibilityTests(unittest.TestCase):
 
     def test_hidden_nested_runs_keep_separate_measurements(self):
         self.editor.namespace['nested_run'] = lambda: self.execute('pass')
-        with patch('presenters.main_presenter.time.perf_counter', side_effect=[10., 11., 12., 13.]), \
-                patch('presenters.main_presenter.datetime') as clock:
+        with patch('multi_script_editor.presenters.main_presenter.time.perf_counter', side_effect=[10., 11., 12., 13.]), \
+                patch('multi_script_editor.presenters.main_presenter.datetime') as clock:
             clock.now.side_effect = [datetime(2026, 11, 21, 14, 32, second) for second in (10, 11, 12, 13)]
             self.execute('nested_run()')
         self.assertEqual(self.editor.out.toPlainText(), 'nested_run()\npass\n')

@@ -1,7 +1,7 @@
-from core.shortcut_model import ShortcutProfilesModel
-from vendor.Qt.QtCore import Qt
-from vendor.Qt.QtGui import QColor, QFont, QKeySequence, QPalette
-from vendor.Qt.QtWidgets import (
+from multi_script_editor.core.shortcut_model import ShortcutProfilesModel
+from multi_script_editor.vendor.Qt.QtCore import Qt
+from multi_script_editor.vendor.Qt.QtGui import QColor, QFont, QKeySequence, QPalette
+from multi_script_editor.vendor.Qt.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,

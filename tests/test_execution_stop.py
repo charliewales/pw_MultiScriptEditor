@@ -12,13 +12,13 @@ from unittest import mock
 from pathlib import Path
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from core.execution_manager import ExecutionManager, ExecutionStopped, StdoutProxy
-from scriptEditor import scriptEditorClass
-from vendor.Qt.QtCore import QEvent, QObject, QTimer
-from vendor.Qt.QtGui import QFont
-from vendor.Qt.QtWidgets import QApplication
+from multi_script_editor.core.execution_manager import ExecutionManager, ExecutionStopped, StdoutProxy
+from multi_script_editor.scriptEditor import scriptEditorClass
+from multi_script_editor.vendor.Qt.QtCore import QEvent, QObject, QTimer
+from multi_script_editor.vendor.Qt.QtGui import QFont
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication
 
 
 LOOP = 'try:\n    for value in range(3000000):\n        last_value = value\nfinally:\n    cleaned = True\ncompleted = True'
@@ -49,7 +49,7 @@ class ExecutionStopTests(unittest.TestCase):
         messages = []
         checkpoints = []
         proxy = StdoutProxy(messages.append, lambda frame: checkpoints.append(len(messages)))
-        with mock.patch('core.execution_manager.time.monotonic', side_effect=[0., .01, .02, .03, .04]):
+        with mock.patch('multi_script_editor.core.execution_manager.time.monotonic', side_effect=[0., .01, .02, .03, .04]):
             for index in range(5):
                 proxy.write('index {}'.format(index))
                 proxy.write('\n')
@@ -152,7 +152,7 @@ class ExecutionStopTests(unittest.TestCase):
                 try:
                     if mode != 'normal':
                         sys.settrace(debugger)
-                    with mock.patch('core.execution_manager.time.monotonic', side_effect=now):
+                    with mock.patch('multi_script_editor.core.execution_manager.time.monotonic', side_effect=now):
                         with mock.patch.object(sys, 'monitoring', None, create=True) if mode == 'debugger_fallback' else nullcontext():
                             self.assertTrue(manager.run_command("nested()\nprint('outer resumed')",
                                                                 {'nested': nested}, outer_messages.append, lambda: None))

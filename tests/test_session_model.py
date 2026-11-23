@@ -9,10 +9,10 @@ from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = PROJECT_ROOT / "multi_script_editor"
-sys.path.insert(0, str(PACKAGE_ROOT))
+sys.path.insert(0, str(PROJECT_ROOT))
 
-from core import session_model  # noqa: E402
-from widgets.tabWidget import tabWidgetClass  # noqa: E402
+from multi_script_editor.core import session_model  # noqa: E402
+from multi_script_editor.widgets.tabWidget import tabWidgetClass  # noqa: E402
 
 
 class SessionModelTests(unittest.TestCase):

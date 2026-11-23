@@ -6,11 +6,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from core.settings_model import FileStateModel
-from scriptEditor import QFileDialog, scriptEditorClass
-from vendor.Qt.QtWidgets import QApplication
+from multi_script_editor.core.settings_model import FileStateModel
+from multi_script_editor.scriptEditor import QFileDialog, scriptEditorClass
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication
 
 
 class SessionFileStateTests(unittest.TestCase):

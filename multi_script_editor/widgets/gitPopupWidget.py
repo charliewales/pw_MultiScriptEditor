@@ -1,14 +1,14 @@
 import os
-from vendor.Qt.QtCore import Qt
-from vendor.Qt.QtGui import QIcon
-from vendor.Qt.QtWidgets import QApplication, QListWidgetItem
-from icons import icons
-from widgets.outline_utils import HtmlDelegate, color_to_str
-from widgets.searchPopupWidget import (
+from multi_script_editor.vendor.Qt.QtCore import Qt
+from multi_script_editor.vendor.Qt.QtGui import QIcon
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QListWidgetItem
+from multi_script_editor.icons import icons
+from multi_script_editor.widgets.outline_utils import HtmlDelegate, color_to_str
+from multi_script_editor.widgets.searchPopupWidget import (
     SearchPopupWidget,
     resize_popup_for_text,
 )
-from core.git_manager import GitManager
+from multi_script_editor.core.git_manager import GitManager
 
 
 def build_git_actions(file_path, tab_widget=None, tab_index=-1):

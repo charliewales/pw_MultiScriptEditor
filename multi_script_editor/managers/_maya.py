@@ -4,10 +4,10 @@ import re
 import maya.OpenMayaUI as omui
 
 from maya import cmds, mel
-from vendor.Qt.QtCompat import wrapInstance
-from vendor.Qt.QtCore import QSize, Qt
-from vendor.Qt.QtGui import QIcon
-from vendor.Qt.QtWidgets import (
+from multi_script_editor.vendor.Qt.QtCompat import wrapInstance
+from multi_script_editor.vendor.Qt.QtCore import QSize, Qt
+from multi_script_editor.vendor.Qt.QtGui import QIcon
+from multi_script_editor.vendor.Qt.QtWidgets import (
     QAbstractItemView,
     QAction,
     QDialog,

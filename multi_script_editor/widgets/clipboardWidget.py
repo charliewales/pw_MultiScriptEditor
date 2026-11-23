@@ -1,11 +1,11 @@
 import html
-from core.settings_model import settings_directory
-from vendor.Qt.QtCore import Qt, Signal
-from vendor.Qt.QtGui import QFontMetrics, QIcon
-from vendor.Qt.QtWidgets import QListWidgetItem
-from widgets.searchPopupWidget import SearchPopupWidget
-from widgets.outline_utils import HtmlDelegate, rgb_to_hex
-from icons import icons
+from multi_script_editor.core.settings_model import ClipboardModel, settings_directory
+from multi_script_editor.vendor.Qt.QtCore import Qt, Signal
+from multi_script_editor.vendor.Qt.QtGui import QFontMetrics, QIcon
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QListWidgetItem
+from multi_script_editor.widgets.searchPopupWidget import SearchPopupWidget
+from multi_script_editor.widgets.outline_utils import HtmlDelegate, rgb_to_hex
+from multi_script_editor.icons import icons
 
 MAX_ENTRIES = 30
 
@@ -35,14 +35,12 @@ class ClipboardManager(object):
         if cls._initialized:
             return
         try:
-            from core.settings_model import ClipboardModel
             model = ClipboardModel(settings_dir=cls._settings_dir)
             data = model.read_settings()
             cls._history = data.get('history', [])
         except Exception:
             cls._history = []
 
-        from vendor.Qt.QtWidgets import QApplication
         clipboard = QApplication.clipboard()
         clipboard.dataChanged.connect(cls._on_clipboard_changed)
         cls._initialized = True
@@ -52,7 +50,6 @@ class ClipboardManager(object):
         """
         Triggered when the system clipboard changes. Reads the text and appends it to the history.
         """
-        from vendor.Qt.QtWidgets import QApplication
         clipboard = QApplication.clipboard()
         mime_data = clipboard.mimeData()
         if mime_data and mime_data.hasText():
@@ -79,7 +76,6 @@ class ClipboardManager(object):
         Write the current history back to disk.
         """
         try:
-            from core.settings_model import ClipboardModel
             model = ClipboardModel(settings_dir=cls._settings_dir)
             model.write_settings({'history': cls._history})
         except Exception:

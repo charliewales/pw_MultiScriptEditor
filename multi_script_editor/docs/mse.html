@@ -1233,8 +1233,8 @@
                 <h3 id="compact-embedding">Embed a compact editor in another Qt application</h3>
                 <p>Use <code>create_editor_instance(parent=..., compact=True)</code> to embed the code editor and line-number gutter in a dialog or another layout. Create widgets on the GUI thread. The host and MSE must use the same Qt binding; when necessary, set <code>QT_PREFERRED_BINDING</code> to <code>PySide2</code> or <code>PySide6</code> before importing MSE.</p>
                 <pre><code class="language-python">from multi_script_editor.scriptEditor import create_editor_instance
-from vendor.Qt.QtCore import Qt
-from vendor.Qt.QtWidgets import QApplication, QDialog, QVBoxLayout
+from multi_script_editor.vendor.Qt.QtCore import Qt
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QDialog, QVBoxLayout
 
 app = QApplication.instance()
 owns_app = app is None

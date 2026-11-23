@@ -9,12 +9,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT_ROOT / 'multi_script_editor'))
+sys.path.insert(0, str(PROJECT_ROOT))
 
-from core.settings_model import SettingsModel, ThemesModel, SnippetsModel, ClipboardModel
-from core.session_model import SessionModel
-from core.shortcut_model import ShortcutProfilesModel
-from widgets.clipboardWidget import ClipboardManager
+from multi_script_editor.core.settings_model import SettingsModel, ThemesModel, SnippetsModel, ClipboardModel
+from multi_script_editor.core.session_model import SessionModel
+from multi_script_editor.core.shortcut_model import ShortcutProfilesModel
+from multi_script_editor.widgets.clipboardWidget import ClipboardManager
 
 
 class SettingsDirectoryTests(unittest.TestCase):

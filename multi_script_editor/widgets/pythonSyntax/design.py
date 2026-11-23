@@ -2,7 +2,7 @@ import os
 import re
 from functools import lru_cache
 
-from core.settings_model import SettingsModel, ThemesModel
+from multi_script_editor.core.settings_model import SettingsModel, ThemesModel
 
 defaultColors = dict(
         background=(40, 40, 40),

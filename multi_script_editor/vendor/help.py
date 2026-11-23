@@ -6,10 +6,10 @@ import webbrowser
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-import vendor.Qt
+from multi_script_editor.vendor import Qt
 from multi_script_editor import managers
 
-_QT_DOC_VERSION, _PYSIDE_MAJOR = ("6", "6") if vendor.Qt.IsPySide6 else ("5", "2")
+_QT_DOC_VERSION, _PYSIDE_MAJOR = ("6", "6") if Qt.IsPySide6 else ("5", "2")
 QtWidgets_url = f"https://doc.qt.io/qtforpython-{_QT_DOC_VERSION}/PySide{_PYSIDE_MAJOR}/QtWidgets"
 QtGui_url = f"https://doc.qt.io/qtforpython-{_QT_DOC_VERSION}/PySide{_PYSIDE_MAJOR}/QtGui"
 QtCore_url = f"https://doc.qt.io/qtforpython-{_QT_DOC_VERSION}/PySide{_PYSIDE_MAJOR}/QtCore"

@@ -2,8 +2,8 @@ import os
 from copy import deepcopy
 from uuid import uuid4
 
-from core.settings_model import SettingsModel
-from core.json_store import locked_json, read_json, write_json
+from multi_script_editor.core.settings_model import SettingsModel
+from multi_script_editor.core.json_store import locked_json, read_json, write_json
 
 sessionFilename = 'pw_scriptEditor_session.json'
 backupFilename = 'pw_scriptEditor_session_backup.json'

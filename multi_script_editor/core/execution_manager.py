@@ -5,7 +5,7 @@ import traceback
 from collections import deque
 from threading import Event, Lock, Thread, get_ident
 
-from vendor.Qt.QtCore import QCoreApplication, QObject, Signal
+from multi_script_editor.vendor.Qt.QtCore import QCoreApplication, QObject, Signal
 
 
 class ExecutionStopped(BaseException):

@@ -3,7 +3,7 @@ import os
 import tempfile
 from contextlib import contextmanager
 
-from vendor.Qt.QtCore import QLockFile
+from multi_script_editor.vendor.Qt.QtCore import QLockFile
 
 
 @contextmanager

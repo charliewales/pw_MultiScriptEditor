@@ -1,7 +1,7 @@
-from vendor.Qt.QtCore import QEvent, QSize, Qt
-from vendor.Qt.QtGui import QFontMetrics
-from vendor.Qt.QtWidgets import QDialog, QLineEdit, QListWidget, QVBoxLayout
-from widgets.outline_utils import color_to_str
+from multi_script_editor.vendor.Qt.QtCore import QEvent, QSize, Qt
+from multi_script_editor.vendor.Qt.QtGui import QFontMetrics
+from multi_script_editor.vendor.Qt.QtWidgets import QDialog, QLineEdit, QListWidget, QVBoxLayout
+from multi_script_editor.widgets.outline_utils import color_to_str
 
 
 class SearchPopupWidget(QDialog):

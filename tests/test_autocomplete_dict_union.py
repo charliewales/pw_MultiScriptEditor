@@ -5,10 +5,11 @@ from pathlib import Path
 from unittest import mock
 
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "multi_script_editor"
-sys.path.insert(0, str(PACKAGE_ROOT))
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_ROOT = PROJECT_ROOT / "multi_script_editor"
+sys.path.insert(0, str(PROJECT_ROOT))
 
-from core.autocomplete_provider import AutocompleteProvider
+from multi_script_editor.core.autocomplete_provider import AutocompleteProvider
 
 
 class AutocompleteDictUnionTests(unittest.TestCase):

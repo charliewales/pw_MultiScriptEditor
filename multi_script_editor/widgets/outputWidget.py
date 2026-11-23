@@ -1,13 +1,13 @@
 import os
 import time
 
-from core.base_text_widget import BaseTextWidgetMixin, configure_tab_stops
-from core.settings_model import SettingsModel
-from vendor.Qt.QtCore import QEvent, QRectF, QSize, Qt, QTimer, Signal
-from icons import icons
-from vendor.Qt.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPalette, QPixmap, QTextCursor, QTextDocument, QTextFormat
-from vendor.Qt.QtWidgets import QAction, QComboBox, QHBoxLayout, QLabel, QPlainTextEdit, QTextEdit, QToolButton, QWidget
-from widgets.pythonSyntax import design, syntaxHighLighter
+from multi_script_editor.core.base_text_widget import BaseTextWidgetMixin, configure_tab_stops
+from multi_script_editor.core.settings_model import SettingsModel
+from multi_script_editor.vendor.Qt.QtCore import QEvent, QRectF, QSize, Qt, QTimer, Signal
+from multi_script_editor.icons import icons
+from multi_script_editor.vendor.Qt.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPalette, QPixmap, QTextCursor, QTextDocument, QTextFormat
+from multi_script_editor.vendor.Qt.QtWidgets import QAction, QComboBox, QHBoxLayout, QLabel, QPlainTextEdit, QTextEdit, QToolButton, QWidget
+from multi_script_editor.widgets.pythonSyntax import design, syntaxHighLighter
 
 font_name = 'monospace'
 

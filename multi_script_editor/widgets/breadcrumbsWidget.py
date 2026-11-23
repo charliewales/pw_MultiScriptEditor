@@ -2,7 +2,7 @@ import os
 import weakref
 from bisect import bisect_right
 
-from vendor.Qt.QtCore import (
+from multi_script_editor.vendor.Qt.QtCore import (
     QEvent,
     QFileInfo,
     QPoint,
@@ -12,8 +12,8 @@ from vendor.Qt.QtCore import (
     QTimer,
     Signal,
 )
-from vendor.Qt.QtGui import QBrush, QColor, QIcon, QPalette
-from vendor.Qt.QtWidgets import (
+from multi_script_editor.vendor.Qt.QtGui import QBrush, QColor, QIcon, QPalette
+from multi_script_editor.vendor.Qt.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QFrame,
@@ -31,11 +31,11 @@ from vendor.Qt.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from widgets.explorerWidget import (
+from multi_script_editor.widgets.explorerWidget import (
     FileBrowserTree,
     is_supported_files_filter_enabled,
 )
-from widgets.outline_utils import (
+from multi_script_editor.widgets.outline_utils import (
     get_symbol_text_color,
     get_symbol_type_icon,
     symbol_sort_key,

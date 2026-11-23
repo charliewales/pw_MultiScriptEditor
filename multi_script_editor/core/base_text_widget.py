@@ -1,9 +1,11 @@
+import datetime
 import os
 from functools import lru_cache
 
-from icons import icons
-from vendor.Qt.QtGui import QFont, QFontDatabase, QFontMetrics, QIcon, QTextOption
-from vendor.Qt.QtWidgets import QAction, QPlainTextEdit, QTextEdit
+from multi_script_editor.core.git_manager import GitManager
+from multi_script_editor.icons import icons
+from multi_script_editor.vendor.Qt.QtGui import QFont, QFontDatabase, QFontMetrics, QIcon, QTextOption
+from multi_script_editor.vendor.Qt.QtWidgets import QAction, QMenu, QPlainTextEdit, QTextEdit
 
 
 @lru_cache(maxsize=1)
@@ -143,7 +145,6 @@ class BaseTextWidgetMixin:
             sel_to_tab_action = QAction('Selection to tab', self)
 
             def create_selection_tab():
-                import datetime
                 time_str = datetime.datetime.now().strftime("%H:%M:%S")
                 tab_name = f"selection {time_str}"
                 if hasattr(main_win, 'tab') and hasattr(main_win.tab, 'addNewTab'):
@@ -189,9 +190,7 @@ class BaseTextWidgetMixin:
 
         # Place Git menu at the very top if file is inside a Git repository and version control is enabled
         if file_path and os.path.exists(file_path) and getattr(main_win, '_version_control_enabled', False):
-            from core.git_manager import GitManager
             if GitManager.is_in_repo(file_path):
-                from vendor.Qt.QtWidgets import QMenu
                 git_menu = QMenu('Git', self)
                 if hasattr(main_win, 'menubar') and main_win.menubar:
                     git_menu.setFont(main_win.menubar.font())

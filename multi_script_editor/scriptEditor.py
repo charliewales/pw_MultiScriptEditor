@@ -4,7 +4,11 @@ import sys
 import webbrowser
 from functools import partial
 
-root_path = os.path.dirname(__file__)
+root_path = os.path.dirname(os.path.abspath(__file__))
+project_root = os.path.dirname(root_path)
+# Only needed when this file is run directly as a script.
+if not __package__ and project_root not in sys.path:
+    sys.path.insert(0, project_root)
 vendor_path = os.path.join(root_path, 'vendor')
 if vendor_path not in sys.path:
     sys.path.insert(0, vendor_path)
@@ -14,25 +18,27 @@ import time
 from uuid import uuid4
 
 from multi_script_editor import __version__, managers
-import vendor.Qt
-from core.execution_manager import ExecutionManager
-from core.file_utils import read_file_text
-from core.json_store import read_json
-from core.outline_parser import OutlineParser
-from core.shortcut_model import ShortcutProfilesModel
-from core.session_model import (
+import multi_script_editor.vendor.Qt
+from multi_script_editor import vendor
+from multi_script_editor.core.execution_manager import ExecutionManager
+from multi_script_editor.core.file_utils import read_file_text
+from multi_script_editor.core.json_store import read_json
+from multi_script_editor.core.outline_parser import OutlineParser
+from multi_script_editor.core.shortcut_model import ShortcutProfilesModel
+from multi_script_editor.core.session_model import (
     get_restored_modified_state,
     get_session_editor_state,
     prepare_tabs_for_session_save,
 )
-from core.settings_model import FileStateModel, SettingsModel, SnippetsModel, ThemesModel
-from icons import icons
-from presenters.main_presenter import MainPresenter
-from style.links import links
-from vendor.help import get_help
-from vendor.Qt.QtCore import QEvent, QPoint, Qt, QTimer, Signal
-from vendor.Qt.QtGui import QColor, QFont, QIcon, QKeySequence, QPalette, QTextCursor
-from vendor.Qt.QtWidgets import (
+from multi_script_editor.core.settings_model import FileStateModel, SettingsModel, SnippetsModel, ThemesModel
+from multi_script_editor.docs.constants import HELP_TEXT
+from multi_script_editor.icons import icons
+from multi_script_editor.presenters.main_presenter import MainPresenter
+from multi_script_editor.style.links import links
+from multi_script_editor.vendor.help import get_help
+from multi_script_editor.vendor.Qt.QtCore import QEvent, QPoint, Qt, QTimer, Signal
+from multi_script_editor.vendor.Qt.QtGui import QColor, QFont, QIcon, QKeySequence, QPalette, QTextCursor
+from multi_script_editor.vendor.Qt.QtWidgets import (
     QAction,
     QApplication,
     QCheckBox,
@@ -53,11 +59,23 @@ from vendor.Qt.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from widgets import outputWidget, shortcuts
-from widgets.main_window_builder import ScriptEditorUIBuilder
-from widgets.pythonSyntax import design, syntaxHighLighter
-from core.git_manager import GitManager
-from core.language_registry import (
+from multi_script_editor.widgets import (
+    about,
+    findWidget,
+    gotoLineWidget,
+    outputWidget,
+    shortcuts,
+    snippetWidget,
+    symbolWidget,
+    themeEditor,
+)
+from multi_script_editor.widgets.commandPaletteWidget import CommandPaletteWidget
+from multi_script_editor.widgets.diff_dialog import CompareWidget
+from multi_script_editor.widgets.gitPopupWidget import GitPopupWidget
+from multi_script_editor.widgets.main_window_builder import ScriptEditorUIBuilder
+from multi_script_editor.widgets.pythonSyntax import design, syntaxHighLighter
+from multi_script_editor.core.git_manager import GitManager
+from multi_script_editor.core.language_registry import (
     LANGUAGE_NAME_BY_EXTENSION as _LANGUAGE_BY_EXTENSION,
     build_file_dialog_filter,
 )
@@ -639,7 +657,6 @@ class scriptEditorClass(QMainWindow):
                 pass
 
     def mse_help(self):
-        from docs.constants import HELP_TEXT
         txt = HELP_TEXT % self.ver
         self.out.appendHtml(txt)
         self.out.moveCursor(QTextCursor.End)
@@ -1806,7 +1823,6 @@ class scriptEditorClass(QMainWindow):
             edit_widget.setFocus()
 
     def gotoLine(self):
-        from widgets import gotoLineWidget
         index = self.tab.currentIndex()
         if index < 0:
             return
@@ -1826,7 +1842,6 @@ class scriptEditorClass(QMainWindow):
         self.goto_line_widget.show()
         self.goto_line_widget.search_le.setFocus()
     def goToSymbol(self):
-        from widgets import symbolWidget
         index = self.tab.currentIndex()
 
         if index < 0:
@@ -1861,7 +1876,6 @@ class scriptEditorClass(QMainWindow):
         self.symbol_widget.search_le.setFocus()
 
     def _show_generic_symbol_widget(self, symbols, callback, hide_search=False, placeholder_text="Search symbol...", auto_accept_on_ctrl_release=False, allow_delete=False, delete_callback=None):
-        from widgets import symbolWidget
         qss, colors, font = self._popup_style_args(self.tab.current())
 
         center_widget = self.tab.current() or self.out
@@ -2055,7 +2069,6 @@ class scriptEditorClass(QMainWindow):
                 self.out.showMessage('Error save file; %s' % os.path.normpath(path[0]))
 
     def openDiffDialog(self):
-        from widgets.diff_dialog import CompareWidget
         idx = self.tab.currentIndex()
         if idx < 0:
             return
@@ -2077,7 +2090,6 @@ class scriptEditorClass(QMainWindow):
             popup.exec_()
 
     def openGitPopup(self):
-        from widgets.gitPopupWidget import GitPopupWidget
         if not getattr(self, '_version_control_enabled', False):
             self.showStatusMessage("Version Control (GIT) is disabled in options.")
             return
@@ -2118,8 +2130,6 @@ class scriptEditorClass(QMainWindow):
             popup.exec_()
 
     def openCommandPalette(self):
-        from widgets.commandPaletteWidget import CommandPaletteWidget
-
         idx = self.tab.currentIndex()
         current_widget = self.tab.widget(idx) if idx >= 0 else None
         edit_widget = getattr(current_widget, 'edit', None) if current_widget else None
@@ -2702,7 +2712,6 @@ class scriptEditorClass(QMainWindow):
             self.out.showMessage('>>> Not created!')
 
     def openThemeEditor(self):
-        from widgets import themeEditor
         self.dial = themeEditor.themeEditorClass(self)
         getattr(self.dial, 'exec', self.dial.exec_)()
         self.fillThemeMenu()
@@ -2729,7 +2738,6 @@ class scriptEditorClass(QMainWindow):
         webbrowser.open('file://' + doc_path.replace('\\', '/'))
 
     def about(self):
-        from widgets import about
         dial = about.aboutClass(self)
         if hasattr(dial, 'exec'):
             dial.exec()
@@ -2744,7 +2752,6 @@ class scriptEditorClass(QMainWindow):
             dial.exec_()
 
     def findWidget(self, replace_mode=False):
-        from widgets import findWidget
         focus_widget = QApplication.focusWidget()
         target = 'input'
         anchor_widget = None
@@ -3511,7 +3518,6 @@ class scriptEditorClass(QMainWindow):
             no_del_act.setEnabled(False)
             self.delete_snippet_menu.addAction(no_del_act)
     def saveSnippet(self):
-        from widgets import snippetWidget
         index = self.tab.currentIndex()
 
         if index < 0:
@@ -3552,7 +3558,6 @@ class scriptEditorClass(QMainWindow):
             self.snippet_widget.exec_()
 
     def insertSnippet(self):
-        from widgets import snippetWidget
         snippets = self._get_snippets()
 
         if not snippets:

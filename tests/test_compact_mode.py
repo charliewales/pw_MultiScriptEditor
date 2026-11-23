@@ -7,12 +7,14 @@ import unittest
 from importlib import import_module
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import vendor.Qt
-from scriptEditor import scriptEditorClass
-from vendor.Qt.QtCore import Qt
-from vendor.Qt.QtWidgets import QApplication
+import multi_script_editor.vendor.Qt
+
+from multi_script_editor import vendor
+from multi_script_editor.scriptEditor import scriptEditorClass
+from multi_script_editor.vendor.Qt.QtCore import Qt
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication
 
 QTest = import_module(vendor.Qt.__binding__ + '.QtTest').QTest
 

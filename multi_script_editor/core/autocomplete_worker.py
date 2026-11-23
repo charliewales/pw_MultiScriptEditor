@@ -5,9 +5,11 @@ import os
 import sys
 
 PACKAGE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [os.path.dirname(PACKAGE_ROOT), PACKAGE_ROOT]
+PROJECT_ROOT = os.path.dirname(PACKAGE_ROOT)
+VENDOR_PATH = os.path.join(PACKAGE_ROOT, 'vendor')
+sys.path[:0] = [VENDOR_PATH, PROJECT_ROOT]
 
-from core.autocomplete_provider import AutocompleteProvider
+from multi_script_editor.core.autocomplete_provider import AutocompleteProvider
 
 
 def main():

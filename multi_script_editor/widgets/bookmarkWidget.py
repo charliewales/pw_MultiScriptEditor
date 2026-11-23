@@ -1,11 +1,11 @@
 import html
 
-from icons import icons
-from vendor.Qt.QtCore import Qt, Signal
-from vendor.Qt.QtGui import QIcon
-from vendor.Qt.QtWidgets import QListWidgetItem
-from widgets.outline_utils import HtmlDelegate, rgb_to_hex
-from widgets.searchPopupWidget import SearchPopupWidget, resize_popup_for_text
+from multi_script_editor.icons import icons
+from multi_script_editor.vendor.Qt.QtCore import Qt, Signal
+from multi_script_editor.vendor.Qt.QtGui import QIcon, QTextDocument
+from multi_script_editor.vendor.Qt.QtWidgets import QListWidgetItem
+from multi_script_editor.widgets.outline_utils import HtmlDelegate, rgb_to_hex
+from multi_script_editor.widgets.searchPopupWidget import SearchPopupWidget, resize_popup_for_text
 
 
 def create_bookmark_item(
@@ -34,7 +34,6 @@ def create_bookmark_item(
     c_text = rgb_to_hex(theme_colors.get('default', theme_colors.get("tab_selected_text", (210, 210, 210))))
 
     if highlighter_class:
-        from vendor.Qt.QtGui import QTextDocument
         # We create a temporary document to highlight the text of this bookmark.
         temp_doc = QTextDocument()
         if font:

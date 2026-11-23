@@ -1,11 +1,13 @@
 import sys
 from functools import partial
 
-import vendor.Qt
-from icons import icons
-from vendor.Qt.QtCore import QRect, QSize, Qt
-from vendor.Qt.QtGui import QIcon, QKeySequence
-from vendor.Qt.QtWidgets import (
+import multi_script_editor.vendor.Qt
+
+from multi_script_editor import vendor
+from multi_script_editor.icons import icons
+from multi_script_editor.vendor.Qt.QtCore import QRect, QSize, Qt
+from multi_script_editor.vendor.Qt.QtGui import QIcon, QKeySequence
+from multi_script_editor.vendor.Qt.QtWidgets import (
     QAction,
     QFrame,
     QLabel,
@@ -19,7 +21,7 @@ from vendor.Qt.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from widgets import (
+from multi_script_editor.widgets import (
     explorerWidget,
     outlineWidget,
     outputWidget,

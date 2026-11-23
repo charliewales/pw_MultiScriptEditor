@@ -1,9 +1,11 @@
 import os
 import re
 
-import vendor.Qt
-from vendor.Qt.QtCore import QEvent, QLineF, QRectF, QSize, Qt, QTimer, Signal
-from vendor.Qt.QtGui import (
+import multi_script_editor.vendor.Qt
+
+from multi_script_editor import vendor
+from multi_script_editor.vendor.Qt.QtCore import QEvent, QLineF, QRectF, QSize, Qt, QTimer, Signal
+from multi_script_editor.vendor.Qt.QtGui import (
     QColor,
     QCursor,
     QFont,
@@ -15,7 +17,7 @@ from vendor.Qt.QtGui import (
     QTextCursor,
 )
 
-from vendor.Qt.QtWidgets import (
+from multi_script_editor.vendor.Qt.QtWidgets import (
     QAction,
     QApplication,
     QHBoxLayout,
@@ -31,14 +33,14 @@ from vendor.Qt.QtWidgets import (
     QWidget,
     QFileDialog,
 )
-from core.file_utils import read_file_text
-from core.git_manager import GitManager
-from core.diff_manager import DiffManager
-from icons import icons
-from widgets import inputWidget, numBarWidget
-from widgets.breadcrumbsWidget import BreadcrumbBar
-from widgets.git_dialogs import GitCommitDialog, GitHistoryDialog
-from widgets.pythonSyntax import design
+from multi_script_editor.core.file_utils import read_file_text
+from multi_script_editor.core.git_manager import GitManager
+from multi_script_editor.core.diff_manager import DiffManager
+from multi_script_editor.icons import icons
+from multi_script_editor.widgets import inputWidget, numBarWidget
+from multi_script_editor.widgets.breadcrumbsWidget import BreadcrumbBar
+from multi_script_editor.widgets.git_dialogs import GitCommitDialog, GitHistoryDialog
+from multi_script_editor.widgets.pythonSyntax import design
 
 
 _FILTERED_EVENT_TYPES = frozenset((

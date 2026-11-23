@@ -7,12 +7,12 @@ import unittest
 from pathlib import Path
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'multi_script_editor'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from core.settings_model import SettingsModel
-from scriptEditor import scriptEditorClass
-from vendor.Qt.QtGui import QColor
-from vendor.Qt.QtWidgets import QApplication, QWidget
+from multi_script_editor.core.settings_model import SettingsModel
+from multi_script_editor.scriptEditor import scriptEditorClass
+from multi_script_editor.vendor.Qt.QtGui import QColor
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QWidget
 
 
 class HostThemeStartupTests(unittest.TestCase):

@@ -1,9 +1,9 @@
 from bisect import bisect_right
 
-from icons import icons
-from vendor.Qt.QtCore import QSize, Qt, Signal
-from vendor.Qt.QtGui import QIcon, QKeySequence
-from vendor.Qt.QtWidgets import (
+from multi_script_editor.icons import icons
+from multi_script_editor.vendor.Qt.QtCore import QSize, Qt, Signal
+from multi_script_editor.vendor.Qt.QtGui import QIcon, QKeySequence
+from multi_script_editor.vendor.Qt.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QShortcut,
@@ -12,7 +12,7 @@ from vendor.Qt.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from widgets.outline_utils import (
+from multi_script_editor.widgets.outline_utils import (
     HtmlDelegate,
     create_tree_symbol_item,
     symbol_sort_key,

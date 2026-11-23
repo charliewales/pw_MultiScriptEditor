@@ -9,11 +9,11 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = PROJECT_ROOT / 'multi_script_editor'
-sys.path.insert(0, str(PACKAGE_ROOT))
+sys.path.insert(0, str(PROJECT_ROOT))
 
-from core.shortcut_model import ShortcutProfilesModel  # noqa: E402
-from scriptEditor import scriptEditorClass  # noqa: E402
-from vendor.Qt.QtWidgets import QApplication  # noqa: E402
+from multi_script_editor.core.shortcut_model import ShortcutProfilesModel  # noqa: E402
+from multi_script_editor.scriptEditor import scriptEditorClass  # noqa: E402
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication  # noqa: E402
 
 
 class MainWindowUIBuilderTests(unittest.TestCase):
