@@ -3372,7 +3372,10 @@ class scriptEditorClass(QMainWindow):
             settings = SettingsModel(owner=self)
             old_data = settings.read_settings()
             if 'snippets' in old_data and old_data['snippets']:
-                old_snippets = old_data['snippets']
+                # Rewrite legacy implicit imports first, so the old default
+                # snippet text matches the current defaults and is not
+                # mistaken for a user customization by the filter below.
+                old_snippets, _ = SnippetsModel.migrate_legacy_imports(old_data['snippets'])
                 filtered_old = {k: v for k, v in old_snippets.items() if k not in defaults or defaults[k] != v}
                 if filtered_old:
                     user_snippets = filtered_old
