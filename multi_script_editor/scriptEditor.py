@@ -74,6 +74,15 @@ _STATUS_UPDATE_ALL = (
 )
 
 
+def _set_widget_stylesheet(widget, css):
+    getter = getattr(widget, 'styleSheet', None)
+    if callable(getter):
+        current = getter()
+        if isinstance(current, str) and current == css:
+            return
+    widget.setStyleSheet(css)
+
+
 class scriptEditorClass(QMainWindow):
     execute_command_requested = Signal(str, bool)
     query_command_requested = Signal(str)
@@ -89,6 +98,7 @@ class scriptEditorClass(QMainWindow):
         self.ver = f"{__version__} · Python-{py_ver} · {vendor.Qt.__binding__}-{vendor.Qt.__binding_version__}"
 
         # State variables initialized before building the UI
+        self._startup_in_progress = True
         self._current_settings = {}
         self._shortcut_profiles_model = ShortcutProfilesModel(
             folder=SettingsModel(owner=self)._get_user_pref_folder()
@@ -160,7 +170,7 @@ class scriptEditorClass(QMainWindow):
         self.fillSnippetsMenu()
         self.loadSession()
         if self.tab.count() > 0 and not self.compact:
-            QTimer.singleShot(100, lambda: self.tab.widget(self.tab.currentIndex()).edit.setFocus() if self.tab.widget(self.tab.currentIndex()) else None)
+            QTimer.singleShot(100, self._focus_initial_tab)
         self.fillThemeMenu()
         current_theme = self._current_settings.get('theme', 'Multi Script Editor')
         self._initializing_theme = False
@@ -171,6 +181,9 @@ class scriptEditorClass(QMainWindow):
         self.updateStatusBarInfo()
         self.tab.currentChanged.connect(self.applyCompactLayout)
         self.applyCompactLayout()
+        self._startup_in_progress = False
+        if hasattr(self, 'tab') and hasattr(self.tab, '_install_app_event_filter'):
+            self.tab._install_app_event_filter()
 
     @property
     def out(self):
@@ -406,7 +419,12 @@ class scriptEditorClass(QMainWindow):
         else:
             self.lbl_git.setVisible(False)
             if hasattr(self, 'tab') and hasattr(self.tab, 'update_all_tabs_git_status'):
-                self.tab.update_all_tabs_git_status()
+                has_stale_git_status = any(
+                    getattr(self.tab.widget(i), '_git_status_info', None) is not None
+                    for i in range(self.tab.count())
+                )
+                if has_stale_git_status:
+                    self.tab.update_all_tabs_git_status()
 
     def showStatusMessage(self, msg):
         self.lbl_msg.setText(msg)
@@ -601,9 +619,24 @@ class scriptEditorClass(QMainWindow):
             self.print_command_act.setChecked(False)
         self.print_command_act.setEnabled(bool(enabled))
 
+    def _focus_initial_tab(self):
+        if getattr(self, '_session_shutdown_saved', False):
+            return
+        try:
+            current = self.tab.widget(self.tab.currentIndex())
+            if current is not None and hasattr(current, 'edit'):
+                current.edit.setFocus()
+        except RuntimeError:
+            pass
+
     def __del__(self):
+        if getattr(self, '_session_shutdown_saved', False):
+            return
         if hasattr(self, 'tab'):
-            self.saveSession()
+            try:
+                self.saveSession()
+            except RuntimeError:
+                pass
 
     def mse_help(self):
         from docs.constants import HELP_TEXT
@@ -798,6 +831,17 @@ class scriptEditorClass(QMainWindow):
             return
 
         self._save_session_on_app_quit()
+        for timer_name in (
+            'autosave_timer',
+            'session_save_timer',
+            'outline_timer',
+            'status_bar_timer',
+        ):
+            timer = getattr(self, timer_name, None)
+            if timer is not None:
+                timer.stop()
+        if hasattr(self, 'tab') and hasattr(self.tab, '_remove_app_event_filter'):
+            self.tab._remove_app_event_filter()
         process = getattr(self._presenter, '_autocomplete_process', None)
         if process is not None:
             process.close()
@@ -816,6 +860,8 @@ class scriptEditorClass(QMainWindow):
             self._presenter.remove_backup()
 
     def _schedule_session_autosave(self, *args):
+        if getattr(self, '_startup_in_progress', False):
+            return
         if hasattr(self, 'session_save_timer'):
             self.session_save_timer.start(1000)
 
@@ -926,6 +972,31 @@ class scriptEditorClass(QMainWindow):
         if editor:
             editor.unfold_current()
 
+    def _compute_outline_font(self, colors, font_data=None):
+        if not font_data:
+            font_data = colors.get('font')
+            if not font_data:
+                font_data = self._current_settings.get('font', {}).copy()
+            else:
+                font_data = font_data.copy()
+        if not font_data:
+            font_data = {'pointSize': 10}
+        secondary_default = max(1, int(font_data.get('pointSize', 10) * 0.9))
+        base_font = QFont(font_data.get('family', ''))
+        base_font.setStyleHint(QFont.Monospace)
+        base_font.setPointSize(font_data.get('pointSize', 10))
+        if colors.get('use_theme_font_on_outline', True):
+            outline_font = QFont(base_font)
+        else:
+            outline_font = QApplication.font("QListWidget")
+        if 'outline_text_size' in colors:
+            outline_font.setPointSize(max(1, int(colors['outline_text_size'])))
+        elif 'textsize' in colors:
+            outline_font.setPointSize(max(1, int(colors['textsize'])))
+        else:
+            outline_font.setPointSize(secondary_default)
+        return outline_font
+
     def applyTheme(self, name):
         # Resolve inherited host styles before installing our own QSS (Qt5).
         self.ensurePolished()
@@ -949,9 +1020,7 @@ class scriptEditorClass(QMainWindow):
         main_css = design.applyColorToMainStyle(colors) if zoom_delta else qss
         self._current_main_css_cache = main_css
         if main_css:
-            self.menubar.setStyleSheet(main_css)
-            for menu in self.findChildren(QMenu):
-                menu.setStyleSheet(main_css)
+            _set_widget_stylesheet(self.menubar, main_css)
 
         outputs = (
             list(self.iter_outputs())
@@ -960,8 +1029,8 @@ class scriptEditorClass(QMainWindow):
         )
         for output in outputs:
             output.applyHightLighter(name, qss=qss, colors=colors)
-            output.setStyleSheet(qss)
-        self.outline_panel.setStyleSheet(qss)
+            _set_widget_stylesheet(output, qss)
+        _set_widget_stylesheet(self.outline_panel, qss)
 
         for act in self.theme_menu.actions():
             if act.isCheckable():
@@ -1077,8 +1146,9 @@ class scriptEditorClass(QMainWindow):
                 family = sidebar_tab_font.family()
                 pt_size = sidebar_tab_font.pointSize()
                 size_css = f"font-size: {pt_size}pt;" if pt_size > 0 else ""
-                self.sidebar_tab_widget.setStyleSheet(
-                    f"QTabBar::tab {{ font-family: '{family}'; {size_css} }}"
+                _set_widget_stylesheet(
+                    self.sidebar_tab_widget,
+                    f"QTabBar::tab {{ font-family: '{family}'; {size_css} }}",
                 )
 
             if colors.get('use_theme_font_on_menus', False):
@@ -1119,16 +1189,18 @@ class scriptEditorClass(QMainWindow):
         for output in outputs:
             nav = getattr(output, 'execution_navigation', None)
             if nav is not None:
-                nav.setStyleSheet(main_css or '')
+                _set_widget_stylesheet(nav, main_css or '')
             if hasattr(output, 'apply_scope_theme'):
                 output.apply_scope_theme(colors)
             output.sync_navigation_font()
         if not hasattr(self, 'iter_outputs') and getattr(self, 'output_navigation', None) is not None:
-            self.output_navigation.setStyleSheet(main_css or '')
+            _set_widget_stylesheet(self.output_navigation, main_css or '')
 
         s = self._current_settings
+        theme_changed = s.get('theme') != name
         s['theme'] = name
-        self.save_settings_requested.emit(s)
+        if theme_changed or not getattr(self, '_startup_in_progress', False):
+            self.save_settings_requested.emit(s)
 
         for i in range(self.tab.count()):
             w = self.tab.widget(i)
@@ -1144,9 +1216,15 @@ class scriptEditorClass(QMainWindow):
             colors = design.getColors(theme, owner=self)
         if 'window' in colors and self.isVisible():
             self._apply_windows_title_bar(colors)
-        css = design.applyColorToMainStyle(colors)
+        if (
+            colors is getattr(self, '_current_colors_cache', None)
+            and getattr(self, '_current_main_css_cache', None)
+        ):
+            css = self._current_main_css_cache
+        else:
+            css = design.applyColorToMainStyle(colors)
         if css:
-            self.setStyleSheet(css)
+            _set_widget_stylesheet(self, css)
 
             # Qt5 may not apply QSS handle dimensions until a later repolish.
             for splitter in (
@@ -1481,11 +1559,10 @@ class scriptEditorClass(QMainWindow):
             if active_index != -1:
                 index_changed = self.tab.currentIndex() != active_index
                 self.tab.setCurrentIndex(active_index)
-                if (
-                    not index_changed
-                    and hasattr(self.tab, 'onTabChanged')
-                ):
-                    self.tab.onTabChanged(active_index)
+                if not index_changed:
+                    if hasattr(self.tab, 'onTabChanged'):
+                        self.tab.onTabChanged(active_index)
+                    self._on_tab_changed_sync_explorer(active_index)
 
         if self.tab.count() == 0:
             self.tab.addNewTab()
@@ -2073,7 +2150,14 @@ class scriptEditorClass(QMainWindow):
         if index >= 0:
             w = self.tab.widget(index)
             if hasattr(w, 'file_path') and w.file_path and os.path.exists(w.file_path):
-                self.explorer_widget.select_file(w.file_path)
+                if (
+                    not getattr(self.explorer_widget, '_is_initialized', True)
+                    and hasattr(self.explorer_widget, 'set_pending_root_path')
+                ):
+                    self.explorer_widget._pending_select_file = os.path.abspath(w.file_path)
+                    self.explorer_widget.set_pending_root_path(w.file_path)
+                else:
+                    self.explorer_widget.select_file(w.file_path)
 
     def loadScript(self, file_path=None):
         if file_path and isinstance(file_path, str) and os.path.exists(file_path):
@@ -2367,16 +2451,24 @@ class scriptEditorClass(QMainWindow):
                 f.setPointSize(outFontSize)
                 output.setFont(f)
 
+            show_explorer = data.get('show_explorer', False)
             if hasattr(self, 'explorer_widget'):
                 bookmarks = data.get('explorer_bookmarks', [])
                 if bookmarks:
                     self.explorer_widget.set_bookmarks(bookmarks)
                 path = data.get('explorer_current_path', '')
                 if path and os.path.exists(path):
-                    self.explorer_widget.set_root_path(path)
+                    if show_explorer or not hasattr(self.explorer_widget, 'set_pending_root_path'):
+                        self.explorer_widget.set_root_path(path)
+                    else:
+                        self.explorer_widget.set_pending_root_path(path)
                 if getattr(self.explorer_widget, 'auto_sync_tab_btn', None):
                     auto_sync = data.get('explorer_auto_sync', False)
+                    self.explorer_widget.auto_sync_tab_btn.blockSignals(True)
                     self.explorer_widget.auto_sync_tab_btn.setChecked(auto_sync)
+                    self.explorer_widget.auto_sync_tab_btn.blockSignals(False)
+                    if auto_sync:
+                        self._sync_explorer_to_tab()
                 if getattr(self.explorer_widget, 'filter_supported_btn', None):
                     filter_supported = data.get('explorer_filter_supported', data.get('explorer_show_all_files', True))
                     self.explorer_widget.filter_supported_btn.setChecked(filter_supported)
@@ -2388,7 +2480,6 @@ class scriptEditorClass(QMainWindow):
                 if hasattr(self.outline_widget, 'sync_btn'):
                     self.outline_widget.sync_btn.setChecked(data.get('outline_follow_cursor', False))
 
-            show_explorer = data.get('show_explorer', False)
             if show_explorer:
                 self.toggleExplorer(True)
             else:
@@ -2463,6 +2554,9 @@ class scriptEditorClass(QMainWindow):
             if getattr(self, '_initializing_theme', False):
                 self._current_colors_cache = design.getColors(theme, owner=self)
                 self._current_editor_style_cache = design.applyColorToMainStyle(
+                    self._current_colors_cache
+                )
+                self.current_outline_font = self._compute_outline_font(
                     self._current_colors_cache
                 )
             else:
@@ -2744,6 +2838,8 @@ class scriptEditorClass(QMainWindow):
             if index == 0:
                 self.showExplorer_act.setChecked(True)
                 self.showOutline_act.setChecked(False)
+                if hasattr(self, 'explorer_widget') and hasattr(self.explorer_widget, 'ensure_initialized'):
+                    self.explorer_widget.ensure_initialized()
             elif index == 1:
                 self.showExplorer_act.setChecked(False)
                 self.showOutline_act.setChecked(True)
@@ -2768,6 +2864,8 @@ class scriptEditorClass(QMainWindow):
                 if not restore_sizes or restore_sizes[0] < 280:
                     restore_sizes = [280, 520]
                 self.horizontal_splitter.setSizes(restore_sizes)
+                if hasattr(self, 'explorer_widget') and hasattr(self.explorer_widget, 'ensure_initialized'):
+                    self.explorer_widget.ensure_initialized()
                 self.showExplorer_act.setChecked(True)
                 self.showOutline_act.setChecked(False)
             else:
@@ -2784,6 +2882,8 @@ class scriptEditorClass(QMainWindow):
                 if not restore_sizes or restore_sizes[0] < 280:
                     restore_sizes = [280, 520]
                 self.horizontal_splitter.setSizes(restore_sizes)
+                if hasattr(self, 'explorer_widget') and hasattr(self.explorer_widget, 'ensure_initialized'):
+                    self.explorer_widget.ensure_initialized()
                 self.showOutline_act.setChecked(False)
             else:
                 if self.horizontal_splitter.sizes()[0] != 0:

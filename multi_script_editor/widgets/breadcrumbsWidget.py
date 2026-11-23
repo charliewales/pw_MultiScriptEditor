@@ -877,12 +877,18 @@ class BreadcrumbBar(QScrollArea):
         self.rebuild_breadcrumbs()
 
     def apply_theme(self, theme_colors, font=None, rebuild=True):
+        colors_changed = bool(
+            theme_colors and theme_colors != self._theme_colors
+        )
         if theme_colors:
-            self._theme_colors = theme_colors
+            self._theme_colors = dict(theme_colors)
+        font_changed = False
         if font:
+            font_changed = font != self._font
             self._font = font
-            self.setFont(font)
-            self._container.setFont(font)
+            if font_changed:
+                self.setFont(font)
+                self._container.setFont(font)
 
         bg = self._theme_colors.get('window', self._theme_colors.get('tab_bg', (50, 50, 50)))
         fg = self._theme_colors.get('tab_selected_text', self._theme_colors.get('text', (220, 220, 220)))
@@ -928,8 +934,15 @@ class BreadcrumbBar(QScrollArea):
                 font-weight: bold;
             }}
         """.format(bg_hex, fg_hex, highlight_hex)
-        self.setStyleSheet(style)
-        if rebuild:
+        style_changed = self.styleSheet() != style
+        if style_changed:
+            self.setStyleSheet(style)
+        if rebuild and (
+            colors_changed
+            or font_changed
+            or style_changed
+            or not getattr(self, '_breadcrumbs_built', False)
+        ):
             self.rebuild_breadcrumbs()
 
     def set_symbols(self, symbols, file_path=None, fallback_name="Untitled", ext=".py"):
@@ -1053,6 +1066,7 @@ class BreadcrumbBar(QScrollArea):
         )
 
     def rebuild_breadcrumbs(self):
+        self._breadcrumbs_built = True
         # Clear layout items safely
         while self.layout.count():
             item = self.layout.takeAt(0)

@@ -559,16 +559,21 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
 
         family = resolve_font_family(family)
+        font_key = (family, pointSize, italic, weight)
+        if getattr(self, '_applied_start_font_key', None) == font_key:
+            return
 
         editor_font = QFont(family, pointSize, weight, italic)
         editor_font.setStyleHint(QFont.Monospace)
         self.blockSignals(True)
         self.setFont(editor_font)
+        self._applied_start_font_key = font_key
         if hasattr(self, 'fs'):
             self.fs = pointSize
         self.blockSignals(False)
 
     def setFont(self, font):
+        self._applied_start_font_key = None
         super(inputClass, self).setFont(font)
         if hasattr(self, 'completer') and self.completer:
             use_theme_font = True
@@ -669,13 +674,18 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             ext = os.path.splitext(self.parent().file_path)[1]
 
         highlighter_class, self.comment_prefix, self.comment_suffix = self._get_highlighter_config(ext)
+        colors_snapshot = dict(colors) if isinstance(colors, dict) else colors
+        highlighter_key = (highlighter_class, colors_snapshot)
         previous = getattr(self, 'hgl', None)
-        if previous is not None:
-            previous.setDocument(None)
-            previous.deleteLater()
-        self.hgl = highlighter_class(self.document(), colors)
+        if previous is None or getattr(self, '_applied_highlighter_key', None) != highlighter_key:
+            if previous is not None:
+                previous.setDocument(None)
+                previous.deleteLater()
+            self.hgl = highlighter_class(self.document(), colors)
+            self._applied_highlighter_key = highlighter_key
         st = design.editorStyle(theme, owner=self) if style is None else style
-        self.setStyleSheet(st)
+        if self.styleSheet() != st:
+            self.setStyleSheet(st)
         self.blockSignals(False)
         self.highlight_current_line()
 
@@ -688,6 +698,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         if previous is not None:
             previous.setDocument(None)
             previous.deleteLater()
+        self._applied_highlighter_key = None
         self.hgl = syntaxHighLighter.PythonHighlighterClass(self.document(), colors)
         qss = design.applyColorToMainStyle(colors)
         self.setStyleSheet(qss)

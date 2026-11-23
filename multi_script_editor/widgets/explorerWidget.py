@@ -803,10 +803,57 @@ class ExplorerWidget(QWidget):
         self._setup_connections()
         self.path_filter_input.setText(self._current_root)
 
-    def showEvent(self, event):
-        super(ExplorerWidget, self).showEvent(event)
+    def _is_in_collapsed_splitter(self):
+        child = self
+        parent = self.parentWidget()
+        while parent is not None:
+            sizes = getattr(parent, 'sizes', None)
+            index_of = getattr(parent, 'indexOf', None)
+            if callable(sizes) and callable(index_of):
+                current_sizes = sizes()
+                idx = index_of(child)
+                if 0 <= idx < len(current_sizes) and current_sizes[idx] == 0:
+                    return True
+            elif callable(sizes):
+                current_sizes = sizes()
+                if current_sizes and current_sizes[0] == 0:
+                    return True
+            child = parent
+            parent = parent.parentWidget()
+        return False
+
+    def ensure_initialized(self):
         if not self._is_initialized:
             self.set_root_path(self._current_root)
+            pending = getattr(self, '_pending_select_file', None)
+            if pending:
+                self.select_file(pending)
+
+    def set_pending_root_path(self, path):
+        if not path or not os.path.exists(path):
+            path = os.path.expanduser("~")
+        if os.path.isfile(path):
+            path = os.path.dirname(path)
+        path = os.path.abspath(path)
+        self._current_root = path
+        self.path_filter_input.setText(path)
+        if self._is_initialized:
+            self.set_root_path(path)
+
+    def showEvent(self, event):
+        super(ExplorerWidget, self).showEvent(event)
+        if not self._is_initialized and not self._is_in_collapsed_splitter():
+            self.ensure_initialized()
+
+    def resizeEvent(self, event):
+        super(ExplorerWidget, self).resizeEvent(event)
+        if (
+            not self._is_initialized
+            and self.isVisible()
+            and self.width() > 0
+            and not self._is_in_collapsed_splitter()
+        ):
+            self.ensure_initialized()
 
     def _setup_ui(self):
         main_layout = QVBoxLayout(self)

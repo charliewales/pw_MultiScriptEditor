@@ -199,7 +199,7 @@ class ExecutionNavigation(QWidget):
             border = 'rgba({}, {}, {}, 110)'.format(
                 border_color.red(), border_color.green(), border_color.blue()
             )
-        self.scope_label.setStyleSheet(
+        style = (
             'QLabel#outputScopeLabel {{'
             ' color: rgb({tr}, {tg}, {tb});'
             ' background-color: {bg};'
@@ -214,6 +214,8 @@ class ExecutionNavigation(QWidget):
                 border=border,
             )
         )
+        if self.scope_label.styleSheet() != style:
+            self.scope_label.setStyleSheet(style)
 
     def _update_execution(self, index):
         self.selector.blockSignals(True)
@@ -679,9 +681,16 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.blockSignals(True)
         if colors is None and (theme or not theme == 'Multi Script Editor'):
             colors = design.getColors(theme, owner=self)
-        self.hgl = syntaxHighLighter.PythonHighlighterClass(self.document(), colors)
+        previous = getattr(self, 'hgl', None)
+        if previous is None or getattr(self, '_applied_highlighter_colors', None) != colors:
+            if previous is not None:
+                previous.setDocument(None)
+                previous.deleteLater()
+            self.hgl = syntaxHighLighter.PythonHighlighterClass(self.document(), colors)
+            self._applied_highlighter_colors = dict(colors) if isinstance(colors, dict) else colors
         st = qss if qss is not None else design.editorStyle(theme, owner=self)
-        self.setStyleSheet(st)
+        if self.styleSheet() != st:
+            self.setStyleSheet(st)
         if hasattr(self, 'execution_navigation'):
             self.apply_scope_theme(colors)
         self.blockSignals(False)

@@ -33,16 +33,32 @@ def getMainWindow():
             return widget
 qNuke = getMainWindow()
 
+_nuke_window = None
+
+
 def show(panel=False):
     if panel:
         nukescripts.panels.registerWidgetAsPanel("multi_script_editor.scriptEditor.scriptEditorClass", "Multi Script Editor", "pw_multi_script_editor")
     else:
-        showWindow()
+        return showWindow()
 
 
 def showWindow():
+    global _nuke_window
+    if _nuke_window is not None:
+        try:
+            if not getattr(_nuke_window, '_session_shutdown_saved', False):
+                _nuke_window.show()
+                _nuke_window.raise_()
+                _nuke_window.activateWindow()
+                return _nuke_window
+        except RuntimeError:
+            pass
     se = scriptEditor.create_editor_instance(qNuke)
+    se.setAttribute(Qt.WA_DeleteOnClose, True)
+    _nuke_window = se
     se.show()
+    return se
 
 
 ############ COMPLETER

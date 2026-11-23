@@ -41,6 +41,17 @@ from widgets.git_dialogs import GitCommitDialog, GitHistoryDialog
 from widgets.pythonSyntax import design
 
 
+_FILTERED_EVENT_TYPES = frozenset((
+    QEvent.KeyPress,
+    QEvent.KeyRelease,
+    QEvent.MouseButtonPress,
+    QEvent.MouseButtonRelease,
+    QEvent.MouseButtonDblClick,
+    QEvent.WindowDeactivate,
+    QEvent.ApplicationDeactivate,
+))
+
+
 class TabCloseButton(QPushButton):
     """
     Custom close button for editor tabs.
@@ -308,7 +319,33 @@ class tabWidgetClass(QTabWidget):
         self.currentChanged.connect(self.onTabChanged)
         self.tabBarClicked.connect(self._schedule_editor_focus_after_tab_click)
         self.tabBarDoubleClicked.connect(self.on_tab_bar_double_clicked)
-        QApplication.instance().installEventFilter(self)
+        self._app_event_filter_installed = False
+        if parent is None or not getattr(parent, '_startup_in_progress', False):
+            self._install_app_event_filter()
+
+    def _install_app_event_filter(self):
+        if getattr(self, '_app_event_filter_installed', False):
+            return
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
+            self._app_event_filter_installed = True
+
+    def _remove_app_event_filter(self):
+        if not getattr(self, '_app_event_filter_installed', False):
+            return
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self)
+        self._app_event_filter_installed = False
+
+    def showEvent(self, event):
+        self._install_app_event_filter()
+        super(tabWidgetClass, self).showEvent(event)
+
+    def closeEvent(self, event):
+        self._remove_app_event_filter()
+        super(tabWidgetClass, self).closeEvent(event)
 
     def on_tab_bar_double_clicked(self, index):
         if index >= 0:
@@ -316,6 +353,8 @@ class tabWidgetClass(QTabWidget):
 
     def eventFilter(self, obj, event):
         event_type = event.type()
+        if event_type not in _FILTERED_EVENT_TYPES:
+            return False
 
         if event_type == QEvent.KeyPress and obj == getattr(self, '_rename_edit', None) and event.key() == Qt.Key_Escape:
             self.finishRename(commit=False)
@@ -1829,10 +1868,9 @@ class tabWidgetClass(QTabWidget):
 
         ss = self.styleSheet()
         font_match = re.search(r'/\*TAB_FONT_START\*/.*/\*TAB_FONT_END\*/', ss, flags=re.DOTALL)
-        if font_match:
-            self.setStyleSheet(font_match.group(0))
-        else:
-            self.setStyleSheet('')
+        new_ss = font_match.group(0) if font_match else ''
+        if new_ss != ss:
+            self.setStyleSheet(new_ss)
 
     def undo(self):
         self.current().undo()
@@ -1891,9 +1929,11 @@ class tabWidgetClass(QTabWidget):
         self.tabBar().setFont(tab_font)
 
         css = "\n/*TAB_FONT_START*/\nQTabBar::tab { font-family: '%s'; %s }\nQTabBar::scroller { width: 0px; }\n/*TAB_FONT_END*/\n" % (family, size_css)
-        ss = self.styleSheet()
-        ss = re.sub(r'/\*TAB_FONT_START\*/.*/\*TAB_FONT_END\*/', '', ss, flags=re.DOTALL)
-        self.setStyleSheet(ss + css)
+        old_ss = self.styleSheet()
+        ss = re.sub(r'/\*TAB_FONT_START\*/.*/\*TAB_FONT_END\*/', '', old_ss, flags=re.DOTALL)
+        new_ss = ss + css
+        if new_ss != old_ss:
+            self.setStyleSheet(new_ss)
 
     def render_whitespace(self, state):
         for current_edit in self._iter_editors():
