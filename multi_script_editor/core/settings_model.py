@@ -1,5 +1,4 @@
 import os
-import re
 import shutil
 from copy import deepcopy
 
@@ -276,51 +275,9 @@ class SnippetsModel(SettingsModel):
     sanitize_font_weights = False
     create_if_missing = False
 
-    # Snippets persisted by older releases use implicit top-level imports
-    # ("from vendor.Qt...", "from icons import ...") that only resolved when
-    # the package directory was on sys.path. Those names are gone in most
-    # launch modes, so rewrite persisted snippet text to fully qualified
-    # imports once, on read. The regexes are idempotent: the produced text
-    # can never match again (lookarounds guard the bare "import x" form).
-    _LEGACY_IMPORT_REWRITES = (
-        (re.compile(r'\bfrom (vendor|core|widgets|presenters|style|docs)\.'),
-         r'from multi_script_editor.\1.'),
-        (re.compile(r'\bfrom (icons|managers|scriptEditor) import'),
-         r'from multi_script_editor.\1 import'),
-        (re.compile(r'(?<!multi_script_editor )\bimport (vendor|icons|managers|scriptEditor)\b'),
-         r'from multi_script_editor import \1'),
-    )
-
-    @classmethod
-    def migrate_legacy_imports(cls, snippets):
-        """Rewrite deprecated top-level imports inside snippet text.
-
-        Returns a (snippets, changed) tuple; input is never mutated.
-        """
-        changed = False
-        migrated = {}
-        for name, body in snippets.items():
-            if isinstance(body, str):
-                for pattern, replacement in cls._LEGACY_IMPORT_REWRITES:
-                    new_body = pattern.sub(replacement, body)
-                    if new_body != body:
-                        body = new_body
-                        changed = True
-            migrated[name] = body
-        return migrated, changed
-
     def read_settings(self):
         data = self.read_settings_from_disk()
         self._base_settings = deepcopy(data)
-        if isinstance(data.get('snippets'), dict):
-            migrated, changed = self.migrate_legacy_imports(data['snippets'])
-            if changed:
-                data['snippets'] = migrated
-                if not self.read_only:
-                    # Persist the migration so the file converges to the
-                    # current defaults (e.g. "Qt: Basic Window" is no longer
-                    # seen as a user customization by the default filter).
-                    self.write_settings(data)
         return data
 
     @staticmethod
