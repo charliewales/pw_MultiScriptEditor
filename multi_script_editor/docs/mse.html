@@ -653,10 +653,6 @@
                         <div class="action-desc">Moves the active cursor through highlighted occurrences or existing multi-cursor selections.</div>
                     </div>
                     <div class="action-card">
-                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/shortcut.png" alt="" aria-hidden="true">Command palette...</span><kbd>CTRL + SHIFT + P</kbd></div>
-                        <div class="action-desc">Searches actions across Bookmarks, Edit, Options, Run, Snippets, and View, plus <strong>Theme: Theme Editor...</strong> and Git actions when version control is enabled. Displays shortcuts and remembers the five most recent commands.</div>
-                    </div>
-                    <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/replace.png" alt="" aria-hidden="true">Find / Replace</span><kbd>CTRL + F</kbd> / <kbd>CTRL + H</kbd></div>
                         <div class="action-desc">Opens a compact text-search overlay anchored to the active editor or output panel. <strong>Aa</strong> toggles case sensitivity. Return or Numpad Enter in Find selects the next match; in Replace it replaces a match, and Ctrl+Return or Ctrl+Enter replaces all. Tab switches between the Find and Replace fields; Escape closes the overlay. Output supports searching only.</div>
                     </div>
@@ -876,6 +872,10 @@
                 <h3 id="view">View</h3>
                 <div class="action-grid">
                     <div class="action-card">
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/shortcut.png" alt="" aria-hidden="true">Command palette...</span><kbd>CTRL + SHIFT + P</kbd></div>
+                        <div class="action-desc">Searches actions across Bookmarks, Edit, Options, Run, Snippets, and View, plus <strong>Theme: Theme Editor...</strong> and Git actions when version control is enabled. Displays shortcuts and remembers the five most recent commands executed from the palette or menu bar.</div>
+                    </div>
+                    <div class="action-card">
                         <div class="action-header"><span class="action-title">Always on top</span></div>
                         <div class="action-desc">Pins window on top of all other host windows (e.g. Maya, Nuke, Houdini).</div>
                     </div>
@@ -989,8 +989,8 @@
                         <div class="action-desc">Shows both the <strong>Inline script</strong> and <strong>File script</strong> editors in a resizable vertical split and runs the inline code first, followed by the file script on each launch.</div>
                     </div>
                     <div class="action-card">
-                        <div class="action-header"><span class="action-title">Save / Cancel</span></div>
-                        <div class="action-desc"><strong>Save</strong> stores the enabled state, mode, file path, inline code, and dialog size, and writes any edits in the <strong>File script</strong> editor back to disk (prompting before creating a new file, overwriting an existing file on disk, or overwriting non-UTF-8 files). It does not run the script immediately. <strong>Cancel</strong> discards script and setting changes while preserving any dialog resize.</div>
+                        <div class="action-header"><span class="action-title">Run / Save / Cancel</span></div>
+                        <div class="action-desc"><strong>Run</strong> executes the current script(s) for the active mode right away to test for errors and reports the status next to the button (<code>Executed successfully</code>, <code>Error — see Output panel</code>, <code>Stopped</code>, or <code>Nothing to run</code>) without saving settings. <strong>Save</strong> stores the enabled state, mode, file path, inline code, and dialog size, and writes any edits in the <strong>File script</strong> editor back to disk (prompting before creating a new file, overwriting an existing file on disk, or overwriting non-UTF-8 files). It does not run the script automatically. <strong>Cancel</strong> discards script and setting changes while preserving any dialog resize.</div>
                     </div>
                 </div>
                 <h3>Example: customize the editor at startup</h3>
