@@ -1,0 +1,268 @@
+"""Startup script execution and compact inline editor dialog tests."""
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from multi_script_editor.core.settings_model import SettingsModel
+from multi_script_editor.scriptEditor import scriptEditorClass
+from multi_script_editor.vendor.Qt.QtCore import Qt, QTimer
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QComboBox, QDialog, QPushButton
+
+
+class StartupScriptTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _cleanup_editor(self, editor):
+        if editor is None:
+            return
+        for index in range(editor.tab.count()):
+            editor.tab.widget(index).edit.document().setModified(False)
+        editor.close()
+        editor.saveSession = lambda *args, **kwargs: None
+        editor.deleteLater()
+        self.app.processEvents()
+
+    def test_inline_startup_script_runs_without_echo_or_execution_record(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = SettingsModel(settings_dir=folder)
+            data = settings.read_settings()
+            code = "startup_marker = 'ok'\nprint('startup output')"
+            data.update(
+                echo_executed_code=True,
+                record_execution_time=True,
+                startup_script_enabled=True,
+                startup_script_mode='inline',
+                startup_script_code=code,
+            )
+            settings.write_settings(data)
+
+            editor = None
+            try:
+                editor = scriptEditorClass(settings_dir=folder)
+                editor.show()
+                for _ in range(3):
+                    self.app.processEvents()
+
+                self.assertEqual(editor.namespace.get('startup_marker'), 'ok')
+                output_text = editor.out.toPlainText()
+                self.assertIn('startup output', output_text)
+                self.assertNotIn("startup_marker = 'ok'", output_text)
+                self.assertNotIn("print('startup output')", output_text)
+                self.assertEqual(editor.out.executions, [])
+                self.assertEqual(editor.output_navigation.selector.count(), 0)
+                self.assertFalse(editor.output_navigation.start_button.isEnabled())
+
+                editor.execute_command_requested.emit("print('manual run')", False)
+                self.app.processEvents()
+                self.assertEqual(len(editor.out.executions), 1)
+                self.assertEqual(editor.output_navigation.selector.count(), 1)
+                self.assertIn("print('manual run')", editor.out.toPlainText())
+                self.assertIn('manual run', editor.out.toPlainText())
+            finally:
+                editor.namespace.pop('startup_marker', None)
+                self._cleanup_editor(editor)
+
+    def test_file_startup_script_runs_without_echo_or_execution_record(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script_file = Path(folder) / 'startup_hook.py'
+            script_file.write_text(
+                "file_startup_marker = 42\nprint('file startup ran')\n",
+                encoding='utf-8',
+            )
+            settings = SettingsModel(settings_dir=folder)
+            data = settings.read_settings()
+            data.update(
+                echo_executed_code=True,
+                record_execution_time=True,
+                startup_script_enabled=True,
+                startup_script_mode='file',
+                startup_script_path=str(script_file),
+            )
+            settings.write_settings(data)
+
+            editor = None
+            try:
+                editor = scriptEditorClass(settings_dir=folder)
+                editor.show()
+                for _ in range(3):
+                    self.app.processEvents()
+
+                self.assertEqual(editor.namespace.get('file_startup_marker'), 42)
+                output_text = editor.out.toPlainText()
+                self.assertIn('file startup ran', output_text)
+                self.assertNotIn('file_startup_marker = 42', output_text)
+                self.assertEqual(editor.out.executions, [])
+                self.assertEqual(editor.output_navigation.selector.count(), 0)
+            finally:
+                editor.namespace.pop('file_startup_marker', None)
+                self._cleanup_editor(editor)
+
+    def test_configure_startup_script_uses_compact_isolated_editor_and_saves(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = SettingsModel(settings_dir=folder)
+            data = settings.read_settings()
+            data.update(
+                maximized=True,
+                always_ontop=True,
+                startup_script_enabled=True,
+                startup_script_mode='inline',
+                startup_script_code="startup_runs = globals().get('startup_runs', 0) + 1",
+            )
+            settings.write_settings(data)
+
+            editor = None
+            qt_errors = []
+            try:
+                editor = scriptEditorClass(settings_dir=folder)
+                editor.show()
+                for _ in range(3):
+                    self.app.processEvents()
+
+                self.assertEqual(editor.namespace.get('startup_runs'), 1)
+                expected_main = editor.namespace['self_main']
+                expected_out = editor.namespace['self_output']
+                settings_before = Path(settings.path).read_bytes()
+
+                observed = {}
+
+                def interact_and_accept():
+                    dialogs = [d for d in editor.findChildren(QDialog) if d.isVisible()]
+                    if not dialogs:
+                        QTimer.singleShot(10, interact_and_accept)
+                        return
+                    dialog = dialogs[-1]
+                    inline_editor = dialog._startup_script_editor
+                    observed['isinstance'] = isinstance(inline_editor, scriptEditorClass)
+                    observed['compact'] = inline_editor.compact
+                    observed['isolated'] = inline_editor._isolated
+                    observed['is_window'] = bool(inline_editor.windowFlags() & Qt.Window)
+                    observed['is_maximized'] = inline_editor.isMaximized()
+                    observed['menubar_visible'] = inline_editor.menubar.isVisible()
+                    observed['tabbar_visible'] = inline_editor.tab.tabBar().isVisible()
+                    observed['out_visible'] = inline_editor.out.isVisible()
+                    observed['tab_count'] = inline_editor.tab.count()
+                    observed['initial_text'] = inline_editor.tab.current().toPlainText()
+                    observed['code_font_size'] = inline_editor.tab.current().font().pointSize()
+                    observed['ui_font_size'] = dialog.font().pointSize()
+                    observed['enabled_in_inline'] = inline_editor.isEnabled()
+
+                    combo = dialog.findChild(QComboBox)
+                    combo.setCurrentIndex(0)
+                    self.app.processEvents()
+                    observed['enabled_in_file'] = inline_editor.isEnabled()
+                    combo.setCurrentIndex(1)
+                    self.app.processEvents()
+                    observed['enabled_back_in_inline'] = inline_editor.isEnabled()
+
+                    inline_editor.tab.current().setPlainText("updated_var = 'saved'")
+                    observed['settings_unchanged_while_open'] = (
+                        Path(settings.path).read_bytes() == settings_before
+                    )
+                    save_btn = next(
+                        btn for btn in dialog.findChildren(QPushButton)
+                        if btn.text() == 'Save'
+                    )
+                    save_btn.click()
+
+                with patch('sys.excepthook', side_effect=lambda *args: qt_errors.append(args)):
+                    QTimer.singleShot(0, interact_and_accept)
+                    editor.configureStartupScript()
+                    self.app.processEvents()
+
+                self.assertEqual(qt_errors, [])
+                self.assertTrue(observed['isinstance'])
+                self.assertTrue(observed['compact'])
+                self.assertTrue(observed['isolated'])
+                self.assertFalse(observed['is_window'])
+                self.assertFalse(observed['is_maximized'])
+                self.assertFalse(observed['menubar_visible'])
+                self.assertFalse(observed['tabbar_visible'])
+                self.assertFalse(observed['out_visible'])
+                self.assertEqual(observed['tab_count'], 1)
+                self.assertEqual(
+                    observed['initial_text'],
+                    "startup_runs = globals().get('startup_runs', 0) + 1",
+                )
+                self.assertEqual(
+                    observed['code_font_size'],
+                    editor.tab.current().font().pointSize(),
+                )
+                self.assertTrue(observed['enabled_in_inline'])
+                self.assertFalse(observed['enabled_in_file'])
+                self.assertTrue(observed['enabled_back_in_inline'])
+                self.assertTrue(observed['settings_unchanged_while_open'])
+
+                # Opening the dialog must not re-run startup code or clobber host namespace
+                self.assertEqual(editor.namespace.get('startup_runs'), 1)
+                self.assertIs(editor.namespace['self_main'], expected_main)
+                self.assertIs(editor.namespace['self_output'], expected_out)
+                self.assertEqual(
+                    editor._current_settings['startup_script_code'],
+                    "updated_var = 'saved'",
+                )
+                saved = SettingsModel(settings_dir=folder).read_settings_from_disk()
+                self.assertEqual(saved['startup_script_code'], "updated_var = 'saved'")
+            finally:
+                editor.namespace.pop('startup_runs', None)
+                self._cleanup_editor(editor)
+
+    def test_configure_startup_script_cancel_discards_changes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = SettingsModel(settings_dir=folder)
+            data = settings.read_settings()
+            data.update(
+                startup_script_enabled=True,
+                startup_script_mode='inline',
+                startup_script_code="original = True",
+            )
+            settings.write_settings(data)
+
+            editor = None
+            qt_errors = []
+            try:
+                editor = scriptEditorClass(settings_dir=folder)
+                editor.show()
+                for _ in range(3):
+                    self.app.processEvents()
+
+                expected_main = editor.namespace['self_main']
+                expected_out = editor.namespace['self_output']
+
+                def edit_and_cancel():
+                    dialogs = [d for d in editor.findChildren(QDialog) if d.isVisible()]
+                    if not dialogs:
+                        QTimer.singleShot(10, edit_and_cancel)
+                        return
+                    dialog = dialogs[-1]
+                    dialog._startup_script_editor.tab.current().setPlainText("discarded = True")
+                    cancel_btn = next(
+                        btn for btn in dialog.findChildren(QPushButton)
+                        if btn.text() == 'Cancel'
+                    )
+                    cancel_btn.click()
+
+                with patch('sys.excepthook', side_effect=lambda *args: qt_errors.append(args)):
+                    QTimer.singleShot(0, edit_and_cancel)
+                    editor.configureStartupScript()
+                    self.app.processEvents()
+
+                self.assertEqual(qt_errors, [])
+                self.assertEqual(editor._current_settings['startup_script_code'], 'original = True')
+                self.assertIs(editor.namespace['self_main'], expected_main)
+                self.assertIs(editor.namespace['self_output'], expected_out)
+            finally:
+                editor.namespace.pop('original', None)
+                self._cleanup_editor(editor)
+
+
+if __name__ == '__main__':
+    unittest.main()

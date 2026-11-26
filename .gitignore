@@ -25,4 +25,5 @@ tests/*
 !tests/test_per_tab_output.py
 !tests/test_output_execution_controls.py
 !tests/test_outline_parser.py
+!tests/test_startup_script.py
 .tokensave/

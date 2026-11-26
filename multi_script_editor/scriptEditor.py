@@ -2,6 +2,7 @@ import ctypes
 import os
 import sys
 import webbrowser
+from copy import deepcopy
 from functools import partial
 
 root_path = os.path.dirname(os.path.abspath(__file__))
@@ -53,7 +54,6 @@ from multi_script_editor.vendor.Qt.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
     QToolTip,
     QVBoxLayout,
@@ -73,7 +73,7 @@ from multi_script_editor.widgets.commandPaletteWidget import CommandPaletteWidge
 from multi_script_editor.widgets.diff_dialog import CompareWidget
 from multi_script_editor.widgets.gitPopupWidget import GitPopupWidget
 from multi_script_editor.widgets.main_window_builder import ScriptEditorUIBuilder
-from multi_script_editor.widgets.pythonSyntax import design, syntaxHighLighter
+from multi_script_editor.widgets.pythonSyntax import design
 from multi_script_editor.core.git_manager import GitManager
 from multi_script_editor.core.language_registry import (
     LANGUAGE_NAME_BY_EXTENSION as _LANGUAGE_BY_EXTENSION,
@@ -103,15 +103,20 @@ def _set_widget_stylesheet(widget, css):
 
 class scriptEditorClass(QMainWindow):
     execute_command_requested = Signal(str, bool)
+    startup_script_requested = Signal(str, bool)
     query_command_requested = Signal(str)
     update_outline_requested = Signal(str, str)
     save_settings_requested = Signal(dict)
     load_settings_requested = Signal()
 
-    def __init__(self, parent=None, *, settings_dir=None, compact=False):
+    def __init__(self, parent=None, *, settings_dir=None, compact=False, isolated=False):
         super(scriptEditorClass, self).__init__(parent)
         self.settings_dir = settings_dir or os.environ.get('MSE_SETTINGS_DIR')
         self.compact = bool(compact)
+        self._isolated = bool(isolated)
+        if self._isolated:
+            # Embedded editors must never schedule or run the user's startup script.
+            self._startup_script_scheduled = True
         py_ver = sys.version.split(' ')[0]
         self.ver = f"{__version__} · Python-{py_ver} · {vendor.Qt.__binding__}-{vendor.Qt.__binding_version__}"
 
@@ -119,26 +124,34 @@ class scriptEditorClass(QMainWindow):
         self._startup_in_progress = True
         self._current_settings = {}
         self._shortcut_profiles_model = ShortcutProfilesModel(
-            folder=SettingsModel(owner=self)._get_user_pref_folder()
+            folder=SettingsModel(owner=self, read_only=self._isolated)._get_user_pref_folder()
         )
         self._default_shortcut_mapping = {}
         self._session_shutdown_saved = False
         self._pending_status_bar_updates = 0
-        self.namespace = __import__('__main__').__dict__
+        main_namespace = __import__('__main__').__dict__
+        self.namespace = dict(main_namespace) if self._isolated else main_namespace
         self.dial = None
 
         # Build and wire the entire main window UI
         ScriptEditorUIBuilder.setup_ui(self)
 
-        self.updateNamespace(
-            {
-                'self_main': self,
-                'self_version': self.ver,
-                'self_output': self.out,
-                'self_help': self.mse_help,
-                'self_context': managers.context,
-            }
-        )
+        defaults = {
+            'self_main': self,
+            'self_version': self.ver,
+            'self_output': self.out,
+            'self_help': self.mse_help,
+            'self_context': managers.context,
+        }
+        if self._isolated:
+            for key, value in defaults.items():
+                self.namespace.setdefault(key, value)
+            for attr in ('_recent_files_sc', '_open_tabs_sc'):
+                shortcut = getattr(self, attr, None)
+                if shortcut is not None:
+                    shortcut.setEnabled(False)
+        else:
+            self.updateNamespace(defaults)
 
         # Runtime timers
         self.outline_timer = QTimer(self)
@@ -147,7 +160,8 @@ class scriptEditorClass(QMainWindow):
 
         self.autosave_timer = QTimer(self)
         self.autosave_timer.timeout.connect(self.autoSave)
-        self.autosave_timer.start(60000)
+        if not self._isolated:
+            self.autosave_timer.start(60000)
 
         self.session_save_timer = QTimer(self)
         self.session_save_timer.setSingleShot(True)
@@ -158,7 +172,7 @@ class scriptEditorClass(QMainWindow):
         self.status_bar_timer.timeout.connect(self._updateStatusBarInfo)
 
         app = QApplication.instance()
-        if app and hasattr(app, 'aboutToQuit'):
+        if not self._isolated and app and hasattr(app, 'aboutToQuit'):
             app.aboutToQuit.connect(self._save_session_on_app_quit)
 
         if hasattr(self, 'explorer_widget'):
@@ -186,7 +200,10 @@ class scriptEditorClass(QMainWindow):
         self._presenter = MainPresenter(self, self._exec_manager)
         self.fillSessionsMenu()
         self.fillSnippetsMenu()
-        self.loadSession()
+        if self._isolated:
+            self.tab.addNewTab('startup_script.py', '')
+        else:
+            self.loadSession()
         if self.tab.count() > 0 and not self.compact:
             QTimer.singleShot(100, self._focus_initial_tab)
         self.fillThemeMenu()
@@ -195,7 +212,8 @@ class scriptEditorClass(QMainWindow):
         self.applyTheme(current_theme)
         self._sync_active_output_for_current_tab()
         self.tab.update_all_tabs_output_indicators()
-        self.addArgs()
+        if not self._isolated:
+            self.addArgs()
         self.updateStatusBarInfo()
         self.tab.currentChanged.connect(self.applyCompactLayout)
         self.applyCompactLayout()
@@ -664,12 +682,13 @@ class scriptEditorClass(QMainWindow):
 
     def showEvent(self, event):
         super(scriptEditorClass, self).showEvent(event)
-        colors = getattr(self, '_current_colors_cache', None)
-        if colors is not None:
-            self._apply_windows_title_bar(colors)
-        data = self._current_settings
-        if not data:
-            self.saveSettings()
+        if not getattr(self, '_isolated', False):
+            colors = getattr(self, '_current_colors_cache', None)
+            if colors is not None:
+                self._apply_windows_title_bar(colors)
+            data = self._current_settings
+            if not data:
+                self.saveSettings()
         # Restore scroll positions of active tab once the window is shown
         current_widget = self.tab.currentWidget()
         if current_widget and hasattr(current_widget, 'edit'):
@@ -686,7 +705,7 @@ class scriptEditorClass(QMainWindow):
         dialog = QDialog(self)
         dialog.setWindowTitle('Startup script')
         dialog.setMinimumWidth(560)
-        dialog.resize(620, 520)
+        dialog.resize(680, 560)
         layout = QVBoxLayout(dialog)
 
         settings = self._current_settings
@@ -708,30 +727,15 @@ class scriptEditorClass(QMainWindow):
         file_path.setPlaceholderText('Path to a Python file')
         file_path.setStatusTip('Configured startup script file')
         browse = QPushButton('Browse...', dialog)
+        browse.setAutoDefault(False)
         browse.setStatusTip('Choose a startup script file')
         file_layout.addWidget(file_path)
         file_layout.addWidget(browse)
         layout.addWidget(QLabel('File script:', dialog))
         layout.addLayout(file_layout)
 
-        inline_code = QPlainTextEdit(settings.get('startup_script_code', ''), dialog)
-        inline_code.setPlaceholderText('Python code to run at startup')
-        inline_code.setStatusTip('Configured inline startup script')
-        inline_code.setMinimumHeight(140)
-        colors = getattr(self, '_current_colors_cache', None)
-        if colors is None:
-            colors = design.getColors(self._current_settings.get('theme', 'Multi Script Editor'), owner=self)
-        dialog._startup_script_highlighter = syntaxHighLighter.PythonHighlighterClass(
-            inline_code.document(), colors,
-        )
         layout.addWidget(QLabel('Inline script:', dialog))
-        layout.addWidget(inline_code)
-
-        def update_mode():
-            is_file = mode.currentData() == 'file'
-            file_path.setEnabled(is_file)
-            browse.setEnabled(is_file)
-            inline_code.setEnabled(not is_file)
+        inline_editor_index = layout.count()
 
         def choose_file():
             path, _ = QFileDialog.getOpenFileName(
@@ -743,15 +747,15 @@ class scriptEditorClass(QMainWindow):
             if path:
                 file_path.setText(path)
 
-        mode.currentIndexChanged.connect(update_mode)
         browse.clicked.connect(choose_file)
-        update_mode()
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
         cancel = QPushButton('Cancel', dialog)
+        cancel.setAutoDefault(False)
         cancel.setStatusTip('Discard startup script changes')
         save = QPushButton('Save', dialog)
+        save.setAutoDefault(False)
         save.setStatusTip('Save startup script settings')
         buttons.addWidget(cancel)
         buttons.addWidget(save)
@@ -759,14 +763,53 @@ class scriptEditorClass(QMainWindow):
         cancel.clicked.connect(dialog.reject)
         save.clicked.connect(dialog.accept)
 
+        # Apply the UI font before inserting the embedded editor so its monospace code font stays intact.
         self._apply_dialog_font(dialog, self.menubar.font())
-        if (dialog.exec() if hasattr(dialog, 'exec') else dialog.exec_()) != QDialog.Accepted:
+
+        inline_editor = create_editor_instance(
+            parent=dialog,
+            settings_dir=self.settings_dir,
+            compact=True,
+            isolated=True,
+        )
+        inline_editor.setWindowFlags(Qt.Widget)
+        inline_editor.setMinimumHeight(200)
+        inline_editor.setStatusTip('Configured inline startup script')
+        parent_theme = self._current_settings.get('theme', 'Multi Script Editor')
+        if inline_editor._current_settings.get('theme') != parent_theme:
+            inline_editor.applyTheme(parent_theme)
+        inline_code = inline_editor.tab.current()
+        inline_code.setPlainText(settings.get('startup_script_code', ''))
+        inline_code.setPlaceholderText('Python code to run at startup')
+        inline_code.setStatusTip('Configured inline startup script')
+        inline_code.document().clearUndoRedoStacks()
+        inline_code.document().setModified(False)
+        layout.insertWidget(inline_editor_index, inline_editor, 1)
+        dialog._startup_script_editor = inline_editor
+
+        def update_mode():
+            is_file = mode.currentData() == 'file'
+            file_path.setEnabled(is_file)
+            browse.setEnabled(is_file)
+            inline_editor.setEnabled(not is_file)
+
+        mode.currentIndexChanged.connect(update_mode)
+        update_mode()
+
+        try:
+            result = dialog.exec() if hasattr(dialog, 'exec') else dialog.exec_()
+            inline_text = inline_code.toPlainText()
+        finally:
+            inline_editor.close()
+            inline_editor.deleteLater()
+
+        if result != QDialog.Accepted:
             return
 
         settings['startup_script_enabled'] = enabled.isChecked()
         settings['startup_script_mode'] = mode.currentData()
         settings['startup_script_path'] = file_path.text().strip()
-        settings['startup_script_code'] = inline_code.toPlainText()
+        settings['startup_script_code'] = inline_text
         self.saveSettings()
 
     def _startup_script_text(self):
@@ -791,7 +834,7 @@ class scriptEditorClass(QMainWindow):
     def runStartupScript(self):
         script = self._startup_script_text()
         if script:
-            self.execute_command_requested.emit(
+            self.startup_script_requested.emit(
                 script,
                 self.clear_exec_act.isChecked(),
             )
@@ -843,11 +886,12 @@ class scriptEditorClass(QMainWindow):
         return True
 
     def closeEvent(self, event):
-        if not self.checkUnsavedChanges():
-            event.ignore()
-            return
+        if not getattr(self, '_isolated', False):
+            if not self.checkUnsavedChanges():
+                event.ignore()
+                return
 
-        self._save_session_on_app_quit()
+            self._save_session_on_app_quit()
         for timer_name in (
             'autosave_timer',
             'session_save_timer',
@@ -865,6 +909,8 @@ class scriptEditorClass(QMainWindow):
         event.accept()
 
     def _save_session_on_app_quit(self):
+        if getattr(self, '_isolated', False):
+            return
         if getattr(self, '_session_shutdown_saved', False):
             return
         if not hasattr(self, '_presenter'):
@@ -877,6 +923,8 @@ class scriptEditorClass(QMainWindow):
             self._presenter.remove_backup()
 
     def _schedule_session_autosave(self, *args):
+        if getattr(self, '_isolated', False):
+            return
         if getattr(self, '_startup_in_progress', False):
             return
         if hasattr(self, 'session_save_timer'):
@@ -1695,7 +1743,7 @@ class scriptEditorClass(QMainWindow):
         return tabs
 
     def saveSession(self, verbos=False):
-        if not hasattr(self, '_presenter'):
+        if getattr(self, '_isolated', False) or not hasattr(self, '_presenter'):
             return
         tabs = prepare_tabs_for_session_save(
             self._get_tabs_data(save_full_text=False)
@@ -2336,8 +2384,8 @@ class scriptEditorClass(QMainWindow):
             )
 
     def apply_settings(self, settings):
-        self._current_settings = settings
-        self.applyShortcutProfile(settings.get('shortcut_profile'))
+        self._current_settings = deepcopy(settings) if getattr(self, '_isolated', False) else settings
+        self.applyShortcutProfile(self._current_settings.get('shortcut_profile'))
         self.loadSettings()
     def loadSettings(self):
         self._loading_settings = True
@@ -2370,20 +2418,21 @@ class scriptEditorClass(QMainWindow):
             show_docstrings = data.get('show_docstrings', True)
             trim_auto_whitespace = data.get('trim_auto_whitespace', False)
 
-            if geo:
-                self.move(geo[0], geo[1])
-                self.resize(geo[2], geo[3])
-            else:
-                self.resize(1090, 1080)
+            if not getattr(self, '_isolated', False):
+                if geo:
+                    self.move(geo[0], geo[1])
+                    self.resize(geo[2], geo[3])
+                else:
+                    self.resize(1090, 1080)
 
-            if is_max:
-                self.showMaximized()
+                if is_max:
+                    self.showMaximized()
 
-            if center:
-                x, y = center
-                geo = self.geometry()
-                geo.moveCenter(QPoint(x, y))
-                self.setGeometry(geo)
+                if center:
+                    x, y = center
+                    geo = self.geometry()
+                    geo.moveCenter(QPoint(x, y))
+                    self.setGeometry(geo)
 
             output_bottom = data.get('output_bottom', False)
             self.outputBottom_act.setChecked(output_bottom)
@@ -2418,21 +2467,22 @@ class scriptEditorClass(QMainWindow):
             self.print_command_act.setChecked(bool(echo_exec) and echo_code)
             self.update_echo_command_action(echo_code)
             self.always_ontop_act.setChecked(always_ontop)
-            current_flags = self.windowFlags()
-            new_flags = current_flags
+            if not getattr(self, '_isolated', False):
+                current_flags = self.windowFlags()
+                new_flags = current_flags
 
-            if always_ontop:
-                new_flags |= Qt.WindowStaysOnTopHint
-            else:
-                new_flags &= ~Qt.WindowStaysOnTopHint
+                if always_ontop:
+                    new_flags |= Qt.WindowStaysOnTopHint
+                else:
+                    new_flags &= ~Qt.WindowStaysOnTopHint
 
-            # PySide6 workaround to keep window controls enabled
-            new_flags |= Qt.WindowCloseButtonHint | Qt.WindowMinMaxButtonsHint
+                # PySide6 workaround to keep window controls enabled
+                new_flags |= Qt.WindowCloseButtonHint | Qt.WindowMinMaxButtonsHint
 
-            if current_flags != new_flags:
-                self.setWindowFlags(new_flags)
-                if self.isVisible():
-                    self.show()
+                if current_flags != new_flags:
+                    self.setWindowFlags(new_flags)
+                    if self.isVisible():
+                        self.show()
             if show_whitespace is not None:
                 self.tab.render_whitespace(show_whitespace)
                 for output in self.iter_outputs():
@@ -2552,7 +2602,11 @@ class scriptEditorClass(QMainWindow):
             self.updateRecentFilesMenu()
 
             theme = data.get('theme', 'Multi Script Editor')
-            if data.get('randomize_custom_at_startup', False) and not getattr(self, '_theme_randomized', False):
+            if (
+                not getattr(self, '_isolated', False)
+                and data.get('randomize_custom_at_startup', False)
+                and not getattr(self, '_theme_randomized', False)
+            ):
                 self._theme_randomized = True
                 custom_themes = self.getCustomThemes()
                 if custom_themes:
@@ -2577,7 +2631,7 @@ class scriptEditorClass(QMainWindow):
             self.applyCompactLayout()
 
     def saveSettings(self):
-        if getattr(self, '_loading_settings', False):
+        if getattr(self, '_isolated', False) or getattr(self, '_loading_settings', False):
             return
         settings = self._current_settings
         geo = self.normalGeometry() if hasattr(self, 'normalGeometry') else self.geometry()
@@ -3224,7 +3278,7 @@ class scriptEditorClass(QMainWindow):
             edit._outline_cursor_connected = True
 
     def autoSave(self):
-        if not hasattr(self, '_presenter'):
+        if getattr(self, '_isolated', False) or not hasattr(self, '_presenter'):
             return
         tabs = self._get_tabs_data(save_full_text=True)
         if tabs == getattr(self, '_last_backup_tabs', None):
@@ -3644,8 +3698,8 @@ def _configure_standalone_high_dpi(settings_dir=None):
     os.environ['QT_ENABLE_HIGHDPI_SCALING'] = '1' if enabled else '0'
 
 
-def create_editor_instance(parent=None, *, settings_dir=None, compact=False):
-    w = scriptEditorClass(parent, settings_dir=settings_dir, compact=compact)
+def create_editor_instance(parent=None, *, settings_dir=None, compact=False, isolated=False):
+    w = scriptEditorClass(parent, settings_dir=settings_dir, compact=compact, isolated=isolated)
     return w
 
 

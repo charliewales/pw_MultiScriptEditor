@@ -23,16 +23,34 @@ class MainPresenter:
         self.view = view
         self.execution_manager = execution_manager
         self._execution_stack = []
-        self.settings_model = SettingsModel(owner=view)
+        self.settings_model = SettingsModel(
+            owner=view,
+            read_only=getattr(view, '_isolated', False),
+        )
         self.session_model = SessionModel(settings_dir=self.settings_model.settings_dir)
         self.autocomplete_provider = AutocompleteProvider()
         self.linter_provider = LinterProvider()
 
         # Connect view signals to presenter slots
         self.view.execute_command_requested.connect(self.handle_execute_command)
+        if hasattr(self.view, 'startup_script_requested'):
+            self.view.startup_script_requested.connect(
+                lambda command, clear_history=False: self.handle_execute_command(
+                    command,
+                    clear_history,
+                    record_execution=False,
+                    echo_code=False,
+                    track_query_range=False,
+                )
+            )
         self.view.query_command_requested.connect(
             lambda command: self.handle_execute_command(
-                command, record_execution=False, scroll_to_start=command.startswith('help(')))
+                command,
+                record_execution=False,
+                scroll_to_start=command.startswith('help('),
+                track_query_range=True,
+            )
+        )
         if hasattr(self.view, 'stop_button'):
             self.view.stop_button.clicked.connect(self.execution_manager.request_stop)
             self.execution_manager.active_count_changed.connect(
@@ -103,7 +121,8 @@ class MainPresenter:
         self.view.set_outline_symbols(symbols, ext)
 
     def handle_execute_command(self, command, clear_history=False, *,
-                               record_execution=True, scroll_to_start=False):
+                               record_execution=True, scroll_to_start=False,
+                               echo_code=None, track_query_range=None):
         """
         Handles the execution of a command triggered from the View.
         """
@@ -120,6 +139,8 @@ class MainPresenter:
 
         if not command:
             return
+        if track_query_range is None:
+            track_query_range = not record_execution
         record = None
         if record_execution:
             show_timestamps = self.view.recordExecutionTime_act.isChecked()
@@ -127,7 +148,12 @@ class MainPresenter:
             tab_label = self.view.tab.tabText(self.view.tab.currentIndex())
             record = output.begin_execution(start, tab_label, show_timestamps=show_timestamps,
                                             execution_stack=self._execution_stack)
-        if self.view.echo_code_act.isChecked():
+        should_echo = (
+            self.view.echo_code_act.isChecked()
+            if echo_code is None
+            else bool(echo_code)
+        )
+        if should_echo:
             output.showMessage(command)
 
         namespace = self.view.get_namespace()
@@ -137,7 +163,7 @@ class MainPresenter:
 
         def output_callback(text):
             nonlocal first_output, output_generation
-            if not record_execution and first_output is None and not output._discarded:
+            if track_query_range and first_output is None and not output._discarded:
                 first_output = QTextCursor(output.document().lastBlock())
                 first_output.setKeepPositionOnInsert(True)
                 output_generation = output._execution_generation
