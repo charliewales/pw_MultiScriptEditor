@@ -755,7 +755,6 @@ class ScriptEditorUIBuilder:
                 editor.previousSelection_act,
                 editor.selectNextOccurrence_act,
                 editor.selectAllOccurrences_act,
-                editor.commandPalette_act,
                 None,
                 editor.find_act,
                 editor.replace_act,
@@ -859,6 +858,8 @@ class ScriptEditorUIBuilder:
         cls._add_menu_items(
             editor.view_menu,
             (
+                editor.commandPalette_act,
+                None,
                 editor.always_ontop_act,
                 editor.highDpiScaling_act,
                 None,

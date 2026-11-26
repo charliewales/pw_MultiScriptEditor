@@ -9,6 +9,144 @@ from multi_script_editor.widgets.searchPopupWidget import (
     resize_popup_for_text,
 )
 
+ALLOWED_COMMAND_PALETTE_MENUS = {
+    "bookmarks",
+    "edit",
+    "options",
+    "run",
+    "snippets",
+    "view",
+}
+
+_MENU_ATTRS = (
+    "bookmarks_menu",
+    "tools_menu",
+    "options_menu",
+    "run_menu",
+    "snippets_menu",
+    "view_menu",
+)
+
+
+def _iter_menu_command_entries(editor):
+    """Yield (category, title, shortcut, action) for all menu actions exposed in Command Palette."""
+    if not editor:
+        return
+
+    visited_actions = set()
+
+    def is_allowed_top_level(title):
+        return title.lower().strip() in ALLOWED_COMMAND_PALETTE_MENUS
+
+    def extract_menu_actions(menu, category_path=""):
+        for act in menu.actions():
+            if not act or act.isSeparator() or not act.isVisible() or act in visited_actions:
+                continue
+
+            sub_menu = act.menu()
+            if sub_menu:
+                sub_title = sub_menu.title().replace("&", "").strip()
+                next_cat = f"{category_path} > {sub_title}" if category_path else sub_title
+                yield from extract_menu_actions(sub_menu, next_cat)
+            else:
+                text = act.text().replace("&", "").strip()
+                if not text or text == "Command Palette...":
+                    continue
+
+                visited_actions.add(act)
+                yield (
+                    category_path if category_path else "General",
+                    text,
+                    act.shortcut().toString(),
+                    act,
+                )
+
+    menubar = getattr(editor, "menubar", None)
+    if menubar:
+        for menu in menubar.findChildren(QMenu):
+            if isinstance(menu.parent(), QMenu):
+                continue
+            menu_title = menu.title().replace("&", "").strip()
+            if is_allowed_top_level(menu_title):
+                yield from extract_menu_actions(menu, menu_title)
+
+    for attr in _MENU_ATTRS:
+        m = getattr(editor, attr, None)
+        if isinstance(m, QMenu):
+            title = m.title().replace("&", "").strip()
+            if is_allowed_top_level(title):
+                yield from extract_menu_actions(m, title)
+
+    theme_action = getattr(editor, "editTheme_act", None)
+    if theme_action and theme_action.isVisible():
+        yield (
+            "Theme",
+            "Theme Editor...",
+            theme_action.shortcut().toString(),
+            theme_action,
+        )
+
+
+def record_recent_command_for_editor(editor, act_data):
+    """Record an executed command in editor._current_settings['recent_commands'] and persist it."""
+    if not editor or not act_data or act_data.get("is_separator"):
+        return
+
+    title = act_data.get("title", "")
+    cat = act_data.get("orig_category") or act_data.get("category", "")
+    sc = act_data.get("shortcut", "")
+
+    if not title:
+        return
+
+    formatted_entry = f"{cat}, {title}, {sc}" if sc else f"{cat}, {title}"
+
+    settings = getattr(editor, "_current_settings", None)
+    if not isinstance(settings, dict):
+        return
+
+    raw_list = settings.get("recent_commands", [])
+    sanitized_list = []
+    for item in raw_list:
+        if isinstance(item, str):
+            parts = [p.strip() for p in item.split(",", 2)]
+            item_cat = parts[0] if len(parts) > 0 else ""
+            item_title = parts[1] if len(parts) > 1 else ""
+            if not (item_title == title and item_cat == cat):
+                sanitized_list.append(item)
+        elif isinstance(item, dict):
+            item_cat = item.get("category", "")
+            item_title = item.get("title", "")
+            item_sc = item.get("shortcut", "")
+            if not (item_title == title and item_cat == cat):
+                formatted_prev = f"{item_cat}, {item_title}, {item_sc}" if item_sc else f"{item_cat}, {item_title}"
+                sanitized_list.append(formatted_prev)
+
+    sanitized_list.insert(0, formatted_entry)
+    sanitized_list = sanitized_list[:5]
+    if sanitized_list == raw_list:
+        return
+
+    settings["recent_commands"] = sanitized_list
+    if hasattr(editor, "saveSettings"):
+        editor.saveSettings()
+
+
+def record_menu_action_recent(editor, action):
+    """Record a menu QAction in Command Palette recent commands if it belongs to Command Palette."""
+    if not editor or not action or getattr(editor, "_loading_settings", False):
+        return
+    if action is getattr(editor, "commandPalette_act", None):
+        return
+
+    for cat, title, sc, act in _iter_menu_command_entries(editor):
+        if act is action:
+            record_recent_command_for_editor(
+                editor,
+                {"category": cat, "title": title, "shortcut": sc},
+            )
+            return
+
 
 class CommandPaletteWidget(SearchPopupWidget):
     """
@@ -64,75 +202,14 @@ class CommandPaletteWidget(SearchPopupWidget):
         self.actions_data = []
         self._items_by_action_id.clear()
         self._searchable_by_action_id.clear()
-        visited_actions = set()
 
-        ALLOWED_MENUS = {"bookmarks", "edit", "options", "run", "snippets", "view"}
-
-        def is_allowed_top_level(title):
-            return title.lower().strip() in ALLOWED_MENUS
-
-        def extract_menu_actions(menu, category_path=""):
-            for act in menu.actions():
-                if not act or act.isSeparator() or not act.isVisible() or act in visited_actions:
-                    continue
-
-                sub_menu = act.menu()
-                if sub_menu:
-                    sub_title = sub_menu.title().replace("&", "").strip()
-                    next_cat = f"{category_path} > {sub_title}" if category_path else sub_title
-                    extract_menu_actions(sub_menu, next_cat)
-                else:
-                    text = act.text().replace("&", "").strip()
-                    if not text or text == "Command Palette...":
-                        continue
-
-                    sc = act.shortcut().toString()
-                    cat = category_path if category_path else "General"
-
-                    visited_actions.add(act)
-                    self.actions_data.append(
-                        {
-                            "category": cat,
-                            "title": text,
-                            "shortcut": sc,
-                            "action": act,
-                        }
-                    )
-
-        if hasattr(self.editor, "menubar") and self.editor.menubar:
-            for menu in self.editor.menubar.findChildren(QMenu):
-                parent_menu = menu.parent()
-                if isinstance(parent_menu, QMenu):
-                    continue
-                menu_title = menu.title().replace("&", "").strip()
-                if is_allowed_top_level(menu_title):
-                    extract_menu_actions(menu, menu_title)
-
-        # Check menu attributes directly on editor if they match allowed list
-        menu_attrs = [
-            "bookmarks_menu",
-            "tools_menu",
-            "options_menu",
-            "run_menu",
-            "snippets_menu",
-            "view_menu",
-        ]
-        for attr in menu_attrs:
-            if hasattr(self.editor, attr):
-                m = getattr(self.editor, attr)
-                if isinstance(m, QMenu):
-                    title = m.title().replace("&", "").strip()
-                    if is_allowed_top_level(title):
-                        extract_menu_actions(m, title)
-
-        theme_action = getattr(self.editor, "editTheme_act", None)
-        if theme_action and theme_action.isVisible():
+        for cat, text, sc, act in _iter_menu_command_entries(self.editor):
             self.actions_data.append(
                 {
-                    "category": "Theme",
-                    "title": "Theme Editor...",
-                    "shortcut": theme_action.shortcut().toString(),
-                    "action": theme_action,
+                    "category": cat,
+                    "title": text,
+                    "shortcut": sc,
+                    "action": act,
                 }
             )
 
@@ -329,42 +406,7 @@ class CommandPaletteWidget(SearchPopupWidget):
                     return
 
     def record_recent_command(self, act_data):
-        if not self.editor or act_data.get("is_separator"):
-            return
-
-        title = act_data.get("title", "")
-        cat = act_data.get("orig_category") or act_data.get("category", "")
-        sc = act_data.get("shortcut", "")
-
-        if not title:
-            return
-
-        formatted_entry = f"{cat}, {title}, {sc}" if sc else f"{cat}, {title}"
-
-        if hasattr(self.editor, "_current_settings") and isinstance(self.editor._current_settings, dict):
-            raw_list = self.editor._current_settings.get("recent_commands", [])
-            sanitized_list = []
-            for item in raw_list:
-                if isinstance(item, str):
-                    parts = [p.strip() for p in item.split(",", 2)]
-                    item_cat = parts[0] if len(parts) > 0 else ""
-                    item_title = parts[1] if len(parts) > 1 else ""
-                    if not (item_title == title and item_cat == cat):
-                        sanitized_list.append(item)
-                elif isinstance(item, dict):
-                    item_cat = item.get("category", "")
-                    item_title = item.get("title", "")
-                    item_sc = item.get("shortcut", "")
-                    if not (item_title == title and item_cat == cat):
-                        formatted_prev = f"{item_cat}, {item_title}, {item_sc}" if item_sc else f"{item_cat}, {item_title}"
-                        sanitized_list.append(formatted_prev)
-
-            sanitized_list.insert(0, formatted_entry)
-            sanitized_list = sanitized_list[:5]
-            self.editor._current_settings["recent_commands"] = sanitized_list
-
-            if hasattr(self.editor, "saveSettings"):
-                self.editor.saveSettings()
+        record_recent_command_for_editor(self.editor, act_data)
 
     def on_item_clicked(self, item):
         act_data = item.data(Qt.UserRole)

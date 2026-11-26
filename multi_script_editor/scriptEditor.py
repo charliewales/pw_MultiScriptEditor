@@ -71,7 +71,10 @@ from multi_script_editor.widgets import (
     symbolWidget,
     themeEditor,
 )
-from multi_script_editor.widgets.commandPaletteWidget import CommandPaletteWidget
+from multi_script_editor.widgets.commandPaletteWidget import (
+    CommandPaletteWidget,
+    record_menu_action_recent,
+)
 from multi_script_editor.widgets.diff_dialog import CompareWidget
 from multi_script_editor.widgets.gitPopupWidget import GitPopupWidget
 from multi_script_editor.widgets.main_window_builder import ScriptEditorUIBuilder
@@ -137,6 +140,8 @@ class scriptEditorClass(QMainWindow):
 
         # Build and wire the entire main window UI
         ScriptEditorUIBuilder.setup_ui(self)
+        if hasattr(self, 'menubar') and self.menubar:
+            self.menubar.triggered.connect(self._record_menu_action_recent)
 
         defaults = {
             'self_main': self,
@@ -2602,6 +2607,9 @@ class scriptEditorClass(QMainWindow):
             popup.exec()
         else:
             popup.exec_()
+
+    def _record_menu_action_recent(self, action):
+        record_menu_action_recent(self, action)
 
     def openCommandPalette(self):
         idx = self.tab.currentIndex()
