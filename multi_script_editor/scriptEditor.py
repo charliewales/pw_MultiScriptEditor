@@ -705,10 +705,18 @@ class scriptEditorClass(QMainWindow):
         dialog = QDialog(self)
         dialog.setWindowTitle('Startup script')
         dialog.setMinimumWidth(560)
-        dialog.resize(680, 560)
+        settings = self._current_settings
+        dialog_size = settings.get('startup_script_dialog_size')
+        if (
+            isinstance(dialog_size, (list, tuple))
+            and len(dialog_size) == 2
+            and all(isinstance(v, (int, float)) and v > 0 for v in dialog_size)
+        ):
+            dialog.resize(max(560, int(dialog_size[0])), max(320, int(dialog_size[1])))
+        else:
+            dialog.resize(680, 560)
         layout = QVBoxLayout(dialog)
 
-        settings = self._current_settings
         enabled = QCheckBox('Enable startup script', dialog)
         enabled.setChecked(settings.get('startup_script_enabled', False))
         enabled.setStatusTip('Run the selected startup script when Multi Script Editor opens')
@@ -717,7 +725,10 @@ class scriptEditorClass(QMainWindow):
         mode = QComboBox(dialog)
         mode.addItem('File', 'file')
         mode.addItem('Inline code', 'inline')
-        mode.setCurrentIndex(1 if settings.get('startup_script_mode') == 'inline' else 0)
+        mode.addItem('Inline code + File', 'inline_and_file')
+        current_mode = settings.get('startup_script_mode', 'file')
+        mode_index = mode.findData(current_mode)
+        mode.setCurrentIndex(mode_index if mode_index >= 0 else 0)
         mode.setStatusTip('Choose which configured startup script runs')
         layout.addWidget(QLabel('Run:', dialog))
         layout.addWidget(mode)
@@ -788,38 +799,43 @@ class scriptEditorClass(QMainWindow):
         dialog._startup_script_editor = inline_editor
 
         def update_mode():
-            is_file = mode.currentData() == 'file'
-            file_path.setEnabled(is_file)
-            browse.setEnabled(is_file)
-            inline_editor.setEnabled(not is_file)
+            selected_mode = mode.currentData()
+            uses_file = selected_mode in ('file', 'inline_and_file')
+            uses_inline = selected_mode in ('inline', 'inline_and_file')
+            file_path.setEnabled(uses_file)
+            browse.setEnabled(uses_file)
+            inline_editor.setEnabled(uses_inline)
 
         mode.currentIndexChanged.connect(update_mode)
         update_mode()
 
+        initial_size = [dialog.width(), dialog.height()]
         try:
             result = dialog.exec() if hasattr(dialog, 'exec') else dialog.exec_()
             inline_text = inline_code.toPlainText()
+            new_size = [dialog.width(), dialog.height()]
         finally:
             inline_editor.close()
             inline_editor.deleteLater()
 
+        size_changed = new_size != initial_size
+        if size_changed:
+            settings['startup_script_dialog_size'] = new_size
+
         if result != QDialog.Accepted:
+            if size_changed:
+                self.saveSettings()
             return
 
         settings['startup_script_enabled'] = enabled.isChecked()
         settings['startup_script_mode'] = mode.currentData()
         settings['startup_script_path'] = file_path.text().strip()
         settings['startup_script_code'] = inline_text
+        settings['startup_script_dialog_size'] = new_size
         self.saveSettings()
 
-    def _startup_script_text(self):
-        settings = self._current_settings
-        if not settings.get('startup_script_enabled', False):
-            return ''
-        if settings.get('startup_script_mode', 'file') == 'inline':
-            return settings.get('startup_script_code', '')
-
-        path = settings.get('startup_script_path', '')
+    def _read_startup_script_file(self):
+        path = self._current_settings.get('startup_script_path', '')
         if not path:
             return ''
         if not os.path.isfile(path):
@@ -831,12 +847,32 @@ class scriptEditorClass(QMainWindow):
             self.out.showMessage('>>> Unable to read startup script: {0}'.format(error))
             return ''
 
+    def _startup_scripts(self):
+        settings = self._current_settings
+        if not settings.get('startup_script_enabled', False):
+            return []
+        mode = settings.get('startup_script_mode', 'file')
+        scripts = []
+        if mode in ('inline', 'inline_and_file'):
+            inline_code = settings.get('startup_script_code', '')
+            if inline_code:
+                scripts.append(inline_code)
+        if mode in ('file', 'inline_and_file'):
+            file_code = self._read_startup_script_file()
+            if file_code:
+                scripts.append(file_code)
+        return scripts
+
+    def _startup_script_text(self):
+        return '\n'.join(self._startup_scripts())
+
     def runStartupScript(self):
-        script = self._startup_script_text()
-        if script:
+        scripts = self._startup_scripts()
+        clear_first = self.clear_exec_act.isChecked()
+        for index, script in enumerate(scripts):
             self.startup_script_requested.emit(
                 script,
-                self.clear_exec_act.isChecked(),
+                clear_first if index == 0 else False,
             )
 
     def checkUnsavedChanges(self):

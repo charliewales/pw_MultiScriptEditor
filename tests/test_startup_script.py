@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from multi_script_editor.core.settings_model import SettingsModel
 from multi_script_editor.scriptEditor import scriptEditorClass
 from multi_script_editor.vendor.Qt.QtCore import Qt, QTimer
-from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QComboBox, QDialog, QPushButton
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QComboBox, QDialog, QLineEdit, QPushButton
 
 
 class StartupScriptTests(unittest.TestCase):
@@ -262,6 +262,158 @@ class StartupScriptTests(unittest.TestCase):
             finally:
                 editor.namespace.pop('original', None)
                 self._cleanup_editor(editor)
+
+    def test_inline_and_file_startup_script_runs_both_in_order_without_echo_or_record(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script_file = Path(folder) / 'startup_hook.py'
+            script_file.write_text(
+                "startup_order.append('file')\nprint('from file')\n",
+                encoding='utf-8',
+            )
+            settings = SettingsModel(settings_dir=folder)
+            data = settings.read_settings()
+            data.update(
+                clear_execute=True,
+                echo_executed_code=True,
+                record_execution_time=True,
+                startup_script_enabled=True,
+                startup_script_mode='inline_and_file',
+                startup_script_path=str(script_file),
+                startup_script_code="startup_order = ['inline']\nprint('from inline')",
+            )
+            settings.write_settings(data)
+
+            editor = None
+            try:
+                editor = scriptEditorClass(settings_dir=folder)
+                editor.show()
+                for _ in range(3):
+                    self.app.processEvents()
+
+                self.assertEqual(editor.namespace.get('startup_order'), ['inline', 'file'])
+                output_text = editor.out.toPlainText()
+                self.assertIn('from inline', output_text)
+                self.assertIn('from file', output_text)
+                self.assertNotIn("startup_order = ['inline']", output_text)
+                self.assertNotIn("startup_order.append('file')", output_text)
+                self.assertEqual(editor.out.executions, [])
+                self.assertEqual(editor.output_navigation.selector.count(), 0)
+            finally:
+                editor.namespace.pop('startup_order', None)
+                self._cleanup_editor(editor)
+
+    def test_configure_startup_script_persists_dialog_size_and_both_mode(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = SettingsModel(settings_dir=folder)
+            data = settings.read_settings()
+            data.update(startup_script_enabled=False, startup_script_mode='file')
+            settings.write_settings(data)
+
+            editor = None
+            reloaded = None
+            try:
+                editor = scriptEditorClass(settings_dir=folder)
+                editor.show()
+                for _ in range(3):
+                    self.app.processEvents()
+
+                observed = {}
+
+                def select_both_and_resize():
+                    dialogs = [d for d in editor.findChildren(QDialog) if d.isVisible()]
+                    if not dialogs:
+                        QTimer.singleShot(10, select_both_and_resize)
+                        return
+                    dialog = dialogs[-1]
+                    combo = dialog.findChild(QComboBox)
+                    both_index = combo.findData('inline_and_file')
+                    observed['both_index'] = both_index
+                    observed['both_label'] = combo.itemText(both_index)
+                    combo.setCurrentIndex(both_index)
+                    self.app.processEvents()
+
+                    file_le = dialog.findChild(QLineEdit)
+                    browse_btn = next(
+                        btn for btn in dialog.findChildren(QPushButton)
+                        if btn.text() == 'Browse...'
+                    )
+                    observed['file_enabled'] = file_le.isEnabled()
+                    observed['browse_enabled'] = browse_btn.isEnabled()
+                    observed['inline_enabled'] = dialog._startup_script_editor.isEnabled()
+
+                    dialog.resize(760, 610)
+                    self.app.processEvents()
+                    save_btn = next(
+                        btn for btn in dialog.findChildren(QPushButton)
+                        if btn.text() == 'Save'
+                    )
+                    save_btn.click()
+
+                QTimer.singleShot(0, select_both_and_resize)
+                editor.configureStartupScript()
+                self.app.processEvents()
+
+                self.assertGreaterEqual(observed['both_index'], 0)
+                self.assertEqual(observed['both_label'], 'Inline code + File')
+                self.assertTrue(observed['file_enabled'])
+                self.assertTrue(observed['browse_enabled'])
+                self.assertTrue(observed['inline_enabled'])
+                self.assertEqual(editor._current_settings['startup_script_dialog_size'], [760, 610])
+                self.assertEqual(editor._current_settings['startup_script_mode'], 'inline_and_file')
+
+                self._cleanup_editor(editor)
+                editor = None
+
+                # Simulate a new session reading from disk
+                reloaded = scriptEditorClass(settings_dir=folder)
+                reloaded.show()
+                for _ in range(3):
+                    self.app.processEvents()
+
+                restored = {}
+
+                def check_restored_and_cancel_with_resize():
+                    dialogs = [d for d in reloaded.findChildren(QDialog) if d.isVisible()]
+                    if not dialogs:
+                        QTimer.singleShot(10, check_restored_and_cancel_with_resize)
+                        return
+                    dialog = dialogs[-1]
+                    combo = dialog.findChild(QComboBox)
+                    file_le = dialog.findChild(QLineEdit)
+                    browse_btn = next(
+                        btn for btn in dialog.findChildren(QPushButton)
+                        if btn.text() == 'Browse...'
+                    )
+                    restored['size'] = [dialog.width(), dialog.height()]
+                    restored['mode'] = combo.currentData()
+                    restored['file_enabled'] = file_le.isEnabled()
+                    restored['browse_enabled'] = browse_btn.isEnabled()
+                    restored['inline_enabled'] = dialog._startup_script_editor.isEnabled()
+
+                    dialog.resize(820, 640)
+                    self.app.processEvents()
+                    cancel_btn = next(
+                        btn for btn in dialog.findChildren(QPushButton)
+                        if btn.text() == 'Cancel'
+                    )
+                    cancel_btn.click()
+
+                QTimer.singleShot(0, check_restored_and_cancel_with_resize)
+                reloaded.configureStartupScript()
+                self.app.processEvents()
+
+                self.assertEqual(restored['size'], [760, 610])
+                self.assertEqual(restored['mode'], 'inline_and_file')
+                self.assertTrue(restored['file_enabled'])
+                self.assertTrue(restored['browse_enabled'])
+                self.assertTrue(restored['inline_enabled'])
+
+                saved = SettingsModel(settings_dir=folder).read_settings_from_disk()
+                self.assertEqual(saved['startup_script_dialog_size'], [820, 640])
+                self.assertEqual(saved['startup_script_mode'], 'inline_and_file')
+            finally:
+                self._cleanup_editor(editor)
+                self._cleanup_editor(reloaded)
 
 
 if __name__ == '__main__':

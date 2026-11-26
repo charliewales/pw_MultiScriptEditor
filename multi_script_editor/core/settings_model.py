@@ -262,6 +262,7 @@ class SettingsModel:
                     startup_script_mode="file",
                     startup_script_path="",
                     startup_script_code="",
+                    startup_script_dialog_size=None,
                     quick_tab_switching=True,
                     auto_close_delimiters=True,
                     diff_tool_path=""
