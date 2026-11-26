@@ -896,6 +896,13 @@ class scriptEditorClass(QMainWindow):
         browse.clicked.connect(choose_file)
 
         buttons = QHBoxLayout()
+        run_btn = QPushButton('Run', dialog)
+        run_btn.setAutoDefault(False)
+        run_btn.setStatusTip('Run the current startup script to test it for errors')
+        run_status = QLabel('', dialog)
+        run_status.setStatusTip('Result of the last startup script test run')
+        buttons.addWidget(run_btn)
+        buttons.addWidget(run_status)
         buttons.addStretch(1)
         cancel = QPushButton('Cancel', dialog)
         cancel.setAutoDefault(False)
@@ -972,6 +979,8 @@ class scriptEditorClass(QMainWindow):
         dialog._startup_script_inline_section = inline_section
         dialog._startup_script_file_section = file_section
         dialog._startup_script_splitter = editors_splitter
+        dialog._startup_script_run_button = run_btn
+        dialog._startup_script_run_status = run_status
 
         def load_file_editor(force=False):
             nonlocal loaded_file_path, loaded_file_text, loaded_file_lossy
@@ -1035,8 +1044,52 @@ class scriptEditorClass(QMainWindow):
             browse.setEnabled(uses_file)
             inline_section.setVisible(uses_inline)
             file_section.setVisible(uses_file)
+            run_status.setText('')
             if uses_file and loaded_file_path != file_path.text().strip():
                 load_file_editor()
+
+        def run_current_script():
+            selected_mode = mode.currentData()
+            scripts = []
+            if selected_mode in ('inline', 'inline_and_file'):
+                text = _current_inline_code().toPlainText()
+                if text.strip():
+                    scripts.append(text)
+            if selected_mode in ('file', 'inline_and_file'):
+                text = _current_file_code().toPlainText()
+                if text.strip():
+                    scripts.append(text)
+            if not scripts:
+                run_status.setText('Nothing to run')
+                run_status.setToolTip('')
+                return
+
+            clear_first = self.clear_exec_act.isChecked()
+            had_error = False
+            was_stopped = False
+            for index, script in enumerate(scripts):
+                outcome = self._presenter.handle_execute_command(
+                    script,
+                    clear_first if index == 0 else False,
+                    record_execution=False,
+                    echo_code=False,
+                    track_query_range=False,
+                )
+                if outcome == 'stopped':
+                    was_stopped = True
+                    break
+                if outcome is False:
+                    had_error = True
+
+            if was_stopped:
+                run_status.setText('Stopped')
+                run_status.setToolTip('Startup script execution was stopped')
+            elif had_error:
+                run_status.setText('Error — see Output panel')
+                run_status.setToolTip('Startup script raised an error; check the Output panel for details')
+            else:
+                run_status.setText('Executed successfully')
+                run_status.setToolTip('Startup script ran without errors')
 
         def save_and_accept():
             nonlocal loaded_file_path, loaded_file_text, loaded_file_lossy, file_buffer_dirty
@@ -1174,6 +1227,7 @@ class scriptEditorClass(QMainWindow):
                                 return
             dialog.accept()
 
+        run_btn.clicked.connect(run_current_script)
         save.clicked.connect(save_and_accept)
         mode.currentIndexChanged.connect(update_mode)
         file_path.textChanged.connect(lambda _text: load_file_editor())

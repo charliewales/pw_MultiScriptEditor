@@ -209,6 +209,7 @@ class MainPresenter:
                     output.ensureCursorVisible()
             if close_requested:
                 self.view.close()
+        return success
 
     def request_autocomplete(self, text, line, column, namespace, fuzzy, context, on_ready=None):
         """

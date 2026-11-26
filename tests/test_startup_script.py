@@ -1341,6 +1341,113 @@ class StartupScriptTests(unittest.TestCase):
                 if orig_mse_dir is not None:
                     os.environ['MSE_SETTINGS_DIR'] = orig_mse_dir
 
+    def test_configure_startup_script_run_button_tests_scripts_and_reports_errors(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script_file = Path(folder) / 'startup_test.py'
+            script_file.write_text(
+                "run_order.append('file')\nprint('file ok')\n",
+                encoding='utf-8',
+            )
+            settings = SettingsModel(settings_dir=folder)
+            data = settings.read_settings()
+            data.update(
+                echo_executed_code=True,
+                record_execution_time=True,
+                startup_script_enabled=False,
+                startup_script_mode='inline',
+                startup_script_path=str(script_file),
+                startup_script_code='',
+            )
+            settings.write_settings(data)
+
+            editor = None
+            try:
+                editor = scriptEditorClass(settings_dir=folder)
+                editor.show()
+                for _ in range(3):
+                    self.app.processEvents()
+
+                observed = {}
+
+                def interact():
+                    dialogs = [d for d in editor.findChildren(QDialog) if d.isVisible()]
+                    if not dialogs:
+                        QTimer.singleShot(10, interact)
+                        return
+                    dialog = dialogs[-1]
+                    combo = dialog.findChild(QComboBox)
+                    inline_code = dialog._startup_script_editor.tab.current()
+                    run_btn = dialog._startup_script_run_button
+                    run_status = dialog._startup_script_run_status
+                    cancel_btn = next(
+                        btn for btn in dialog.findChildren(QPushButton)
+                        if btn.text() == 'Cancel'
+                    )
+
+                    # Empty script -> Nothing to run
+                    run_btn.click()
+                    self.app.processEvents()
+                    observed['empty_status'] = run_status.text()
+
+                    # Valid inline script
+                    inline_code.setPlainText("test_run_val = 7\nprint('test run ok')")
+                    run_btn.click()
+                    self.app.processEvents()
+                    observed['visible_after_run'] = dialog.isVisible()
+                    observed['val_after_ok'] = editor.namespace.get('test_run_val')
+                    observed['out_after_ok'] = editor.out.toPlainText()
+                    observed['execs_after_ok'] = list(editor.out.executions)
+                    observed['ok_status'] = run_status.text()
+
+                    # Broken inline script
+                    inline_code.setPlainText("1 / 0")
+                    run_btn.click()
+                    self.app.processEvents()
+                    observed['error_status'] = run_status.text()
+                    observed['out_after_error'] = editor.out.toPlainText()
+                    observed['execs_after_error'] = list(editor.out.executions)
+
+                    # Inline code + File mode runs both in order
+                    combo.setCurrentIndex(combo.findData('inline_and_file'))
+                    self.app.processEvents()
+                    observed['status_cleared_on_mode_change'] = run_status.text()
+                    inline_code.setPlainText("run_order = ['inline']\nprint('inline ok')")
+                    run_btn.click()
+                    self.app.processEvents()
+                    observed['both_status'] = run_status.text()
+                    observed['both_order'] = list(editor.namespace.get('run_order', []))
+                    observed['out_after_both'] = editor.out.toPlainText()
+
+                    cancel_btn.click()
+
+                QTimer.singleShot(0, interact)
+                editor.configureStartupScript()
+                self.app.processEvents()
+
+                self.assertEqual(observed['empty_status'], 'Nothing to run')
+                self.assertTrue(observed['visible_after_run'])
+                self.assertEqual(observed['val_after_ok'], 7)
+                self.assertIn('test run ok', observed['out_after_ok'])
+                self.assertNotIn('test_run_val = 7', observed['out_after_ok'])
+                self.assertEqual(observed['execs_after_ok'], [])
+                self.assertEqual(observed['ok_status'], 'Executed successfully')
+                self.assertEqual(observed['error_status'], 'Error — see Output panel')
+                self.assertIn('ZeroDivisionError', observed['out_after_error'])
+                self.assertEqual(observed['execs_after_error'], [])
+                self.assertEqual(observed['status_cleared_on_mode_change'], '')
+                self.assertEqual(observed['both_status'], 'Executed successfully')
+                self.assertEqual(observed['both_order'], ['inline', 'file'])
+                self.assertIn('inline ok', observed['out_after_both'])
+                self.assertIn('file ok', observed['out_after_both'])
+
+                saved = SettingsModel(settings_dir=folder).read_settings_from_disk()
+                self.assertEqual(saved['startup_script_mode'], 'inline')
+                self.assertEqual(saved['startup_script_code'], '')
+            finally:
+                editor.namespace.pop('test_run_val', None)
+                editor.namespace.pop('run_order', None)
+                self._cleanup_editor(editor)
+
 
 if __name__ == '__main__':
     unittest.main()
