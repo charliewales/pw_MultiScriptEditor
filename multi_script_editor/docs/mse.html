@@ -509,7 +509,7 @@
                 <ul class="rtd-list">
                     <li><strong>Workspace Preservation:</strong> Restores tab order, file paths, unsaved text, modified state, cursor and scroll positions, bookmarks, folding state, dedicated output flags, splitter sizes, and visible panels. Saved unmodified files share bookmarks and folds per file path across sessions and instances.</li>
                     <li><strong>Python Execution:</strong> Executes selected text or the word under the cursor, the current line, or the complete document in the standalone or active DCC namespace. Includes a toolbar Stop button with live active-execution counter and low-overhead monitoring, nested execution pause/resume tracking, source/command echo toggles, and automatic disabling for non-Python files.</li>
-                    <li><strong>Startup Script:</strong> Automatically runs a Python file or saved inline code once when the editor opens, with access to the restored workspace and editor namespace.</li>
+                    <li><strong>Startup Script:</strong> Automatically runs Python from a file, saved inline code, or both (<code>Inline code + File</code>) silently when the editor opens, with editable inline and file editors in the configuration dialog and access to the restored workspace and editor namespace.</li>
                     <li><strong>Completion and Validation:</strong> Live runtime completion combined with static Jedi/Parso analysis in an isolated persistent background process, dictionary key completion (<code>.get()</code>, bracket subscripts, object attributes, and f-strings), fuzzy matching, lazy docstring tooltips, live syntax checking, and completion from the active DCC runtime, including Blender's <code>bpy</code>.</li>
                     <li><strong>File Explorer:</strong> Direct path navigation, supported-file filtering, directory favorites, tab synchronization, multi-selection, file/folder operations, and external comparison.</li>
                     <li><strong>Outline and Breadcrumbs:</strong> Searchable symbols, cursor following, alphabetical or source ordering, directory navigation, active scope tracking, and keyboard-operated popups.</li>
@@ -970,7 +970,7 @@
             <!-- Customization & Advanced Section -->
             <section id="startup-script">
                 <h2>Startup Script</h2>
-                <p>Open <strong>Options &raquo; Startup script...</strong> to configure Python code that runs automatically after a new editor window is shown and its session has been restored. The feature is disabled by default.</p>
+                <p>Open <strong>Options &raquo; Startup script...</strong> to configure Python code that runs automatically and silently after a new editor window is shown and its session has been restored. The feature is disabled by default. The dialog remembers its resized dimensions (even if canceled).</p>
                 <div class="action-grid">
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Enable startup script</span></div>
@@ -978,27 +978,31 @@
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Run: File</span></div>
-                        <div class="action-desc">Enter a path in <strong>File script</strong> or use <strong>Browse...</strong> to select a Python file (<code>.py</code> or <code>.pyw</code>). The file is read on each launch, so subsequent edits to that file are used automatically.</div>
+                        <div class="action-desc">Enter a path in <strong>File script path</strong> or use <strong>Browse...</strong> to select a Python file (<code>.py</code> or <code>.pyw</code>). The embedded <strong>File script</strong> compact editor loads the file so you can view and edit it directly; if the path does not exist yet, you can write code and create the file (and parent directories) when clicking <strong>Save</strong>. The file is read from disk on each launch.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Run: Inline code</span></div>
-                        <div class="action-desc">Enter Python in <strong>Inline script</strong>, which uses syntax highlighting and the current theme. The code is stored in the editor preferences. Only the selected mode runs; switching modes keeps both configurations.</div>
+                        <div class="action-desc">Enter Python in the embedded <strong>Inline script</strong> compact editor, which uses syntax highlighting and the current editor theme. The code is stored in the editor preferences. Switching modes keeps both configurations.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Run: Inline code + File</span></div>
+                        <div class="action-desc">Shows both the <strong>Inline script</strong> and <strong>File script</strong> editors in a resizable vertical split and runs the inline code first, followed by the file script on each launch.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Save / Cancel</span></div>
-                        <div class="action-desc"><strong>Save</strong> stores the enabled state, mode, file path, and inline code. It does not run the script immediately. <strong>Cancel</strong> discards changes made in this dialog.</div>
+                        <div class="action-desc"><strong>Save</strong> stores the enabled state, mode, file path, inline code, and dialog size, and writes any edits in the <strong>File script</strong> editor back to disk (prompting before creating a new file, overwriting an existing file on disk, or overwriting non-UTF-8 files). It does not run the script immediately. <strong>Cancel</strong> discards script and setting changes while preserving any dialog resize.</div>
                     </div>
                 </div>
                 <h3>Example: customize the editor at startup</h3>
                 <p>Select <strong>Inline code</strong>, enable the startup script, paste the following, and click <strong>Save</strong>. Close and reopen the editor to apply it:</p>
                 <p><code>self_main.setWindowTitle("TEST")</code><br>
                     <code>self_main.clearHistory()</code></p>
-                <p>This changes the window title and clears the output panel. The same code can be saved in a Python file and selected in <strong>File</strong> mode.</p>
+                <p>This changes the window title and clears the output panel. The same code can be saved in a Python file and selected in <strong>File</strong> or <strong>Inline code + File</strong> mode.</p>
                 <ul class="rtd-list">
                     <li><strong>Once per window:</strong> Hiding and showing an existing window does not rerun its startup script.</li>
                     <li><strong>Shared namespace:</strong> Startup code has the same editor helpers and host modules as manually executed code. Imports and variables remain available afterward; see <a href="#python-execution">Python Execution &amp; Output</a>.</li>
-                    <li><strong>Output:</strong> Execution uses the normal output pipeline and honors <strong>Clear output before execution</strong>. Python exceptions are reported in the output panel.</li>
-                    <li><strong>Missing or empty input:</strong> An empty path or empty code does nothing. A missing or unreadable file reports a message in the output panel and skips startup execution.</li>
+                    <li><strong>Silent output:</strong> Startup scripts run silently without echoing source code or adding entries to the execution navigation history, while honoring <strong>Clear output before execution</strong> (clearing before the first script in <strong>Inline code + File</strong> mode). Printed output and Python exceptions still appear in the output panel.</li>
+                    <li><strong>Missing or empty input:</strong> An empty path or empty code does nothing. A missing or unreadable file reports a message in the output panel and skips that file.</li>
                 </ul>
             </section>
 
@@ -1258,7 +1262,7 @@ if owns_app:
     else:
         app.exec_()</code></pre>
                 <p>In an existing application, keep a reference to <code>dialog</code> on the host window (for example, <code>self.mse_dialog = dialog</code>) and optionally pass that window as the dialog's parent. Reuse the existing event loop; do not start another one. To open a file, call <code>editor.loadScript(file_path)</code>.</p>
-                <p>Without an explicit directory, MSE uses <code>MSE_SETTINGS_DIR</code> when defined, otherwise its normal host-specific preference location. Pass <code>settings_dir=r"C:\MyApp\mse_settings"</code> to <code>create_editor_instance</code> to choose a separate directory. Compact mode can also be toggled interactively at runtime via <strong>View &raquo; Compact mode</strong> (<kbd>F11</kbd>). Compact mode controls presentation only: it does not disable code execution, preference writes, session restoration, or autosave. Integrations that need read-only preferences or an isolated preview lifecycle must handle those policies explicitly.</p>
+                <p>Without an explicit directory, MSE uses <code>MSE_SETTINGS_DIR</code> when defined, otherwise its normal host-specific preference location. Pass <code>settings_dir=r"C:\MyApp\mse_settings"</code> to <code>create_editor_instance</code> to choose a separate directory. Compact mode can also be toggled interactively at runtime via <strong>View &raquo; Compact mode</strong> (<kbd>F11</kbd>). Compact mode controls presentation only: by default it does not disable code execution, preference writes, session restoration, or autosave. Pass <code>isolated=True</code> to <code>create_editor_instance</code> for a sandboxed, read-only embedded editor (single empty tab, copied namespace, disabled execution/startup scripts, no preference/session/clipboard/file-state writes, and local editing shortcuts only).</p>
 
                 <h3>Blender</h3>
                 <ul class="rtd-list">
