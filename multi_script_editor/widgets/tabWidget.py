@@ -269,6 +269,7 @@ class tabWidgetClass(QTabWidget):
         self.toggleExplorer_btn.toggled.connect(self.toggle_explorer)
 
         newTabButton = QToolButton(self.corner_widget)
+        self.new_tab_button = newTabButton
         newTabButton.setMaximumWidth(30)
         newTabButton.setCursor(Qt.ArrowCursor)
         newTabButton.setIcon(QIcon(icons['add_tab']))
@@ -1489,7 +1490,7 @@ class tabWidgetClass(QTabWidget):
         names = [self.tabText(index) for index in range(self.count())]
         presenter = getattr(self.p, '_presenter', None)
         session_model = getattr(presenter, 'session_model', None)
-        if session_model:
+        if session_model and not getattr(self.p, '_isolated', False):
             names.extend(session_model.getSessionTabNames())
         numbers = [
             int(match.group(1))

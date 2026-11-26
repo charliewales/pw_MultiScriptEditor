@@ -280,8 +280,9 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
     stop_requested = Signal()
     font_size_changed = Signal(int)
 
-    def __init__(self, theme='Multi Script Editor', settings_dir=None, stop_button=None):
+    def __init__(self, theme='Multi Script Editor', settings_dir=None, stop_button=None, isolated=False):
         self.settings_dir = settings_dir
+        self._isolated = bool(isolated)
         super(outputClass, self).__init__()
         self.setLineWrapMode(QPlainTextEdit.NoWrap)
         self.setReadOnly(True)

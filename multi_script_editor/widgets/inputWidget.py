@@ -155,7 +155,11 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
         # Initialize Clipboard Manager
         self.clipboard_manager = ClipboardManager.for_owner(self)
-        self.clipboard_manager.init()
+        if not (
+            getattr(self.p, '_isolated', False)
+            or getattr(getattr(self.p, 'p', None), '_isolated', False)
+        ):
+            self.clipboard_manager.init()
 
     def _on_text_changed(self):
         self._document_text_cache = None
@@ -1177,6 +1181,11 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         """
         Show the ClipboardWidget popup to search and paste previously copied text.
         """
+        if (
+            getattr(self.p, '_isolated', False)
+            or getattr(getattr(self.p, 'p', None), '_isolated', False)
+        ):
+            return
         self.clipboard_manager.init()
 
         if not self.clipboard_manager._history:
@@ -1192,7 +1201,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             center_widget=self,
             qss=qss,
             font=popup_font,
-            colors=colors
+            colors=colors,
+            manager=self.clipboard_manager,
         )
 
         def on_selected(text):

@@ -27,7 +27,10 @@ class MainPresenter:
             owner=view,
             read_only=getattr(view, '_isolated', False),
         )
-        self.session_model = SessionModel(settings_dir=self.settings_model.settings_dir)
+        self.session_model = SessionModel(
+            settings_dir=self.settings_model.settings_dir,
+            read_only=self.settings_model.read_only,
+        )
         self.autocomplete_provider = AutocompleteProvider()
         self.linter_provider = LinterProvider()
 
@@ -62,7 +65,7 @@ class MainPresenter:
                 self.view.out.set_active_execution_count
             )
         self.view.update_outline_requested.connect(self.handle_update_outline)
-        if hasattr(self.view, 'save_settings_requested'):
+        if hasattr(self.view, 'save_settings_requested') and not self.settings_model.read_only:
             self.view.save_settings_requested.connect(self.handle_save_settings)
         if hasattr(self.view, 'load_settings_requested'):
             self.view.load_settings_requested.connect(self.handle_load_settings)
@@ -75,6 +78,8 @@ class MainPresenter:
         self.view.apply_settings(settings)
 
     def handle_save_settings(self, settings_data):
+        if self.settings_model.read_only:
+            return
         self.settings_model.write_settings(settings_data)
 
     # SESSION METHODS

@@ -22,7 +22,7 @@ from multi_script_editor import __version__, managers
 import multi_script_editor.vendor.Qt
 from multi_script_editor import vendor
 from multi_script_editor.core.execution_manager import ExecutionManager
-from multi_script_editor.core.file_utils import read_file_text
+from multi_script_editor.core.file_utils import read_file_text, read_file_text_with_info
 from multi_script_editor.core.json_store import read_json
 from multi_script_editor.core.outline_parser import OutlineParser
 from multi_script_editor.core.shortcut_model import ShortcutProfilesModel
@@ -37,7 +37,7 @@ from multi_script_editor.icons import icons
 from multi_script_editor.presenters.main_presenter import MainPresenter
 from multi_script_editor.style.links import links
 from multi_script_editor.vendor.help import get_help
-from multi_script_editor.vendor.Qt.QtCore import QEvent, QPoint, Qt, QTimer, Signal
+from multi_script_editor.vendor.Qt.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
 from multi_script_editor.vendor.Qt.QtGui import QColor, QFont, QIcon, QKeySequence, QPalette, QTextCursor
 from multi_script_editor.vendor.Qt.QtWidgets import (
     QAction,
@@ -55,6 +55,7 @@ from multi_script_editor.vendor.Qt.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QShortcut,
     QSplitter,
     QToolTip,
     QVBoxLayout,
@@ -145,12 +146,7 @@ class scriptEditorClass(QMainWindow):
             'self_context': managers.context,
         }
         if self._isolated:
-            for key, value in defaults.items():
-                self.namespace.setdefault(key, value)
-            for attr in ('_recent_files_sc', '_open_tabs_sc'):
-                shortcut = getattr(self, attr, None)
-                if shortcut is not None:
-                    shortcut.setEnabled(False)
+            self.namespace.update(defaults)
         else:
             self.updateNamespace(defaults)
 
@@ -199,15 +195,17 @@ class scriptEditorClass(QMainWindow):
         self._exec_manager = ExecutionManager()
         self.appContextMenu()
         self._presenter = MainPresenter(self, self._exec_manager)
-        self.fillSessionsMenu()
-        self.fillSnippetsMenu()
+        if not self._isolated:
+            self.fillSessionsMenu()
+            self.fillSnippetsMenu()
         if self._isolated:
             self.tab.addNewTab('startup_script.py', '')
         else:
             self.loadSession()
         if self.tab.count() > 0 and not self.compact:
             QTimer.singleShot(100, self._focus_initial_tab)
-        self.fillThemeMenu()
+        if not self._isolated:
+            self.fillThemeMenu()
         current_theme = self._current_settings.get('theme', 'Multi Script Editor')
         self._initializing_theme = False
         self.applyTheme(current_theme)
@@ -218,9 +216,88 @@ class scriptEditorClass(QMainWindow):
         self.updateStatusBarInfo()
         self.tab.currentChanged.connect(self.applyCompactLayout)
         self.applyCompactLayout()
+        if self._isolated:
+            self._configure_isolated_shortcuts()
         self._startup_in_progress = False
         if hasattr(self, 'tab') and hasattr(self.tab, '_install_app_event_filter'):
             self.tab._install_app_event_filter()
+
+    def _configure_isolated_shortcuts(self):
+        """Restrict isolated embedded editors to local editing shortcuts only."""
+        for attr in ('_recent_files_sc', '_open_tabs_sc'):
+            shortcut = getattr(self, attr, None)
+            if shortcut is not None:
+                shortcut.setEnabled(False)
+                shortcut.setKey(QKeySequence())
+
+        if hasattr(self, 'tab'):
+            for shortcut in self.tab.findChildren(QShortcut):
+                shortcut.setEnabled(False)
+                shortcut.setKey(QKeySequence())
+            if getattr(self.tab, 'new_tab_button', None) is not None:
+                self.tab.new_tab_button.setShortcut(QKeySequence())
+
+        disabled_action_attrs = (
+            'execAll_act',
+            'execLine_act',
+            'execSel_act',
+            'clearHistory_act',
+            'clear_exec_act',
+            'dir_act',
+            'help_act',
+            'print_act',
+            'type_act',
+            'clipboardManager_act',
+            'load_act',
+            'save_act',
+            'saveAs_act',
+            'saveSeccion_act',
+            'saveOutputAs_act',
+            'saveOutputToTab_act',
+            'closeAllTabs_act',
+            'diffTool_act',
+            'quit_act',
+            'compactMode_act',
+            'toggleMenus_act',
+            'toggleEditorToolbar_act',
+            'showOutput_act',
+            'outputBottom_act',
+            'perTabOutput_act',
+            'showExecutionNavigation_act',
+            'recordExecutionTime_act',
+            'showExplorer_act',
+            'showOutline_act',
+            'showBreadcrumbs_act',
+            'always_ontop_act',
+            'highDpiScaling_act',
+            'commandPalette_act',
+            'gitAction_act',
+            'shortcuts_act',
+            'editTheme_act',
+            'startupScript_act',
+            'set_font_act',
+            'settingsFile_act',
+            'manageSnippet_act',
+            'quick_help_act',
+            'versionControl_act',
+            'out_wordWrap_act',
+        )
+        for attr in disabled_action_attrs:
+            act = getattr(self, attr, None)
+            if act is not None:
+                act.setEnabled(False)
+                act.setShortcuts([])
+                act.setProperty('activeContextualShortcuts', [])
+
+        existing_actions = set(self.actions())
+        for act in self.findChildren(QAction):
+            if not act.isEnabled() or not act.shortcuts():
+                continue
+            if act.shortcutContext() in (Qt.WindowShortcut, Qt.ApplicationShortcut):
+                act.setShortcutContext(Qt.WidgetWithChildrenShortcut)
+                if act not in existing_actions:
+                    self.addAction(act)
+                    existing_actions.add(act)
 
     @property
     def out(self):
@@ -268,6 +345,7 @@ class scriptEditorClass(QMainWindow):
             theme=theme_name,
             settings_dir=self.settings_dir,
             stop_button=self.stop_button,
+            isolated=getattr(self, '_isolated', False),
         )
         output.applyHightLighter(theme_name, qss=qss, colors=colors)
         if qss:
@@ -548,7 +626,8 @@ class scriptEditorClass(QMainWindow):
 
             self.lbl_lang.setText(lang)
 
-            can_execute = (lang == 'Python')
+            is_isolated = getattr(self, '_isolated', False)
+            can_execute = (lang == 'Python') and not is_isolated
             for act in (
                 self.execAll_act,
                 self.execLine_act,
@@ -560,7 +639,7 @@ class scriptEditorClass(QMainWindow):
 
             has_file_path = bool(
                 file_path and os.path.exists(file_path)
-            )
+            ) and not is_isolated
             if hasattr(self, 'diffTool_act'):
                 self.diffTool_act.setEnabled(has_file_path)
 
@@ -768,6 +847,21 @@ class scriptEditorClass(QMainWindow):
         editors_splitter.addWidget(file_section)
         layout.addWidget(editors_splitter, 1)
 
+        def _current_inline_code():
+            return inline_editor.tab.current()
+
+        def _current_file_code():
+            return file_editor.tab.current()
+
+        loaded_file_path = None
+        loaded_file_text = ''
+        loaded_file_lossy = False
+        file_buffer_dirty = False
+        suppress_dirty_tracking = False
+
+        def _has_unsaved_file_edits():
+            return file_buffer_dirty
+
         def choose_file():
             path, _ = QFileDialog.getOpenFileName(
                 dialog,
@@ -776,7 +870,23 @@ class scriptEditorClass(QMainWindow):
                 'Python files (*.py *.pyw);;All files (*.*)',
             )
             if path:
-                file_path.setText(path)
+                if _has_unsaved_file_edits() and path != loaded_file_path:
+                    msg_box = QMessageBox(dialog)
+                    msg_box.setWindowTitle('Discard unsaved edits')
+                    msg_box.setText(
+                        'Discard unsaved edits in the file script editor and load:\n\n{0}'.format(path)
+                    )
+                    msg_box.setIcon(QMessageBox.Question)
+                    msg_box.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
+                    msg_box.setDefaultButton(QMessageBox.Cancel)
+                    self._apply_dialog_font(msg_box, self.menubar.font())
+                    reply = msg_box.exec() if hasattr(msg_box, 'exec') else msg_box.exec_()
+                    if reply != QMessageBox.Ok:
+                        return
+                    file_path.setText(path)
+                    load_file_editor(force=True)
+                else:
+                    file_path.setText(path)
 
         browse.clicked.connect(choose_file)
 
@@ -826,6 +936,30 @@ class scriptEditorClass(QMainWindow):
         file_code.setStatusTip('Configured file startup script')
         file_section_layout.insertWidget(file_editor_index, file_editor, 1)
 
+        def _on_file_code_changed():
+            nonlocal file_buffer_dirty
+            if suppress_dirty_tracking:
+                return
+            text = _current_file_code().toPlainText()
+            if loaded_file_path is not None:
+                file_buffer_dirty = text != loaded_file_text
+            else:
+                file_buffer_dirty = bool(text)
+
+        def _set_file_code_text(text):
+            nonlocal file_buffer_dirty, suppress_dirty_tracking
+            code_edit = _current_file_code()
+            suppress_dirty_tracking = True
+            try:
+                code_edit.setPlainText(text)
+                code_edit.document().clearUndoRedoStacks()
+                code_edit.document().setModified(False)
+                file_buffer_dirty = False
+            finally:
+                suppress_dirty_tracking = False
+
+        file_code.textChanged.connect(_on_file_code_changed)
+
         dialog._startup_script_editor = inline_editor
         dialog._startup_script_file_editor = file_editor
         dialog._startup_script_editor_label = inline_label
@@ -834,53 +968,59 @@ class scriptEditorClass(QMainWindow):
         dialog._startup_script_file_section = file_section
         dialog._startup_script_splitter = editors_splitter
 
-        loaded_file_path = None
-        loaded_file_text = ''
-
-        def load_file_editor():
-            nonlocal loaded_file_path, loaded_file_text
+        def load_file_editor(force=False):
+            nonlocal loaded_file_path, loaded_file_text, loaded_file_lossy
+            code_edit = _current_file_code()
             path = file_path.text().strip()
+            has_unsaved_edits = _has_unsaved_file_edits()
             if not path:
-                file_code.setPlainText('')
-                file_code.setReadOnly(True)
-                file_code.setPlaceholderText('Select or enter a Python file path to edit its code')
-                loaded_file_path = None
-                loaded_file_text = ''
-                file_code.document().clearUndoRedoStacks()
-                file_code.document().setModified(False)
+                code_edit.setReadOnly(True)
+                code_edit.setPlaceholderText('Select or enter a Python file path to edit its code')
+                if force or not has_unsaved_edits:
+                    _set_file_code_text('')
+                    loaded_file_path = None
+                    loaded_file_text = ''
+                    loaded_file_lossy = False
             elif os.path.isdir(path):
-                file_code.setPlainText('')
-                file_code.setReadOnly(True)
-                file_code.setPlaceholderText('Path is a directory; enter a Python file path')
-                loaded_file_path = None
-                loaded_file_text = ''
-                file_code.document().clearUndoRedoStacks()
-                file_code.document().setModified(False)
+                code_edit.setReadOnly(True)
+                code_edit.setPlaceholderText('Path is a directory; enter a Python file path')
+                if force or not has_unsaved_edits:
+                    _set_file_code_text('')
+                    loaded_file_path = None
+                    loaded_file_text = ''
+                    loaded_file_lossy = False
             elif os.path.isfile(path):
+                if path == loaded_file_path and not force:
+                    code_edit.setReadOnly(False)
+                    code_edit.setPlaceholderText('Python code in startup script file')
+                    return
+                if has_unsaved_edits and not force:
+                    code_edit.setReadOnly(False)
+                    return
                 try:
-                    content = read_file_text(path) or ''
-                    file_code.setPlainText(content)
-                    file_code.setReadOnly(False)
-                    file_code.setPlaceholderText('Python code in startup script file')
+                    content, used_replacement = read_file_text_with_info(path)
+                    content = content or ''
+                    _set_file_code_text(content)
+                    code_edit.setReadOnly(False)
+                    code_edit.setPlaceholderText('Python code in startup script file')
                     loaded_file_path = path
                     loaded_file_text = content
+                    loaded_file_lossy = used_replacement
                 except Exception:
-                    file_code.setPlainText('')
-                    file_code.setReadOnly(True)
-                    file_code.setPlaceholderText('Unable to read startup script file')
+                    _set_file_code_text('')
+                    code_edit.setReadOnly(True)
+                    code_edit.setPlaceholderText('Unable to read startup script file')
                     loaded_file_path = None
                     loaded_file_text = ''
-                file_code.document().clearUndoRedoStacks()
-                file_code.document().setModified(False)
+                    loaded_file_lossy = False
             else:
-                if loaded_file_path is not None:
-                    file_code.setPlainText('')
-                    file_code.document().clearUndoRedoStacks()
-                    file_code.document().setModified(False)
+                if loaded_file_path is not None and (force or not has_unsaved_edits):
+                    _set_file_code_text('')
                     loaded_file_path = None
                     loaded_file_text = ''
-                file_code.setReadOnly(False)
-                file_code.setPlaceholderText('New file — will be created when saved')
+                    loaded_file_lossy = False
+                code_edit.setReadOnly(False)
+                code_edit.setPlaceholderText('New file — will be created when saved')
 
         def update_mode():
             selected_mode = mode.currentData()
@@ -894,66 +1034,165 @@ class scriptEditorClass(QMainWindow):
                 load_file_editor()
 
         def save_and_accept():
-            nonlocal loaded_file_path, loaded_file_text
+            nonlocal loaded_file_path, loaded_file_text, loaded_file_lossy, file_buffer_dirty
             selected_mode = mode.currentData()
             target_path = file_path.text().strip()
+            is_enabled = enabled.isChecked()
+            current_file_text = _current_file_code().toPlainText()
             if selected_mode in ('file', 'inline_and_file') and target_path:
                 if os.path.isdir(target_path):
-                    msg_box = QMessageBox(dialog)
-                    msg_box.setWindowTitle('Invalid startup script')
-                    msg_box.setText('The selected path is a directory:\n\n{0}'.format(target_path))
-                    msg_box.setIcon(QMessageBox.Warning)
-                    msg_box.setStandardButtons(QMessageBox.Ok)
-                    self._apply_dialog_font(msg_box, self.menubar.font())
-                    msg_box.exec() if hasattr(msg_box, 'exec') else msg_box.exec_()
-                    return
-                if not os.path.exists(target_path):
-                    msg_box = QMessageBox(dialog)
-                    msg_box.setWindowTitle('Create startup script')
-                    msg_box.setText(
-                        'The file does not exist:\n\n{0}\n\nDo you want to create it?'.format(target_path)
-                    )
-                    msg_box.setIcon(QMessageBox.Question)
-                    msg_box.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
-                    msg_box.setDefaultButton(QMessageBox.Ok)
-                    self._apply_dialog_font(msg_box, self.menubar.font())
-                    reply = msg_box.exec() if hasattr(msg_box, 'exec') else msg_box.exec_()
-                    if reply != QMessageBox.Ok:
+                    if is_enabled:
+                        msg_box = QMessageBox(dialog)
+                        msg_box.setWindowTitle('Invalid startup script')
+                        msg_box.setText('The selected path is a directory:\n\n{0}'.format(target_path))
+                        msg_box.setIcon(QMessageBox.Warning)
+                        msg_box.setStandardButtons(QMessageBox.Ok)
+                        self._apply_dialog_font(msg_box, self.menubar.font())
+                        msg_box.exec() if hasattr(msg_box, 'exec') else msg_box.exec_()
                         return
-                    try:
-                        parent_dir = os.path.dirname(target_path)
-                        if parent_dir:
-                            os.makedirs(parent_dir, exist_ok=True)
-                        content = file_code.toPlainText()
-                        with open(target_path, 'w', encoding='utf-8') as handle:
-                            handle.write(content)
-                        loaded_file_path = target_path
-                        loaded_file_text = content
-                    except OSError as error:
-                        err_box = QMessageBox(dialog)
-                        err_box.setWindowTitle('Create startup script')
-                        err_box.setText(
-                            'Unable to create startup script file:\n\n{0}'.format(error)
+                elif not os.path.exists(target_path):
+                    if is_enabled or bool(current_file_text.strip()):
+                        msg_box = QMessageBox(dialog)
+                        msg_box.setWindowTitle('Create startup script')
+                        msg_box.setText(
+                            'The file does not exist:\n\n{0}\n\nDo you want to create it?'.format(target_path)
                         )
-                        err_box.setIcon(QMessageBox.Warning)
-                        err_box.setStandardButtons(QMessageBox.Ok)
-                        self._apply_dialog_font(err_box, self.menubar.font())
-                        err_box.exec() if hasattr(err_box, 'exec') else err_box.exec_()
-                        self.out.showMessage('>>> Unable to save startup script: {0}'.format(error))
-                        return
+                        msg_box.setIcon(QMessageBox.Question)
+                        msg_box.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
+                        msg_box.setDefaultButton(QMessageBox.Ok)
+                        self._apply_dialog_font(msg_box, self.menubar.font())
+                        reply = msg_box.exec() if hasattr(msg_box, 'exec') else msg_box.exec_()
+                        if reply != QMessageBox.Ok:
+                            return
+                        try:
+                            parent_dir = os.path.dirname(target_path)
+                            if parent_dir:
+                                os.makedirs(parent_dir, exist_ok=True)
+                            with open(target_path, 'w', encoding='utf-8') as handle:
+                                handle.write(current_file_text)
+                            loaded_file_path = target_path
+                            loaded_file_text = current_file_text
+                            loaded_file_lossy = False
+                            file_buffer_dirty = False
+                        except OSError as error:
+                            err_box = QMessageBox(dialog)
+                            err_box.setWindowTitle('Create startup script')
+                            err_box.setText(
+                                'Unable to create startup script file:\n\n{0}'.format(error)
+                            )
+                            err_box.setIcon(QMessageBox.Warning)
+                            err_box.setStandardButtons(QMessageBox.Ok)
+                            self._apply_dialog_font(err_box, self.menubar.font())
+                            err_box.exec() if hasattr(err_box, 'exec') else err_box.exec_()
+                            self.out.showMessage('>>> Unable to save startup script: {0}'.format(error))
+                            return
+                elif os.path.isfile(target_path):
+                    if loaded_file_path and target_path == loaded_file_path:
+                        if current_file_text != loaded_file_text:
+                            if loaded_file_lossy:
+                                warn_box = QMessageBox(dialog)
+                                warn_box.setWindowTitle('Save startup script')
+                                warn_box.setText(
+                                    'This file contains non-UTF-8 characters that were decoded with '
+                                    'replacement characters.\n\n'
+                                    'Saving will overwrite the file as UTF-8:\n\n{0}'.format(target_path)
+                                )
+                                warn_box.setIcon(QMessageBox.Warning)
+                                warn_box.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
+                                warn_box.setDefaultButton(QMessageBox.Cancel)
+                                self._apply_dialog_font(warn_box, self.menubar.font())
+                                reply = warn_box.exec() if hasattr(warn_box, 'exec') else warn_box.exec_()
+                                if reply != QMessageBox.Ok:
+                                    return
+                            try:
+                                with open(target_path, 'w', encoding='utf-8') as handle:
+                                    handle.write(current_file_text)
+                                loaded_file_text = current_file_text
+                                loaded_file_lossy = False
+                                file_buffer_dirty = False
+                            except OSError as error:
+                                err_box = QMessageBox(dialog)
+                                err_box.setWindowTitle('Save startup script')
+                                err_box.setText(
+                                    'Unable to save startup script file:\n\n{0}'.format(error)
+                                )
+                                err_box.setIcon(QMessageBox.Warning)
+                                err_box.setStandardButtons(QMessageBox.Ok)
+                                self._apply_dialog_font(err_box, self.menubar.font())
+                                err_box.exec() if hasattr(err_box, 'exec') else err_box.exec_()
+                                self.out.showMessage('>>> Unable to save startup script: {0}'.format(error))
+                                return
+                    elif file_buffer_dirty:
+                        try:
+                            disk_text, disk_lossy = read_file_text_with_info(target_path)
+                        except Exception:
+                            disk_text, disk_lossy = None, False
+                        if disk_text is None or current_file_text != disk_text:
+                            warn_box = QMessageBox(dialog)
+                            warn_box.setWindowTitle('Save startup script')
+                            extra_note = (
+                                '\n\nThe existing file contains non-UTF-8 characters; saving will overwrite it as UTF-8.'
+                                if disk_lossy
+                                else ''
+                            )
+                            warn_box.setText(
+                                'Overwrite existing startup script file with your unsaved edits?\n\n{0}{1}'.format(
+                                    target_path,
+                                    extra_note,
+                                )
+                            )
+                            warn_box.setIcon(QMessageBox.Warning)
+                            warn_box.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
+                            warn_box.setDefaultButton(QMessageBox.Cancel)
+                            self._apply_dialog_font(warn_box, self.menubar.font())
+                            reply = warn_box.exec() if hasattr(warn_box, 'exec') else warn_box.exec_()
+                            if reply != QMessageBox.Ok:
+                                return
+                            try:
+                                with open(target_path, 'w', encoding='utf-8') as handle:
+                                    handle.write(current_file_text)
+                                loaded_file_path = target_path
+                                loaded_file_text = current_file_text
+                                loaded_file_lossy = False
+                                file_buffer_dirty = False
+                            except OSError as error:
+                                err_box = QMessageBox(dialog)
+                                err_box.setWindowTitle('Save startup script')
+                                err_box.setText(
+                                    'Unable to save startup script file:\n\n{0}'.format(error)
+                                )
+                                err_box.setIcon(QMessageBox.Warning)
+                                err_box.setStandardButtons(QMessageBox.Ok)
+                                self._apply_dialog_font(err_box, self.menubar.font())
+                                err_box.exec() if hasattr(err_box, 'exec') else err_box.exec_()
+                                self.out.showMessage('>>> Unable to save startup script: {0}'.format(error))
+                                return
             dialog.accept()
 
         save.clicked.connect(save_and_accept)
         mode.currentIndexChanged.connect(update_mode)
         file_path.textChanged.connect(lambda _text: load_file_editor())
-        load_file_editor()
+        load_file_editor(force=True)
         update_mode()
 
-        initial_size = [dialog.width(), dialog.height()]
+        initial_size = [[dialog.width(), dialog.height()]]
+
+        class _InitialSizeTracker(QObject):
+            def __init__(self, parent_dialog):
+                super(_InitialSizeTracker, self).__init__(parent_dialog)
+                self._captured = False
+
+            def eventFilter(self, obj, event):
+                if not self._captured and obj is dialog and event.type() == QEvent.Show:
+                    self._captured = True
+                    initial_size[0] = [dialog.width(), dialog.height()]
+                return False
+
+        dialog._initial_size_tracker = _InitialSizeTracker(dialog)
+        dialog.installEventFilter(dialog._initial_size_tracker)
         try:
             result = dialog.exec() if hasattr(dialog, 'exec') else dialog.exec_()
-            inline_text = inline_code.toPlainText()
-            file_text = file_code.toPlainText()
+            inline_text = _current_inline_code().toPlainText()
             new_size = [dialog.width(), dialog.height()]
         finally:
             inline_editor.close()
@@ -961,7 +1200,7 @@ class scriptEditorClass(QMainWindow):
             file_editor.close()
             file_editor.deleteLater()
 
-        size_changed = new_size != initial_size
+        size_changed = new_size != initial_size[0]
         if size_changed:
             settings['startup_script_dialog_size'] = new_size
 
@@ -978,18 +1217,6 @@ class scriptEditorClass(QMainWindow):
         settings['startup_script_code'] = inline_text
         settings['startup_script_dialog_size'] = new_size
         self.saveSettings()
-
-        if (
-            selected_mode in ('file', 'inline_and_file')
-            and loaded_file_path
-            and saved_path == loaded_file_path
-            and file_text != loaded_file_text
-        ):
-            try:
-                with open(saved_path, 'w', encoding='utf-8') as handle:
-                    handle.write(file_text)
-            except OSError as error:
-                self.out.showMessage('>>> Unable to save startup script: {0}'.format(error))
 
     def _read_startup_script_file(self):
         path = self._current_settings.get('startup_script_path', '')
@@ -1331,7 +1558,7 @@ class scriptEditorClass(QMainWindow):
             self.set_font_act.setEnabled(False)
             self.set_font_act.setText("Choose Font (from theme)")
         else:
-            self.set_font_act.setEnabled(True)
+            self.set_font_act.setEnabled(not getattr(self, '_isolated', False))
             self.set_font_act.setText("Choose Font...")
 
         if font_data:
@@ -1457,7 +1684,7 @@ class scriptEditorClass(QMainWindow):
         s = self._current_settings
         theme_changed = s.get('theme') != name
         s['theme'] = name
-        if theme_changed or not getattr(self, '_startup_in_progress', False):
+        if (theme_changed or not getattr(self, '_startup_in_progress', False)) and not getattr(self, '_isolated', False):
             self.save_settings_requested.emit(s)
 
         for i in range(self.tab.count()):
@@ -1958,6 +2185,8 @@ class scriptEditorClass(QMainWindow):
             self.tab.addNewTab()
 
     def executeAll(self):
+        if getattr(self, '_isolated', False):
+            return
         if hasattr(self, 'execAll_act') and not self.execAll_act.isEnabled():
             return
         allText = self.tab.getCurrentText()
@@ -1967,6 +2196,8 @@ class scriptEditorClass(QMainWindow):
             self.execute_command_requested.emit(allText.strip(), self.clear_exec_act.isChecked())
 
     def executeLine(self):
+        if getattr(self, '_isolated', False):
+            return
         if hasattr(self, 'execLine_act') and not self.execLine_act.isEnabled():
             return
         text = self.tab.getCurrentLine()
@@ -1976,6 +2207,8 @@ class scriptEditorClass(QMainWindow):
             self.execute_command_requested.emit(text, self.clear_exec_act.isChecked())
 
     def executeSelected(self):
+        if getattr(self, '_isolated', False):
+            return
         if hasattr(self, 'execSel_act') and not self.execSel_act.isEnabled():
             return
         text = self.tab.getCurrentSelectedText()
@@ -2435,7 +2668,8 @@ class scriptEditorClass(QMainWindow):
         recent.insert(0, path)
         recent = recent[:20]
         data['recent_files'] = recent
-        self.save_settings_requested.emit(data)
+        if not getattr(self, '_isolated', False):
+            self.save_settings_requested.emit(data)
         self.updateRecentFilesMenu()
 
     def updateRecentFilesMenu(self):
@@ -2478,7 +2712,8 @@ class scriptEditorClass(QMainWindow):
         if reply == QMessageBox.Yes:
             data = self._current_settings
             data['recent_files'] = []
-            self.save_settings_requested.emit(data)
+            if not getattr(self, '_isolated', False):
+                self.save_settings_requested.emit(data)
             self.updateRecentFilesMenu()
 
     def openRecentFile(self, path):

@@ -35,7 +35,7 @@ class ClipboardManager(object):
         if cls._initialized:
             return
         try:
-            model = ClipboardModel(settings_dir=cls._settings_dir)
+            model = ClipboardModel(settings_dir=cls._settings_dir, read_only=True)
             data = model.read_settings()
             cls._history = data.get('history', [])
         except Exception:
@@ -85,7 +85,7 @@ class ClipboardManager(object):
 class ClipboardWidget(SearchPopupWidget):
     textSelected = Signal(str)
 
-    def __init__(self, history, parent=None, center_widget=None, qss=None, font=None, colors=None):
+    def __init__(self, history, parent=None, center_widget=None, qss=None, font=None, colors=None, manager=None):
         """
         Constructor for ClipboardWidget.
         history: list of strings containing previously copied texts.
@@ -94,6 +94,7 @@ class ClipboardWidget(SearchPopupWidget):
             parent, center_widget, qss, font, colors, placeholder_text="Search clipboard history..."
         )
         self.history = history
+        self._manager = manager or ClipboardManager
         self.allow_delete = True
 
         self.list_widget.setItemDelegate(HtmlDelegate(self.list_widget))
@@ -171,7 +172,7 @@ class ClipboardWidget(SearchPopupWidget):
                 if text in self.history:
                     self.history.remove(text)
                 # Persist to disk
-                ClipboardManager.save_history()
+                self._manager.save_history()
 
                 # Remove from QListWidget
                 row = self.list_widget.row(item)

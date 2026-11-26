@@ -218,6 +218,7 @@ class ScriptEditorUIBuilder:
         editor.shared_out = outputWidget.outputClass(
             settings_dir=editor.settings_dir,
             stop_button=editor.stop_button,
+            isolated=getattr(editor, '_isolated', False),
         )
         editor.shared_out.set_scope(
             'Shared',

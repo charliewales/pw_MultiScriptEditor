@@ -35,15 +35,22 @@ def get_session_editor_state(edit, loaded_text):
 
 
 class SessionModel(object):
-    def __init__(self, settings_dir=None):
-        user_pref_folder = SettingsModel(settings_dir=settings_dir)._get_user_pref_folder()
+    def __init__(self, settings_dir=None, *, read_only=False):
+        self.read_only = read_only
+        if settings_dir is None and not read_only:
+            settings_model = SettingsModel()
+        elif read_only:
+            settings_model = SettingsModel(settings_dir=settings_dir, read_only=True)
+        else:
+            settings_model = SettingsModel(settings_dir=settings_dir)
+        user_pref_folder = settings_model._get_user_pref_folder()
         self.path = os.path.normpath(os.path.join(user_pref_folder, sessionFilename))
         self._backup_path = os.path.normpath(
             os.path.join(user_pref_folder, backupFilename)
         )
         self._sessions_folder = os.path.join(user_pref_folder, 'mse_sessions')
         self._session_snapshot = []
-        if not os.path.exists(self.path):
+        if not self.read_only and not os.path.exists(self.path):
             self._write_json(self.path, [])
 
     def _read_json(self, path, fallback=None):
@@ -61,6 +68,10 @@ class SessionModel(object):
         return path
 
     def readSession(self):
+        if self.read_only:
+            session = self._normalize_session_tabs(self._read_json(self.path))
+            self._session_snapshot = deepcopy(session)
+            return session
         with locked_json(self.path):
             raw = self._read_json(self.path)
             session = self._normalize_session_tabs(raw)
@@ -70,10 +81,14 @@ class SessionModel(object):
         return session
 
     def getSessionTabNames(self):
+        if self.read_only:
+            return [tab.get('name', '') for tab in self._read_json(self.path)]
         with locked_json(self.path):
             return [tab.get('name', '') for tab in self._read_json(self.path)]
 
     def writeSession(self, data):
+        if self.read_only:
+            raise OSError('Session model is read-only')
         local = self._with_session_ids(data)
         with locked_json(self.path):
             remote = self._normalize_session_tabs(self._read_json(self.path))
@@ -147,6 +162,8 @@ class SessionModel(object):
         return self._backup_path
 
     def writeBackup(self, data):
+        if self.read_only:
+            raise OSError('Session model is read-only')
         path = self.getBackupPath()
         return self._write_json(path, data)
 
@@ -157,6 +174,8 @@ class SessionModel(object):
         return os.path.exists(self.getBackupPath())
 
     def removeBackup(self):
+        if self.read_only:
+            raise OSError('Session model is read-only')
         path = self.getBackupPath()
         if os.path.exists(path):
             try:
@@ -167,7 +186,7 @@ class SessionModel(object):
     # NAMED SESSIONS METHODS
     def getSessionsFolder(self):
         folder = self._sessions_folder
-        if not os.path.exists(folder):
+        if not self.read_only and not os.path.exists(folder):
             try:
                 os.makedirs(folder)
             except OSError:
@@ -185,6 +204,8 @@ class SessionModel(object):
         return []
 
     def writeNamedSession(self, name, data):
+        if self.read_only:
+            raise OSError('Session model is read-only')
         folder = self.getSessionsFolder()
         path = os.path.join(folder, "{0}.json".format(name))
         return self._write_json(path, data)
@@ -195,6 +216,8 @@ class SessionModel(object):
         return self._read_json(path)
 
     def deleteNamedSession(self, name):
+        if self.read_only:
+            raise OSError('Session model is read-only')
         folder = self.getSessionsFolder()
         path = os.path.join(folder, "{0}.json".format(name))
         if os.path.exists(path):

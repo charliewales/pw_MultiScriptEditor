@@ -24,6 +24,18 @@ def settings_directory(owner=None):
     return os.path.abspath(os.path.expanduser(directory)) if directory else None
 
 
+def _is_isolated_owner(owner=None):
+    while owner is not None:
+        if getattr(owner, '_isolated', False):
+            return True
+        parent = getattr(owner, 'p', None)
+        if parent is None:
+            getter = getattr(owner, 'parent', None)
+            parent = getter() if callable(getter) else None
+        owner = parent
+    return False
+
+
 class SettingsModel:
     settings_filename = 'pw_scriptEditor_pref.json'
     _cached_settings = None
@@ -33,6 +45,8 @@ class SettingsModel:
     create_if_missing = True
 
     def __init__(self, settings_dir=None, owner=None, *, read_only=False):
+        if not read_only and _is_isolated_owner(owner):
+            read_only = True
         self.read_only = read_only
         if read_only:
             self.create_if_missing = False
@@ -202,7 +216,8 @@ class SettingsModel:
             self._base_settings = deepcopy(cached)
             return cached
         data = self.read_settings_from_disk()
-        self._set_cache(data)
+        if not self.read_only or os.path.exists(self.path):
+            self._set_cache(data)
         self._base_settings = deepcopy(data)
         return data
 
@@ -298,6 +313,8 @@ class FileStateModel(SettingsModel):
     create_if_missing = False
 
     def migrate_file_state(self, path, bookmarks, folds):
+        if self.read_only:
+            return
         key = os.path.normcase(os.path.abspath(os.fspath(path)))
         with locked_json(self.path):
             data = self.read_settings_from_disk()
@@ -312,6 +329,8 @@ class FileStateModel(SettingsModel):
         return state
 
     def write_file_state(self, path, bookmarks, folds):
+        if self.read_only:
+            return
         key = os.path.normcase(os.path.abspath(os.fspath(path)))
         with locked_json(self.path):
             data = self.read_settings_from_disk()
@@ -325,6 +344,7 @@ class FileStateModel(SettingsModel):
 class ThemesModel(SettingsModel):
     settings_filename = 'pw_scriptEditor_themes.json'
     _cached_settings = None
+    create_if_missing = False
 
     def read_settings(self):
         if self._get_cache() is not None:
@@ -337,12 +357,13 @@ class ThemesModel(SettingsModel):
             return self._get_cache()
 
         # Migration from pw_scriptEditor_pref.json
-        pref_model = SettingsModel(settings_dir=self.settings_dir)
+        pref_model = SettingsModel(settings_dir=self.settings_dir, read_only=self.read_only)
         pref_settings = pref_model.read_settings()
         if 'colors' in pref_settings:
             data = {'colors': pref_settings['colors']}
-            self.write_settings(data)
-            self._set_cache(data)
+            if not self.read_only:
+                self.write_settings(data)
+                self._set_cache(data)
             return data
             
         return self.get_defaults()
