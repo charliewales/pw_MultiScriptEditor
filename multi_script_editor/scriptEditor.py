@@ -55,6 +55,7 @@ from multi_script_editor.vendor.Qt.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QSplitter,
     QToolTip,
     QVBoxLayout,
     QWidget,
@@ -742,11 +743,30 @@ class scriptEditorClass(QMainWindow):
         browse.setStatusTip('Choose a startup script file')
         file_layout.addWidget(file_path)
         file_layout.addWidget(browse)
-        layout.addWidget(QLabel('File script:', dialog))
+        layout.addWidget(QLabel('File script path:', dialog))
         layout.addLayout(file_layout)
 
-        layout.addWidget(QLabel('Inline script:', dialog))
-        inline_editor_index = layout.count()
+        editors_splitter = QSplitter(Qt.Vertical, dialog)
+        editors_splitter.setChildrenCollapsible(False)
+        editors_splitter.setHandleWidth(3)
+
+        inline_section = QWidget(editors_splitter)
+        inline_section_layout = QVBoxLayout(inline_section)
+        inline_section_layout.setContentsMargins(0, 0, 0, 0)
+        inline_label = QLabel('Inline script:', inline_section)
+        inline_section_layout.addWidget(inline_label)
+        inline_editor_index = inline_section_layout.count()
+
+        file_section = QWidget(editors_splitter)
+        file_section_layout = QVBoxLayout(file_section)
+        file_section_layout.setContentsMargins(0, 0, 0, 0)
+        file_label = QLabel('File script:', file_section)
+        file_section_layout.addWidget(file_label)
+        file_editor_index = file_section_layout.count()
+
+        editors_splitter.addWidget(inline_section)
+        editors_splitter.addWidget(file_section)
+        layout.addWidget(editors_splitter, 1)
 
         def choose_file():
             path, _ = QFileDialog.getOpenFileName(
@@ -772,31 +792,95 @@ class scriptEditorClass(QMainWindow):
         buttons.addWidget(save)
         layout.addLayout(buttons)
         cancel.clicked.connect(dialog.reject)
-        save.clicked.connect(dialog.accept)
 
-        # Apply the UI font before inserting the embedded editor so its monospace code font stays intact.
+        # Apply the UI font before inserting embedded editors so their monospace code fonts stay intact.
         self._apply_dialog_font(dialog, self.menubar.font())
 
-        inline_editor = create_editor_instance(
-            parent=dialog,
-            settings_dir=self.settings_dir,
-            compact=True,
-            isolated=True,
-        )
-        inline_editor.setWindowFlags(Qt.Widget)
-        inline_editor.setMinimumHeight(200)
-        inline_editor.setStatusTip('Configured inline startup script')
         parent_theme = self._current_settings.get('theme', 'Multi Script Editor')
-        if inline_editor._current_settings.get('theme') != parent_theme:
-            inline_editor.applyTheme(parent_theme)
+
+        def _make_compact_editor(parent, status_tip):
+            editor = create_editor_instance(
+                parent=parent,
+                settings_dir=self.settings_dir,
+                compact=True,
+                isolated=True,
+            )
+            editor.setWindowFlags(Qt.Widget)
+            editor.setMinimumHeight(140)
+            editor.setStatusTip(status_tip)
+            if editor._current_settings.get('theme') != parent_theme:
+                editor.applyTheme(parent_theme)
+            return editor
+
+        inline_editor = _make_compact_editor(inline_section, 'Configured inline startup script')
         inline_code = inline_editor.tab.current()
         inline_code.setPlainText(settings.get('startup_script_code', ''))
         inline_code.setPlaceholderText('Python code to run at startup')
         inline_code.setStatusTip('Configured inline startup script')
         inline_code.document().clearUndoRedoStacks()
         inline_code.document().setModified(False)
-        layout.insertWidget(inline_editor_index, inline_editor, 1)
+        inline_section_layout.insertWidget(inline_editor_index, inline_editor, 1)
+
+        file_editor = _make_compact_editor(file_section, 'Configured file startup script')
+        file_code = file_editor.tab.current()
+        file_code.setStatusTip('Configured file startup script')
+        file_section_layout.insertWidget(file_editor_index, file_editor, 1)
+
         dialog._startup_script_editor = inline_editor
+        dialog._startup_script_file_editor = file_editor
+        dialog._startup_script_editor_label = inline_label
+        dialog._startup_script_file_label = file_label
+        dialog._startup_script_inline_section = inline_section
+        dialog._startup_script_file_section = file_section
+        dialog._startup_script_splitter = editors_splitter
+
+        loaded_file_path = None
+        loaded_file_text = ''
+
+        def load_file_editor():
+            nonlocal loaded_file_path, loaded_file_text
+            path = file_path.text().strip()
+            if not path:
+                file_code.setPlainText('')
+                file_code.setReadOnly(True)
+                file_code.setPlaceholderText('Select or enter a Python file path to edit its code')
+                loaded_file_path = None
+                loaded_file_text = ''
+                file_code.document().clearUndoRedoStacks()
+                file_code.document().setModified(False)
+            elif os.path.isdir(path):
+                file_code.setPlainText('')
+                file_code.setReadOnly(True)
+                file_code.setPlaceholderText('Path is a directory; enter a Python file path')
+                loaded_file_path = None
+                loaded_file_text = ''
+                file_code.document().clearUndoRedoStacks()
+                file_code.document().setModified(False)
+            elif os.path.isfile(path):
+                try:
+                    content = read_file_text(path) or ''
+                    file_code.setPlainText(content)
+                    file_code.setReadOnly(False)
+                    file_code.setPlaceholderText('Python code in startup script file')
+                    loaded_file_path = path
+                    loaded_file_text = content
+                except Exception:
+                    file_code.setPlainText('')
+                    file_code.setReadOnly(True)
+                    file_code.setPlaceholderText('Unable to read startup script file')
+                    loaded_file_path = None
+                    loaded_file_text = ''
+                file_code.document().clearUndoRedoStacks()
+                file_code.document().setModified(False)
+            else:
+                if loaded_file_path is not None:
+                    file_code.setPlainText('')
+                    file_code.document().clearUndoRedoStacks()
+                    file_code.document().setModified(False)
+                    loaded_file_path = None
+                    loaded_file_text = ''
+                file_code.setReadOnly(False)
+                file_code.setPlaceholderText('New file — will be created when saved')
 
         def update_mode():
             selected_mode = mode.currentData()
@@ -804,19 +888,78 @@ class scriptEditorClass(QMainWindow):
             uses_inline = selected_mode in ('inline', 'inline_and_file')
             file_path.setEnabled(uses_file)
             browse.setEnabled(uses_file)
-            inline_editor.setEnabled(uses_inline)
+            inline_section.setVisible(uses_inline)
+            file_section.setVisible(uses_file)
+            if uses_file and loaded_file_path != file_path.text().strip():
+                load_file_editor()
 
+        def save_and_accept():
+            nonlocal loaded_file_path, loaded_file_text
+            selected_mode = mode.currentData()
+            target_path = file_path.text().strip()
+            if selected_mode in ('file', 'inline_and_file') and target_path:
+                if os.path.isdir(target_path):
+                    msg_box = QMessageBox(dialog)
+                    msg_box.setWindowTitle('Invalid startup script')
+                    msg_box.setText('The selected path is a directory:\n\n{0}'.format(target_path))
+                    msg_box.setIcon(QMessageBox.Warning)
+                    msg_box.setStandardButtons(QMessageBox.Ok)
+                    self._apply_dialog_font(msg_box, self.menubar.font())
+                    msg_box.exec() if hasattr(msg_box, 'exec') else msg_box.exec_()
+                    return
+                if not os.path.exists(target_path):
+                    msg_box = QMessageBox(dialog)
+                    msg_box.setWindowTitle('Create startup script')
+                    msg_box.setText(
+                        'The file does not exist:\n\n{0}\n\nDo you want to create it?'.format(target_path)
+                    )
+                    msg_box.setIcon(QMessageBox.Question)
+                    msg_box.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
+                    msg_box.setDefaultButton(QMessageBox.Ok)
+                    self._apply_dialog_font(msg_box, self.menubar.font())
+                    reply = msg_box.exec() if hasattr(msg_box, 'exec') else msg_box.exec_()
+                    if reply != QMessageBox.Ok:
+                        return
+                    try:
+                        parent_dir = os.path.dirname(target_path)
+                        if parent_dir:
+                            os.makedirs(parent_dir, exist_ok=True)
+                        content = file_code.toPlainText()
+                        with open(target_path, 'w', encoding='utf-8') as handle:
+                            handle.write(content)
+                        loaded_file_path = target_path
+                        loaded_file_text = content
+                    except OSError as error:
+                        err_box = QMessageBox(dialog)
+                        err_box.setWindowTitle('Create startup script')
+                        err_box.setText(
+                            'Unable to create startup script file:\n\n{0}'.format(error)
+                        )
+                        err_box.setIcon(QMessageBox.Warning)
+                        err_box.setStandardButtons(QMessageBox.Ok)
+                        self._apply_dialog_font(err_box, self.menubar.font())
+                        err_box.exec() if hasattr(err_box, 'exec') else err_box.exec_()
+                        self.out.showMessage('>>> Unable to save startup script: {0}'.format(error))
+                        return
+            dialog.accept()
+
+        save.clicked.connect(save_and_accept)
         mode.currentIndexChanged.connect(update_mode)
+        file_path.textChanged.connect(lambda _text: load_file_editor())
+        load_file_editor()
         update_mode()
 
         initial_size = [dialog.width(), dialog.height()]
         try:
             result = dialog.exec() if hasattr(dialog, 'exec') else dialog.exec_()
             inline_text = inline_code.toPlainText()
+            file_text = file_code.toPlainText()
             new_size = [dialog.width(), dialog.height()]
         finally:
             inline_editor.close()
             inline_editor.deleteLater()
+            file_editor.close()
+            file_editor.deleteLater()
 
         size_changed = new_size != initial_size
         if size_changed:
@@ -827,12 +970,26 @@ class scriptEditorClass(QMainWindow):
                 self.saveSettings()
             return
 
+        selected_mode = mode.currentData()
+        saved_path = file_path.text().strip()
         settings['startup_script_enabled'] = enabled.isChecked()
-        settings['startup_script_mode'] = mode.currentData()
-        settings['startup_script_path'] = file_path.text().strip()
+        settings['startup_script_mode'] = selected_mode
+        settings['startup_script_path'] = saved_path
         settings['startup_script_code'] = inline_text
         settings['startup_script_dialog_size'] = new_size
         self.saveSettings()
+
+        if (
+            selected_mode in ('file', 'inline_and_file')
+            and loaded_file_path
+            and saved_path == loaded_file_path
+            and file_text != loaded_file_text
+        ):
+            try:
+                with open(saved_path, 'w', encoding='utf-8') as handle:
+                    handle.write(file_text)
+            except OSError as error:
+                self.out.showMessage('>>> Unable to save startup script: {0}'.format(error))
 
     def _read_startup_script_file(self):
         path = self._current_settings.get('startup_script_path', '')
