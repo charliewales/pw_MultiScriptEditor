@@ -66,12 +66,16 @@ class DccVersionHelpersTests(unittest.TestCase):
 class UnifiedFolderAndMigrationTests(unittest.TestCase):
     def setUp(self):
         SettingsModel._cached_settings = None
+        ThemesModel._cached_settings = None
+        ThemesModel._file_signatures.clear()
         SettingsModel._directory_caches.clear()
         SettingsModel._version_caches.clear()
         SettingsModel._migrated_dirs.clear()
 
     def tearDown(self):
         SettingsModel._cached_settings = None
+        ThemesModel._cached_settings = None
+        ThemesModel._file_signatures.clear()
         SettingsModel._directory_caches.clear()
         SettingsModel._version_caches.clear()
         SettingsModel._migrated_dirs.clear()
@@ -181,12 +185,16 @@ class UnifiedFolderAndMigrationTests(unittest.TestCase):
 class VersionScopedSettingsAndSessionTests(unittest.TestCase):
     def setUp(self):
         SettingsModel._cached_settings = None
+        ThemesModel._cached_settings = None
+        ThemesModel._file_signatures.clear()
         SettingsModel._directory_caches.clear()
         SettingsModel._version_caches.clear()
         SettingsModel._migrated_dirs.clear()
 
     def tearDown(self):
         SettingsModel._cached_settings = None
+        ThemesModel._cached_settings = None
+        ThemesModel._file_signatures.clear()
         SettingsModel._directory_caches.clear()
         SettingsModel._version_caches.clear()
         SettingsModel._migrated_dirs.clear()
@@ -347,6 +355,185 @@ class VersionScopedSettingsAndSessionTests(unittest.TestCase):
                         Path(SettingsModel()._get_user_pref_folder()),
                         profile / '.config' / 'mse' / 'maya',
                     )
+
+
+class SharedThemesTests(unittest.TestCase):
+    def setUp(self):
+        SettingsModel._cached_settings = None
+        ThemesModel._cached_settings = None
+        ThemesModel._file_signatures.clear()
+        SettingsModel._directory_caches.clear()
+        SettingsModel._version_caches.clear()
+        SettingsModel._migrated_dirs.clear()
+
+    def tearDown(self):
+        SettingsModel._cached_settings = None
+        ThemesModel._cached_settings = None
+        ThemesModel._file_signatures.clear()
+        SettingsModel._directory_caches.clear()
+        SettingsModel._version_caches.clear()
+        SettingsModel._migrated_dirs.clear()
+
+    def test_themes_path_shared_across_dccs_but_isolated_with_settings_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / 'home'
+            home.mkdir()
+            with patch.dict(os.environ, {'HOME': str(home)}, clear=False):
+                os.environ.pop('MSE_SETTINGS_DIR', None)
+                expected_shared = home / '.config' / 'mse' / ThemesModel.settings_filename
+                for ctx in ('maya', 'hou', 'nuke', 'blender', None):
+                    with patch.object(managers, 'context', ctx), \
+                         patch.object(managers, 'get_dcc_version', return_value='2024' if ctx else None):
+                        self.assertEqual(Path(ThemesModel().path), expected_shared)
+
+                env_dir = root / 'env_dir'
+                explicit_dir = root / 'explicit_dir'
+                with patch.dict(os.environ, {'MSE_SETTINGS_DIR': str(env_dir)}, clear=False), \
+                     patch.object(managers, 'context', 'maya'):
+                    self.assertEqual(Path(ThemesModel().path), env_dir / ThemesModel.settings_filename)
+                    self.assertEqual(
+                        Path(ThemesModel(settings_dir=explicit_dir).path),
+                        explicit_dir / ThemesModel.settings_filename,
+                    )
+
+    def test_themes_shared_across_dccs_while_active_theme_stays_per_dcc_and_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / 'home'
+            home.mkdir()
+            with patch.dict(os.environ, {'HOME': str(home)}, clear=False):
+                os.environ.pop('MSE_SETTINGS_DIR', None)
+
+                with patch.object(managers, 'context', 'maya'), \
+                     patch.object(managers, 'get_dcc_version', return_value='2024'):
+                    maya_themes = ThemesModel()
+                    data = maya_themes.read_settings().copy()
+                    data['colors'] = {'StudioTheme': {'default': [11, 22, 33]}}
+                    maya_themes.write_settings(data)
+
+                    maya_settings = SettingsModel()
+                    maya_pref = maya_settings.read_settings().copy()
+                    maya_pref['theme'] = 'StudioTheme'
+                    maya_settings.write_settings(maya_pref)
+
+                with patch.object(managers, 'context', 'hou'), \
+                     patch.object(managers, 'get_dcc_version', return_value='20.5'):
+                    hou_themes = ThemesModel().read_settings()
+                    self.assertIn('StudioTheme', hou_themes.get('colors', {}))
+                    hou_pref = SettingsModel().read_settings()
+                    self.assertNotEqual(hou_pref.get('theme'), 'StudioTheme')
+
+                with patch.object(managers, 'context', None), \
+                     patch.object(managers, 'get_dcc_version', return_value=None):
+                    standalone_themes = ThemesModel().read_settings()
+                    self.assertIn('StudioTheme', standalone_themes.get('colors', {}))
+
+    def test_initial_migration_merges_per_dcc_themes_and_respects_readonly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / 'home'
+            mse_root = home / '.config' / 'mse'
+            (mse_root / 'maya').mkdir(parents=True)
+            (mse_root / 'hou').mkdir(parents=True)
+            (mse_root / 'nuke').mkdir(parents=True)
+
+            (mse_root / 'maya' / 'pw_scriptEditor_themes.json').write_text(
+                json.dumps({'colors': {'SharedName': {'source': 'maya'}, 'MayaOnly': {'source': 'maya'}}}),
+                encoding='utf-8',
+            )
+            (mse_root / 'hou' / 'pw_scriptEditor_themes.json').write_text(
+                json.dumps({'colors': {'SharedName': {'source': 'hou'}, 'HouOnly': {'source': 'hou'}}}),
+                encoding='utf-8',
+            )
+            (mse_root / 'nuke' / 'pw_scriptEditor_pref.json').write_text(
+                json.dumps({'colors': {'NukeLegacy': {'source': 'nuke'}}}),
+                encoding='utf-8',
+            )
+
+            with patch.dict(os.environ, {'HOME': str(home)}, clear=False):
+                os.environ.pop('MSE_SETTINGS_DIR', None)
+                with patch.object(managers, 'context', 'hou'), \
+                     patch.object(managers, 'get_dcc_version', return_value='20.5'):
+                    ro_data = ThemesModel(read_only=True).read_settings()
+                    self.assertEqual(ro_data['colors']['SharedName'], {'source': 'hou'})
+                    self.assertIn('MayaOnly', ro_data['colors'])
+                    self.assertIn('HouOnly', ro_data['colors'])
+                    self.assertIn('NukeLegacy', ro_data['colors'])
+                    shared_file = mse_root / ThemesModel.settings_filename
+                    self.assertFalse(shared_file.exists())
+
+                    rw_data = ThemesModel(read_only=False).read_settings()
+                    self.assertTrue(shared_file.is_file())
+                    self.assertEqual(rw_data['colors']['SharedName'], {'source': 'hou'})
+                    self.assertIn('MayaOnly', rw_data['colors'])
+                    self.assertIn('NukeLegacy', rw_data['colors'])
+
+    def test_deferred_legacy_migration_merges_without_resurrecting_deleted_themes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / 'home'
+            home.mkdir()
+
+            maya_legacy = root / 'maya_app' / 'mse_settings'
+            maya_legacy.mkdir(parents=True)
+            (maya_legacy / 'pw_scriptEditor_themes.json').write_text(
+                json.dumps({'colors': {'Shared': {'from': 'maya'}, 'TempTheme': {'from': 'maya'}}}),
+                encoding='utf-8',
+            )
+
+            hou_legacy = root / 'hou_pref' / 'mse_settings'
+            hou_legacy.mkdir(parents=True)
+            (hou_legacy / 'pw_scriptEditor_themes.json').write_text(
+                json.dumps({'colors': {'Shared': {'from': 'hou'}, 'HouLegacy': {'from': 'hou'}}}),
+                encoding='utf-8',
+            )
+
+            with patch.dict(os.environ, {
+                'HOME': str(home),
+                'MAYA_APP_DIR': str(root / 'maya_app'),
+                'HOUDINI_USER_PREF_DIR': str(root / 'hou_pref'),
+            }, clear=False):
+                os.environ.pop('MSE_SETTINGS_DIR', None)
+
+                # Maya runs first and creates shared themes file
+                with patch.object(managers, 'context', 'maya'), \
+                     patch.object(managers, 'get_dcc_version', return_value='2024'):
+                    maya_data = ThemesModel().read_settings()
+                    self.assertIn('TempTheme', maya_data['colors'])
+                    # User deletes TempTheme
+                    updated = {'colors': {'Shared': {'from': 'maya'}}}
+                    ThemesModel().write_settings(updated)
+
+                # Houdini runs later for the first time: merges HouLegacy, keeps Maya's Shared,
+                # and does NOT resurrect TempTheme
+                with patch.object(managers, 'context', 'hou'), \
+                     patch.object(managers, 'get_dcc_version', return_value='20.5'):
+                    SettingsModel().read_settings()
+                    hou_data = ThemesModel().read_settings()
+                    self.assertEqual(hou_data['colors']['Shared'], {'from': 'maya'})
+                    self.assertIn('HouLegacy', hou_data['colors'])
+                    self.assertNotIn('TempTheme', hou_data['colors'])
+
+    def test_external_update_to_shared_themes_is_reloaded_automatically(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / 'home'
+            home.mkdir()
+            with patch.dict(os.environ, {'HOME': str(home)}, clear=False):
+                os.environ.pop('MSE_SETTINGS_DIR', None)
+                with patch.object(managers, 'context', 'maya'), \
+                     patch.object(managers, 'get_dcc_version', return_value='2024'):
+                    model = ThemesModel()
+                    data = model.read_settings().copy()
+                    data['colors'] = {'First': {'a': 1}}
+                    model.write_settings(data)
+
+                    # Simulate another DCC process updating the shared file on disk
+                    shared_path = Path(model.path)
+                    shared_path.write_text(
+                        json.dumps({'colors': {'First': {'a': 1}, 'FromOtherDCC': {'b': 222}}}),
+                        encoding='utf-8',
+                    )
+                    reloaded = ThemesModel().read_settings()
+                    self.assertIn('FromOtherDCC', reloaded['colors'])
 
 
 if __name__ == '__main__':

@@ -166,6 +166,38 @@ class SettingsModel:
         os.replace(tmp_path, dst)
 
     @classmethod
+    def _merge_themes_into_shared_file(cls, shared_path, source_colors):
+        """Merge missing custom themes into an existing shared themes file."""
+        if not isinstance(source_colors, dict) or not source_colors or not os.path.isfile(shared_path):
+            return
+        with locked_json(shared_path):
+            existing = read_json(shared_path)
+            if not isinstance(existing, dict):
+                return
+            colors = existing.get('colors')
+            if not isinstance(colors, dict):
+                colors = {}
+                existing['colors'] = colors
+            added = False
+            for name, value in source_colors.items():
+                if name not in colors:
+                    colors[name] = deepcopy(value)
+                    added = True
+            if added:
+                write_json(shared_path, existing)
+                norm_path = os.path.normcase(os.path.abspath(shared_path))
+                stale_keys = [
+                    key for key in ThemesModel._directory_caches
+                    if key[0] is ThemesModel and len(key) == 3 and key[1] == norm_path
+                ]
+                for key in stale_keys:
+                    ThemesModel._directory_caches.pop(key, None)
+                last_ref = ThemesModel._directory_caches.get((ThemesModel, '_last_cached_ref'))
+                if last_ref is not None and last_ref[1] == norm_path:
+                    ThemesModel._cached_settings = None
+                ThemesModel._file_signatures.pop(norm_path, None)
+
+    @classmethod
     def _migrate_legacy_settings(cls, target_dir, dcc_context, home):
         """Copy legacy settings into the unified per-DCC folder without deleting originals."""
         os.makedirs(target_dir, exist_ok=True)
@@ -194,12 +226,23 @@ class SettingsModel:
                 src = os.path.join(candidate, filename)
                 dst = os.path.join(target_dir, filename)
                 if os.path.isfile(src) and not os.path.exists(dst):
+                    copied = False
                     try:
                         with locked_json(dst):
                             if not os.path.exists(dst):
                                 cls._copy_file_atomic(src, dst)
+                                copied = True
                     except Exception:
                         pass
+                    if copied and filename in ('pw_scriptEditor_themes.json', 'pw_scriptEditor_pref.json'):
+                        shared_themes_path = os.path.join(home, '.config', 'mse', ThemesModel.settings_filename)
+                        if os.path.isfile(shared_themes_path):
+                            try:
+                                copied_data = read_json(dst)
+                                if isinstance(copied_data, dict) and copied_data.get('colors'):
+                                    cls._merge_themes_into_shared_file(shared_themes_path, copied_data['colors'])
+                            except Exception:
+                                pass
             for foldername in folders_to_copy:
                 src = os.path.join(candidate, foldername)
                 dst = os.path.join(target_dir, foldername)
@@ -599,24 +642,108 @@ class FileStateModel(SettingsModel):
 class ThemesModel(SettingsModel):
     settings_filename = 'pw_scriptEditor_themes.json'
     _cached_settings = None
+    _file_signatures = {}
     use_version_overrides = False
     create_if_missing = False
 
+    def _get_user_pref_folder(self):
+        if self.settings_dir is not None:
+            return self.settings_dir
+        home = self._get_home_dir()
+        return os.path.join(home, '.config', 'mse')
+
+    def _get_file_signature(self):
+        try:
+            st = os.stat(self.path)
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    def _record_file_signature(self):
+        norm_path = os.path.normcase(os.path.abspath(self.path))
+        type(self)._file_signatures[norm_path] = self._get_file_signature()
+
+    def _collect_per_dcc_themes(self):
+        pref_model = SettingsModel(read_only=self.read_only)
+        current_dcc_dir = os.path.abspath(pref_model._get_user_pref_folder())
+        shared_root = os.path.abspath(self._get_user_pref_folder())
+
+        candidate_dirs = []
+        seen = set()
+        if os.path.isdir(current_dcc_dir):
+            norm_current = os.path.normcase(current_dcc_dir)
+            seen.add(norm_current)
+            candidate_dirs.append(current_dcc_dir)
+
+        if os.path.isdir(shared_root):
+            try:
+                entries = sorted(os.listdir(shared_root))
+            except OSError:
+                entries = []
+            for entry in entries:
+                full_path = os.path.abspath(os.path.join(shared_root, entry))
+                if not os.path.isdir(full_path):
+                    continue
+                norm_entry = os.path.normcase(full_path)
+                if norm_entry in seen:
+                    continue
+                seen.add(norm_entry)
+                candidate_dirs.append(full_path)
+
+        merged_colors = {}
+        for folder in candidate_dirs:
+            for filename in (self.settings_filename, SettingsModel.settings_filename):
+                candidate_path = os.path.join(folder, filename)
+                candidate_data = self._read_json_at(candidate_path, fallback=_READ_FAILED)
+                if candidate_data is _READ_FAILED or not isinstance(candidate_data, dict):
+                    continue
+                colors = candidate_data.get('colors')
+                if not isinstance(colors, dict):
+                    continue
+                for theme_name, theme_value in colors.items():
+                    merged_colors.setdefault(theme_name, deepcopy(theme_value))
+        return merged_colors
+
     def read_settings(self):
-        if self._get_cache() is not None:
-            self._base_settings = deepcopy(self._get_cache())
-            return self._get_cache()
+        cached = self._get_cache()
+        if cached is not None:
+            norm_path = os.path.normcase(os.path.abspath(self.path))
+            if self._get_file_signature() == type(self)._file_signatures.get(norm_path):
+                self._base_settings = deepcopy(cached)
+                return cached
+
         data = self._read_json_file(fallback=_READ_FAILED)
         if data is not _READ_FAILED:
             self._set_cache(data)
+            self._record_file_signature()
             self._base_settings = deepcopy(data)
             return self._get_cache()
 
-        # Migration from pw_scriptEditor_pref.json
-        pref_model = SettingsModel(settings_dir=self.settings_dir, read_only=self.read_only)
-        pref_settings = pref_model.read_settings()
-        if 'colors' in pref_settings:
-            data = {'colors': pref_settings['colors']}
+        if self.settings_dir is not None:
+            # Migration from pw_scriptEditor_pref.json inside explicit settings_dir
+            pref_model = SettingsModel(settings_dir=self.settings_dir, read_only=self.read_only)
+            pref_settings = pref_model.read_settings()
+            if 'colors' in pref_settings:
+                data = {'colors': pref_settings['colors']}
+                if not self.read_only:
+                    with locked_json(self.path):
+                        existing = self._read_json_file(fallback=_READ_FAILED)
+                        if existing is _READ_FAILED:
+                            self._write_json_file(data)
+                            migrated = data
+                        else:
+                            migrated = existing
+                    self._set_cache(migrated)
+                    self._record_file_signature()
+                    self._base_settings = deepcopy(migrated)
+                    return migrated
+                return data
+            return self.get_defaults()
+
+        # Migration from per-DCC folders into shared ~/.config/mse/pw_scriptEditor_themes.json
+        merged_colors = self._collect_per_dcc_themes()
+        if merged_colors:
+            data = {'colors': merged_colors}
             if not self.read_only:
                 with locked_json(self.path):
                     existing = self._read_json_file(fallback=_READ_FAILED)
@@ -626,11 +753,16 @@ class ThemesModel(SettingsModel):
                     else:
                         migrated = existing
                 self._set_cache(migrated)
+                self._record_file_signature()
                 self._base_settings = deepcopy(migrated)
                 return migrated
             return data
-            
+
         return self.get_defaults()
+
+    def write_settings(self, data):
+        super().write_settings(data)
+        self._record_file_signature()
 
     @staticmethod
     def get_defaults():
