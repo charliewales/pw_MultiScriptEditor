@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from multi_script_editor.scriptEditor import scriptEditorClass
 from multi_script_editor.vendor.Qt.QtCore import QPoint, Qt
+from multi_script_editor.vendor.Qt.QtGui import QIcon
 from multi_script_editor.vendor.Qt.QtWidgets import QApplication
 
 
@@ -123,6 +124,18 @@ class OutputExecutionControlsTests(unittest.TestCase):
         self.assertEqual(stop.toolButtonStyle(), Qt.ToolButtonIconOnly)
         geometry = stop.geometry()
         idle_image = stop.icon().pixmap(stop.iconSize()).toImage()
+
+        def is_reddish(img):
+            return any(img.pixelColor(x, y).alpha() > 0 and img.pixelColor(x, y).red() - img.pixelColor(x, y).green() > 20
+                       for x in range(img.width()) for y in range(img.height()))
+
+        def has_pixels(img):
+            return any(img.pixelColor(x, y).alpha() > 0 for x in range(img.width()) for y in range(img.height()))
+
+        for mode in (QIcon.Normal, QIcon.Disabled):
+            idle_mode_image = stop.icon().pixmap(stop.iconSize(), mode).toImage()
+            self.assertTrue(has_pixels(idle_mode_image))
+            self.assertFalse(is_reddish(idle_mode_image))
         output.set_active_execution_count(2)
         self.app.processEvents()
         self.assertTrue(stop.isEnabled())
@@ -140,3 +153,4 @@ class OutputExecutionControlsTests(unittest.TestCase):
         self.assertTrue(stop.isVisible())
         output.set_active_execution_count(0)
         self.assertFalse(stop.isEnabled())
+        self.assertFalse(is_reddish(stop.icon().pixmap(stop.iconSize()).toImage()))

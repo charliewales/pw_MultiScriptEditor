@@ -928,6 +928,7 @@ class ScriptEditorUIBuilder:
             'Stop the current execution; paused executions will continue'
         )
         editor.stopExecution_act.setVisible(True)
+        editor.stop_button.set_toolbar_action(editor.stopExecution_act)
         editor.stop_button.set_active_count(0)
         editor.stop_button.show()
 

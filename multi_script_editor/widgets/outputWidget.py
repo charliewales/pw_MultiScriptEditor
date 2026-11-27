@@ -68,11 +68,25 @@ class ExecutionStopButton(QToolButton):
         self.active_count = count
         self.setText(str(count))
         self.setEnabled(count > 0)
+        action = getattr(self, '_toolbar_action', None)
+        if action is not None:
+            action.setEnabled(count > 0)
         tip = 'Stop current execution ({} active); paused executions will continue'.format(count)
         self.setToolTip(tip)
         self.setStatusTip(tip)
         self.setAccessibleName(tip)
         self._refresh_icon()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        # The toolbar's widget action re-enables the button when it is shown; restore the real state
+        self.setEnabled(self.active_count > 0)
+
+    def set_toolbar_action(self, action):
+        """Keep the toolbar widget action in sync, since it overrides the widget's enabled state."""
+        self._toolbar_action = action
+        action.setEnabled(self.active_count > 0)
+        self.setEnabled(self.active_count > 0)
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -80,12 +94,29 @@ class ExecutionStopButton(QToolButton):
             self._refresh_icon()
 
     def _refresh_icon(self):
-        base_icon = QIcon(icons['stop_execution'])
-        if self.active_count <= 0:
-            self.setIcon(base_icon)
-            return
         icon = QIcon()
         size = self.iconSize()
+        if self.active_count <= 0:
+            # Idle: tint the circle silhouette with the theme's disabled color so it looks inactive
+            idle_source = QPixmap(icons['stop_execution'])
+            disabled_color = self.palette().color(QPalette.Disabled, QPalette.ButtonText)
+            for scale in (1, 2, 3):
+                pixmap = QPixmap(size * scale)
+                pixmap.setDevicePixelRatio(scale)
+                pixmap.fill(Qt.transparent)
+                painter = QPainter(pixmap)
+                painter.setRenderHint(QPainter.Antialiasing)
+                painter.setRenderHint(QPainter.SmoothPixmapTransform)
+                scaled = idle_source.scaled(size * scale, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                scaled.setDevicePixelRatio(scale)
+                painter.drawPixmap(0, 0, scaled)
+                painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+                painter.fillRect(QRectF(0, 0, size.width(), size.height()), disabled_color)
+                painter.end()
+                icon.addPixmap(pixmap, QIcon.Normal)
+                icon.addPixmap(pixmap, QIcon.Disabled)
+            self.setIcon(icon)
+            return
         text = str(self.active_count)
         font = QFont(self.font())
         font.setBold(True)
