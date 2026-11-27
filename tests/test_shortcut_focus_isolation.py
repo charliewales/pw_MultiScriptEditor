@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -61,6 +62,29 @@ class ShortcutFocusIsolationTests(unittest.TestCase):
         self.editor.deleteLater()
         self.app.processEvents()
         self.folder.cleanup()
+
+    def test_isolated_editor_does_not_claim_tab_management_shortcuts(self):
+        isolated = scriptEditorClass(settings_dir=self.folder.name, compact=True, isolated=True)
+        try:
+            isolated.show()
+            self.app.setActiveWindow(isolated)
+            edit = isolated.tab.current()
+            edit.setFocus()
+            self.app.processEvents()
+            with patch.object(isolated.tab, 'close_current_tab') as close_tab, \
+                    patch.object(isolated, 'showOpenTabs') as open_tabs:
+                for key in (Qt.Key_W, Qt.Key_Tab):
+                    event = QKeyEvent(QEvent.ShortcutOverride, key, Qt.ControlModifier)
+                    event.ignore()
+                    self.assertFalse(isolated.tab._handle_editor_shortcut_event(edit, event))
+                    self.assertFalse(event.isAccepted())
+                    _send_key_event(edit, QEvent.KeyPress, key, Qt.ControlModifier)
+                close_tab.assert_not_called()
+                open_tabs.assert_not_called()
+        finally:
+            isolated.close()
+            isolated.deleteLater()
+            self.app.processEvents()
 
     def test_no_application_or_window_shortcuts_registered(self):
         disallowed = (Qt.ApplicationShortcut, Qt.WindowShortcut)

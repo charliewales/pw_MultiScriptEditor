@@ -397,6 +397,8 @@ class tabWidgetClass(QTabWidget):
 
     def _handle_editor_shortcut_event(self, obj, event):
         """Claim Ctrl+Tab and Ctrl+W before host ApplicationShortcuts while focused."""
+        if getattr(self.p, '_isolated', False):
+            return False
         mods = event.modifiers()
         if not (mods & Qt.ControlModifier) or (mods & (Qt.AltModifier | Qt.MetaModifier)):
             return False

@@ -35,7 +35,11 @@ class MainPresenter:
         self.linter_provider = LinterProvider()
 
         # Connect view signals to presenter slots
-        self.view.execute_command_requested.connect(self.handle_execute_command)
+        self.view.execute_command_requested.connect(
+            lambda command, clear_history=False: self.handle_execute_command(
+                command, clear_history, language=None,
+            )
+        )
         if hasattr(self.view, 'startup_script_requested'):
             self.view.startup_script_requested.connect(
                 lambda command, clear_history=False: self.handle_execute_command(
@@ -127,7 +131,7 @@ class MainPresenter:
 
     def handle_execute_command(self, command, clear_history=False, *,
                                record_execution=True, scroll_to_start=False,
-                               echo_code=None, track_query_range=None):
+                               echo_code=None, track_query_range=None, language='python'):
         """
         Handles the execution of a command triggered from the View.
         """
@@ -183,10 +187,13 @@ class MainPresenter:
         clock_start = time.perf_counter() if record is not None else None
         success = False
         try:
-            current_widget = self.view.tab.currentWidget() if hasattr(self.view, 'tab') else None
-            file_path = getattr(current_widget, 'file_path', None)
-            ext = os.path.splitext(file_path)[1].lower() if file_path else ''
-            if ext == '.mel':
+            # Only tab executions infer their language from the active file.
+            if language is None:
+                current_widget = self.view.tab.currentWidget() if hasattr(self.view, 'tab') else None
+                file_path = getattr(current_widget, 'file_path', None)
+                ext = os.path.splitext(file_path)[1].lower() if file_path else ''
+                language = 'mel' if ext == '.mel' else 'python'
+            if language == 'mel':
                 success = self._execute_mel_command(command, output_callback)
             else:
                 success = self.execution_manager.run_command(

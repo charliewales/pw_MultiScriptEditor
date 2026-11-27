@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -38,6 +39,24 @@ class OutputExecutionControlsTests(unittest.TestCase):
         self.editor.deleteLater()
         self.app.processEvents()
         self.folder.cleanup()
+
+    def test_python_sources_ignore_active_mel_tab_but_tab_execution_uses_mel(self):
+        self.editor.tab.currentWidget().file_path = os.path.join(self.folder.name, 'script.mel')
+        presenter = self.editor._presenter
+        with patch.object(presenter, '_execute_mel_command', return_value=True) as mel:
+            self.editor.startup_script_requested.emit('startup_language = "python"', False)
+            self.editor.query_command_requested.emit('query_language = "python"')
+            presenter.handle_execute_command(
+                'dialog_language = "python"', record_execution=False,
+                echo_code=False, track_query_range=False,
+            )
+            for name in ('startup_language', 'query_language', 'dialog_language'):
+                self.assertEqual(self.editor.get_namespace().pop(name), 'python')
+            mel.assert_not_called()
+
+            self.editor.execute_command_requested.emit('polyCube;', False)
+            mel.assert_called_once()
+            self.assertEqual(mel.call_args.args[0], 'polyCube;')
 
     def test_combo_goes_to_end_and_reselection_returns_from_start_to_end(self):
         self.editor.execute_command_requested.emit("print('first')", False)
