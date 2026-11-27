@@ -44,6 +44,7 @@ from multi_script_editor.widgets.pythonSyntax import design
 
 
 _FILTERED_EVENT_TYPES = frozenset((
+    QEvent.ShortcutOverride,
     QEvent.KeyPress,
     QEvent.KeyRelease,
     QEvent.FocusOut,
@@ -365,7 +366,14 @@ class tabWidgetClass(QTabWidget):
 
     def _is_widget_inside_editor(self, widget):
         root = self._editor_root_widget()
-        return bool(isinstance(widget, QWidget) and (widget is root or root.isAncestorOf(widget)))
+        if not isinstance(widget, QWidget):
+            return False
+        if widget is root or root.isAncestorOf(widget):
+            return True
+        popup = getattr(self.p, 'generic_symbol_widget', None) if self.p is not None else None
+        if popup is not None and popup.isVisible():
+            return widget is popup or popup.isAncestorOf(widget)
+        return False
 
     def _has_editor_focus(self):
         root = self._editor_root_widget()
@@ -386,6 +394,40 @@ class tabWidgetClass(QTabWidget):
             return True
         # Non-QWidget targets (such as QWidgetWindow) receive KeyPress before the focused QWidget.
         return self._is_widget_inside_editor(QApplication.focusWidget())
+
+    def _handle_ctrl_tab_event(self, obj, event):
+        """Claim Ctrl+Tab before host ApplicationShortcuts while the editor owns focus."""
+        mods = event.modifiers()
+        if not (mods & Qt.ControlModifier) or (mods & (Qt.AltModifier | Qt.MetaModifier)):
+            return False
+        key = event.key()
+        if key not in (Qt.Key_Tab, Qt.Key_Backtab):
+            return False
+        if not self._is_event_inside_editor(obj):
+            return False
+
+        popup = getattr(self.p, 'generic_symbol_widget', None) if self.p is not None else None
+        popup_visible = bool(popup is not None and popup.isVisible())
+        if not popup_visible and ((mods & Qt.ShiftModifier) or key != Qt.Key_Tab):
+            return False
+
+        if event.type() == QEvent.ShortcutOverride:
+            event.accept()
+            return True
+
+        if popup_visible:
+            if key == Qt.Key_Backtab or (mods & Qt.ShiftModifier):
+                popup.navigate_prev(wrap=True)
+            else:
+                popup.navigate_next(wrap=True)
+            event.accept()
+            return True
+
+        if self.p is not None and hasattr(self.p, 'showOpenTabs'):
+            self.p.showOpenTabs()
+            event.accept()
+            return True
+        return False
 
     def eventFilter(self, obj, event):
         event_type = event.type()
@@ -443,6 +485,7 @@ class tabWidgetClass(QTabWidget):
                 return True
 
         if event_type not in (
+            QEvent.ShortcutOverride,
             QEvent.KeyPress,
             QEvent.KeyRelease,
             QEvent.FocusOut,
@@ -450,6 +493,10 @@ class tabWidgetClass(QTabWidget):
             QEvent.ApplicationDeactivate,
         ):
             return False
+
+        if event_type in (QEvent.ShortcutOverride, QEvent.KeyPress):
+            if self._handle_ctrl_tab_event(obj, event):
+                return True
 
         if event_type == QEvent.KeyPress:
             if not self._is_event_inside_editor(obj):

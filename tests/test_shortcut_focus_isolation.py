@@ -197,6 +197,85 @@ class ShortcutFocusIsolationTests(unittest.TestCase):
             if os.path.exists(tmp_path):
                 os.unlink(tmp_path)
 
+    def test_ctrl_tab_overrides_host_application_shortcut_only_when_focused(self):
+        host = QMainWindow()
+        central = QWidget(host)
+        layout = QVBoxLayout(central)
+        viewport_sibling = QPlainTextEdit(central)
+        dock_container = QWidget(central)
+        dock_layout = QVBoxLayout(dock_container)
+
+        host_action = QAction('Host Ctrl+Tab', host)
+        host_action.setShortcut('Ctrl+Tab')
+        host_action.setShortcutContext(Qt.ApplicationShortcut)
+        host.addAction(host_action)
+
+        self.editor.setParent(dock_container)
+        self.editor.setWindowFlags(Qt.Widget)
+        dock_layout.addWidget(self.editor)
+
+        layout.addWidget(viewport_sibling)
+        layout.addWidget(dock_container)
+        host.setCentralWidget(central)
+        host.show()
+        self.editor.show()
+        self.app.setActiveWindow(host)
+        self.app.processEvents()
+
+        try:
+            # 1. Focus outside MSE: ShortcutOverride for Ctrl+Tab must NOT be claimed.
+            viewport_sibling.setFocus()
+            self.app.processEvents()
+            outside_override = QKeyEvent(QEvent.ShortcutOverride, Qt.Key_Tab, Qt.ControlModifier)
+            outside_override.ignore()
+            QApplication.sendEvent(viewport_sibling, outside_override)
+            self.assertFalse(outside_override.isAccepted())
+
+            # 2. Focus inside MSE: ShortcutOverride IS accepted and KeyPress opens tabs popup
+            # without inserting indentation into the editor.
+            edit = self.editor.tab.current()
+            edit.setPlainText('')
+            edit.setFocus()
+            self.app.processEvents()
+
+            inside_override = QKeyEvent(QEvent.ShortcutOverride, Qt.Key_Tab, Qt.ControlModifier)
+            inside_override.ignore()
+            QApplication.sendEvent(edit, inside_override)
+            self.assertTrue(inside_override.isAccepted())
+
+            _send_key_event(edit, QEvent.KeyPress, Qt.Key_Tab, Qt.ControlModifier)
+            self.app.processEvents()
+            popup = self.editor.generic_symbol_widget
+            self.assertIsNotNone(popup)
+            self.assertTrue(popup.isVisible())
+            self.assertEqual(edit.toPlainText(), '')
+
+            # 3. While popup is open, Ctrl+Tab and Ctrl+Shift+Tab also override ApplicationShortcut
+            # and cycle through popup items.
+            initial_row = popup.list_widget.currentRow()
+            popup_target = QApplication.focusWidget() or popup
+            popup_override = QKeyEvent(QEvent.ShortcutOverride, Qt.Key_Tab, Qt.ControlModifier)
+            popup_override.ignore()
+            QApplication.sendEvent(popup_target, popup_override)
+            self.assertTrue(popup_override.isAccepted())
+
+            _send_key_event(popup_target, QEvent.KeyPress, Qt.Key_Tab, Qt.ControlModifier)
+            self.assertNotEqual(popup.list_widget.currentRow(), initial_row)
+
+            _send_key_event(
+                popup_target,
+                QEvent.KeyPress,
+                Qt.Key_Backtab,
+                Qt.ControlModifier | Qt.ShiftModifier,
+            )
+            self.assertEqual(popup.list_widget.currentRow(), initial_row)
+            popup.reject()
+        finally:
+            self.editor.setParent(None)
+            host.close()
+            host.deleteLater()
+            self.app.processEvents()
+
 
 if __name__ == '__main__':
     unittest.main()
