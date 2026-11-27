@@ -4,6 +4,8 @@ import re
 import maya.OpenMayaUI as omui
 
 from maya import cmds, mel
+from multi_script_editor.core.dcc_log import DCCLogMenuController
+from multi_script_editor.managers._maya_log import MAYA_LOG_LEVELS, MayaLogBridge
 from multi_script_editor.vendor.Qt.QtCompat import wrapInstance
 from multi_script_editor.vendor.Qt.QtCore import QSize, Qt
 from multi_script_editor.vendor.Qt.QtGui import QIcon
@@ -183,14 +185,51 @@ def contextMenu(parent):
     return m
 
 class mayaMenuClass(QMenu):
+    dcc_log_label = 'Maya Log'
+
     def __init__(self, parent):
         super(mayaMenuClass, self).__init__('Maya', parent)
         self.par = parent
+        self._log_bridge = None
         self.setTearOffEnabled(1)
         self.setWindowTitle('MSE %s Maya' % self.par.ver)
         a = QAction('Save to shelf', parent, triggered=self.saveToShelfDialog)
         a.setStatusTip("Save the current script to a Maya shelf button")
         self.addAction(a)
+
+        self._log_controller = DCCLogMenuController(
+            self,
+            self.par,
+            title='Maya Output Log',
+            capture_label='Show Maya output',
+            levels_spec=MAYA_LOG_LEVELS,
+            echo_label='Echo all commands (Maya)',
+            echo_tip='Toggle Maya global Echo All Commands state (cmds.commandEcho)',
+        )
+        self.maya_log_menu = self._log_controller.menu
+        self.dcc_log_menu = self._log_controller.menu
+        self.capture_maya_log_act = self._log_controller.capture_act
+        self.echo_all_commands_act = self._log_controller.echo_all_act
+        self.show_all_logs_act = self._log_controller.show_all_act
+        self.warnings_errors_logs_act = self._log_controller.warnings_errors_act
+        self.errors_only_logs_act = self._log_controller.errors_only_act
+        self.log_level_actions = self._log_controller.level_actions
+        self.addMenu(self.maya_log_menu)
+
+    def create_log_bridge(self, output_getter):
+        """Create, start background capture, and attach a MayaLogBridge for the parent editor."""
+        bridge = MayaLogBridge(output_getter, parent=self.par)
+        bridge.start_capture()
+        self.attach_log_bridge(bridge)
+        return bridge
+
+    def attach_log_bridge(self, bridge):
+        """Connect menu actions to a MayaLogBridge instance."""
+        self._log_bridge = bridge
+        self._log_controller.attach_bridge(bridge)
+
+    def sync_from_bridge(self, *_args):
+        self._log_controller.sync_from_bridge(*_args)
 
     def saveToShelfDialog(self):
         self.dial = saveToShelfClass(self.par)

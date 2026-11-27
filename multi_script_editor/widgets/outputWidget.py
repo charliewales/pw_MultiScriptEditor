@@ -70,7 +70,10 @@ class ExecutionStopButton(QToolButton):
         self.setEnabled(count > 0)
         action = getattr(self, '_toolbar_action', None)
         if action is not None:
-            action.setEnabled(count > 0)
+            try:
+                action.setEnabled(count > 0)
+            except RuntimeError:
+                self._toolbar_action = None
         tip = 'Stop current execution ({} active); paused executions will continue'.format(count)
         self.setToolTip(tip)
         self.setStatusTip(tip)
@@ -167,6 +170,20 @@ class ExecutionNavigation(QWidget):
         self.selector.setAccessibleName('Output executions')
         self._scope_dedicated = False
         self._scope_colors = None
+        self._maya_log_enabled = False
+        self._maya_log_on_toggled = None
+        self._dcc_log_label = 'Maya Log'
+        self.maya_log_button = QToolButton(self)
+        self.maya_log_button.setObjectName('outputMayaLogButton')
+        self.maya_log_button.setCheckable(True)
+        self.maya_log_button.setPopupMode(QToolButton.MenuButtonPopup)
+        self.maya_log_button.setText(self._dcc_log_label)
+        self.maya_log_button.setVisible(False)
+        maya_tip = 'Toggle DCC Output Log capture or open log priority filters'
+        self.maya_log_button.setToolTip(maya_tip)
+        self.maya_log_button.setStatusTip(maya_tip)
+        self.maya_log_button.setAccessibleName(maya_tip)
+        self.maya_log_button.toggled.connect(self._on_maya_log_toggled)
         self.scope_label = QLabel(self)
         self.scope_label.setObjectName('outputScopeLabel')
         self.scope_label.setTextFormat(Qt.PlainText)
@@ -176,6 +193,7 @@ class ExecutionNavigation(QWidget):
             dedicated=False,
             tooltip='Shared output window for tabs without a dedicated output',
         )
+        layout.addWidget(self.maya_log_button)
         layout.addWidget(self.start_button)
         layout.addWidget(self.selector, 1)
         layout.addWidget(self.scope_label)
@@ -183,6 +201,39 @@ class ExecutionNavigation(QWidget):
         self.selector.activated.connect(self._select_execution)
         output.execution_changed.connect(self._update_execution)
         self._update_buttons()
+
+    def configure_dcc_log(self, menu, *, label='DCC Log', enabled=False, on_toggled=None):
+        self._dcc_log_label = label or 'DCC Log'
+        self.maya_log_button.setText(self._dcc_log_label)
+        self._maya_log_on_toggled = on_toggled
+        self.maya_log_button.setMenu(menu)
+        self.maya_log_button.setVisible(True)
+        self.set_dcc_log_enabled(enabled)
+
+    def configure_maya_log(self, menu, *, enabled=False, on_toggled=None):
+        self.configure_dcc_log(menu, label='Maya Log', enabled=enabled, on_toggled=on_toggled)
+
+    def _on_maya_log_toggled(self, checked):
+        self.set_dcc_log_enabled(checked)
+        if callable(self._maya_log_on_toggled):
+            self._maya_log_on_toggled(bool(checked))
+
+    def set_dcc_log_enabled(self, enabled):
+        self._maya_log_enabled = bool(enabled)
+        blocked = self.maya_log_button.blockSignals(True)
+        self.maya_log_button.setChecked(self._maya_log_enabled)
+        self.maya_log_button.blockSignals(blocked)
+        state = 'ON' if self._maya_log_enabled else 'OFF'
+        tip = '{}: {} — click to toggle capture or use arrow for filters'.format(
+            self._dcc_log_label, state
+        )
+        self.maya_log_button.setToolTip(tip)
+        self.maya_log_button.setStatusTip(tip)
+        self.maya_log_button.setAccessibleName(tip)
+        self.apply_scope_style(self._scope_colors)
+
+    def set_maya_log_enabled(self, enabled):
+        self.set_dcc_log_enabled(enabled)
 
     def set_scope_indicator(self, text, dedicated=False, tooltip=None):
         self._scope_dedicated = bool(dedicated)
@@ -248,6 +299,58 @@ class ExecutionNavigation(QWidget):
         if self.scope_label.styleSheet() != style:
             self.scope_label.setStyleSheet(style)
 
+        if self._maya_log_enabled:
+            accent = _theme_color(
+                palette_colors.get('keywords', palette_colors.get('boolean')),
+                (65, 210, 130),
+            )
+            maya_text = _theme_color(
+                palette_colors.get('tab_selected_text', palette_colors.get('default')),
+                (220, 220, 220),
+            )
+            maya_bg = 'rgba({}, {}, {}, 48)'.format(
+                accent.red(), accent.green(), accent.blue()
+            )
+            maya_border = 'rgba({}, {}, {}, 210)'.format(
+                accent.red(), accent.green(), accent.blue()
+            )
+        else:
+            maya_border_color = _theme_color(
+                palette_colors.get('tab_border', palette_colors.get('border')),
+                (85, 85, 85),
+            )
+            maya_text = _theme_color(
+                palette_colors.get('tab_text', palette_colors.get('comment')),
+                (150, 150, 150),
+            )
+            maya_bg = 'transparent'
+            maya_border = 'rgba({}, {}, {}, 130)'.format(
+                maya_border_color.red(),
+                maya_border_color.green(),
+                maya_border_color.blue(),
+            )
+        maya_style = (
+            'QToolButton#outputMayaLogButton {{'
+            ' color: rgb({tr}, {tg}, {tb});'
+            ' background-color: {bg};'
+            ' border: 1px solid {border};'
+            ' border-radius: 3px;'
+            ' padding: 2px 22px 2px 8px;'
+            '}}'
+            'QToolButton#outputMayaLogButton::menu-button {{'
+            ' border-left: 1px solid {border};'
+            ' width: 18px;'
+            '}}'.format(
+                tr=maya_text.red(),
+                tg=maya_text.green(),
+                tb=maya_text.blue(),
+                bg=maya_bg,
+                border=maya_border,
+            )
+        )
+        if self.maya_log_button.styleSheet() != maya_style:
+            self.maya_log_button.setStyleSheet(maya_style)
+
     def _update_execution(self, index):
         self.selector.blockSignals(True)
         if index < 0:
@@ -304,6 +407,49 @@ class ExecutionNavigation(QWidget):
         self.start_button.setToolTip(tip)
         self.start_button.setStatusTip(tip)
         self.start_button.setAccessibleName(tip)
+
+
+class OutputHighlighterClass(syntaxHighLighter.PythonHighlighterClass):
+    """Python highlighter with theme-aware highlighting for Maya log severity prefixes."""
+
+    def __init__(self, document, colors=None):
+        super().__init__(document, colors)
+        self._maya_error_format = self.getStyle((235, 115, 115), bold=False)
+        self._maya_warning_format = self.getStyle(
+            self.colors.get('string', (245, 185, 75)),
+            bold=False,
+        )
+        self._maya_result_format = self.getStyle(
+            self.colors.get('methods', (120, 190, 205)),
+            bold=False,
+        )
+        self._maya_info_format = self.getStyle(
+            self.colors.get('keywords', (152, 195, 121)),
+            bold=False,
+        )
+        self._maya_prefix_formats = (
+            ('// Error:', self._maya_error_format),
+            ('# Error:', self._maya_error_format),
+            ('// Warning:', self._maya_warning_format),
+            ('# Warning:', self._maya_warning_format),
+            ('// Result:', self._maya_result_format),
+            ('# Result:', self._maya_result_format),
+            ('// Info:', self._maya_info_format),
+            ('# Info:', self._maya_info_format),
+        )
+
+    def highlightBlock(self, text):
+        stripped = text.lstrip()
+        for prefix, fmt in self._maya_prefix_formats:
+            if stripped.startswith(prefix):
+                self.setFormat(0, len(text), fmt)
+                self.setCurrentBlockState(0)
+                if ' ' in text or '\t' in text:
+                    for match in self.whitespace_regex.finditer(text):
+                        start, end = match.span()
+                        self.setFormat(start, end - start, self.whitespace_format)
+                return
+        super().highlightBlock(text)
 
 
 class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
@@ -618,6 +764,24 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.setTextCursor(cursor)
         self.ensureCursorVisible()
 
+    def showMessages(self, messages):
+        """Append a batch of messages in one edit block while preserving scroll if scrolled up."""
+        if self._discarded or not messages:
+            return
+        sb = self.verticalScrollBar()
+        was_at_bottom = sb.value() >= sb.maximum() - 4
+        prev_scroll = sb.value()
+        cursor = QTextCursor(self.document())
+        cursor.movePosition(QTextCursor.End)
+        cursor.beginEditBlock()
+        cursor.insertText('\n'.join(str(m) for m in messages) + '\n')
+        cursor.endEditBlock()
+        if was_at_bottom:
+            self.setTextCursor(cursor)
+            self.ensureCursorVisible()
+        else:
+            sb.setValue(prev_scroll)
+
     def contextMenuEvent(self, event):
         menu = self.createStandardContextMenu()
         main_window = self.window()
@@ -718,7 +882,7 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
             if previous is not None:
                 previous.setDocument(None)
                 previous.deleteLater()
-            self.hgl = syntaxHighLighter.PythonHighlighterClass(self.document(), colors)
+            self.hgl = OutputHighlighterClass(self.document(), colors)
             self._applied_highlighter_colors = dict(colors) if isinstance(colors, dict) else colors
         st = qss if qss is not None else design.editorStyle(theme, owner=self)
         if self.styleSheet() != st:

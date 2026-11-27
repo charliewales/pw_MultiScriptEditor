@@ -9,6 +9,8 @@ import nukescripts
 
 nuke_nodes = dir(nuke.nodes)
 
+from multi_script_editor.core.dcc_log import DCCLogMenuController
+from multi_script_editor.managers._nuke_log import NUKE_LOG_LEVELS, NukeLogBridge
 from multi_script_editor.vendor.Qt.QtCore import Qt
 from multi_script_editor.vendor.Qt.QtWidgets import (
     QAbstractItemView,
@@ -126,9 +128,12 @@ def contextMenu(parent):
     return m
 
 class nukeContextMenu(QMenu):
+    dcc_log_label = 'Nuke Log'
+
     def __init__(self, parent):
         super(nukeContextMenu, self).__init__('Nuke', parent)
         self.par = parent
+        self._log_bridge = None
         self.setTearOffEnabled(1)
         self.setWindowTitle('MSE %s Nuke' % self.par.ver)
         act_read = QAction('Read PyScript Knob', parent, triggered=self.readPyScriptKnob)
@@ -148,6 +153,30 @@ class nukeContextMenu(QMenu):
         act_clipboard = QAction('From Clipboard', parent, triggered=self.nodesFromClipboard)
         act_clipboard.setStatusTip("Generate node code from clipboard contents")
         self.addAction(act_clipboard)
+
+        self.addSeparator()
+        self._log_controller = DCCLogMenuController(
+            self,
+            self.par,
+            title='Nuke Output Log',
+            capture_label='Show Nuke output',
+            levels_spec=NUKE_LOG_LEVELS,
+            echo_label='Echo all commands (Nuke)',
+            echo_tip='Toggle Nuke Preferences echoPythonCommands state',
+        )
+        self.dcc_log_menu = self._log_controller.menu
+        self.addMenu(self.dcc_log_menu)
+
+    def create_log_bridge(self, output_getter):
+        """Create, start background capture, and attach a NukeLogBridge for the parent editor."""
+        bridge = NukeLogBridge(output_getter, parent=self.par)
+        bridge.start_capture()
+        self._log_bridge = bridge
+        self._log_controller.attach_bridge(bridge)
+        return bridge
+
+    def sync_from_bridge(self, *_args):
+        self._log_controller.sync_from_bridge(*_args)
 
     def nodeToCode(self):
         nodes = nuke.selectedNodes()
