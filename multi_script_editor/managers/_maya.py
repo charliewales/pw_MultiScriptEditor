@@ -242,18 +242,28 @@ class mayaMenuClass(QMenu):
 
 
 class mayaIconsClass(QListWidget):
-    def __init__(self, parent):
+    def __init__(self, parent, auto_load=True):
         super(mayaIconsClass, self).__init__()
         self.par = parent
+        self._loaded = False
         self.setWindowFlags(Qt.Tool)
         self.setViewMode(QListView.IconMode)
         self.setIconSize(QSize(32,32))
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.setResizeMode(QListWidget.ResizeMode.Adjust)
-        self.fillIcons()
+        if auto_load:
+            self.ensureLoaded()
         self.itemClicked.connect(self.print_name)
 
+    def ensureLoaded(self):
+        """Populate the icon list once on demand."""
+        if self._loaded:
+            return
+        self._loaded = True
+        self.fillIcons()
+
     def fillIcons(self):
+        self._loaded = True
         res, files = self.getIcons()
         self.par.out.showMessage( "%s icons found" % len(res+files))
         for ico in sorted(res):
@@ -305,19 +315,48 @@ class saveToShelfClass(QDialog):
         self.lineEdit = QLineEdit(self)
         self.gridLayout.addWidget(self.lineEdit, 0, 1, 1, 1)
         self.verticalLayout.addLayout(self.gridLayout)
-        self.listWidget = mayaIconsClass(parent)
+
+        self.iconButton = QPushButton('Choose icon...', self)
+        self.iconButton.setStatusTip('Show Maya icons to choose a shelf button icon')
+        self.iconButton.clicked.connect(self.toggleIconPicker)
+        self.verticalLayout.addWidget(self.iconButton)
+
+        self.listWidget = mayaIconsClass(parent, auto_load=False)
+        self.listWidget.hide()
+        self.listWidget.itemClicked.connect(self._onIconSelected)
         self.verticalLayout.addWidget(self.listWidget)
+
         self.pushButton = QPushButton('Save to shelf')
         self.pushButton.setStatusTip('Create a Maya shelf button from the current script')
         self.verticalLayout.addWidget(self.pushButton)
 
         self.pushButton.clicked.connect(self.createButton)
 
-        center = parent.geometry().center()
-        self.resize(450, 400)
+        self.resize(360, 0)
+        self.adjustSize()
+        self._centerOnParent()
+
+    def _centerOnParent(self):
+        center = self.par.geometry().center()
         geo = self.geometry()
         geo.moveCenter(self.mapToGlobal(center))
         self.setGeometry(geo)
+
+    def toggleIconPicker(self):
+        """Lazily load and toggle visibility of the Maya icon picker."""
+        if not self.listWidget.isHidden():
+            self.listWidget.hide()
+            self.iconButton.setText('Choose icon...')
+            self.resize(360, 0)
+            self.adjustSize()
+        else:
+            self.listWidget.ensureLoaded()
+            self.listWidget.show()
+            self.iconButton.setText('Hide icons')
+            self.resize(450, 400)
+
+    def _onIconSelected(self, item):
+        self.iconButton.setIcon(item.icon())
 
     def createButton(self):
         topShelf = mel.eval('$nul = $gShelfTopLevel')
