@@ -276,6 +276,63 @@ class ShortcutFocusIsolationTests(unittest.TestCase):
             host.deleteLater()
             self.app.processEvents()
 
+    def test_ctrl_w_overrides_host_application_shortcut_only_when_focused(self):
+        host = QMainWindow()
+        central = QWidget(host)
+        layout = QVBoxLayout(central)
+        viewport_sibling = QPlainTextEdit(central)
+        dock_container = QWidget(central)
+        dock_layout = QVBoxLayout(dock_container)
+
+        host_action = QAction('Host Ctrl+W', host)
+        host_action.setShortcut('Ctrl+W')
+        host_action.setShortcutContext(Qt.ApplicationShortcut)
+        host.addAction(host_action)
+
+        self.editor.setParent(dock_container)
+        self.editor.setWindowFlags(Qt.Widget)
+        dock_layout.addWidget(self.editor)
+
+        layout.addWidget(viewport_sibling)
+        layout.addWidget(dock_container)
+        host.setCentralWidget(central)
+        host.show()
+        self.editor.show()
+        self.app.setActiveWindow(host)
+        self.app.processEvents()
+
+        try:
+            initial_count = self.editor.tab.count()
+            self.assertGreaterEqual(initial_count, 2)
+
+            # 1. Focus outside MSE: ShortcutOverride for Ctrl+W must NOT be claimed.
+            viewport_sibling.setFocus()
+            self.app.processEvents()
+            outside_override = QKeyEvent(QEvent.ShortcutOverride, Qt.Key_W, Qt.ControlModifier)
+            outside_override.ignore()
+            QApplication.sendEvent(viewport_sibling, outside_override)
+            self.assertFalse(outside_override.isAccepted())
+            self.assertEqual(self.editor.tab.count(), initial_count)
+
+            # 2. Focus inside MSE: ShortcutOverride IS accepted and KeyPress closes current tab.
+            edit = self.editor.tab.current()
+            edit.setFocus()
+            self.app.processEvents()
+
+            inside_override = QKeyEvent(QEvent.ShortcutOverride, Qt.Key_W, Qt.ControlModifier)
+            inside_override.ignore()
+            QApplication.sendEvent(edit, inside_override)
+            self.assertTrue(inside_override.isAccepted())
+
+            _send_key_event(edit, QEvent.KeyPress, Qt.Key_W, Qt.ControlModifier)
+            self.app.processEvents()
+            self.assertEqual(self.editor.tab.count(), initial_count - 1)
+        finally:
+            self.editor.setParent(None)
+            host.close()
+            host.deleteLater()
+            self.app.processEvents()
+
 
 if __name__ == '__main__':
     unittest.main()

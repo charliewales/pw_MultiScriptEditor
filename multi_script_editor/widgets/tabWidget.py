@@ -395,19 +395,29 @@ class tabWidgetClass(QTabWidget):
         # Non-QWidget targets (such as QWidgetWindow) receive KeyPress before the focused QWidget.
         return self._is_widget_inside_editor(QApplication.focusWidget())
 
-    def _handle_ctrl_tab_event(self, obj, event):
-        """Claim Ctrl+Tab before host ApplicationShortcuts while the editor owns focus."""
+    def _handle_editor_shortcut_event(self, obj, event):
+        """Claim Ctrl+Tab and Ctrl+W before host ApplicationShortcuts while focused."""
         mods = event.modifiers()
         if not (mods & Qt.ControlModifier) or (mods & (Qt.AltModifier | Qt.MetaModifier)):
             return False
         key = event.key()
-        if key not in (Qt.Key_Tab, Qt.Key_Backtab):
+        if key not in (Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_W):
             return False
         if not self._is_event_inside_editor(obj):
             return False
 
         popup = getattr(self.p, 'generic_symbol_widget', None) if self.p is not None else None
         popup_visible = bool(popup is not None and popup.isVisible())
+        if key == Qt.Key_W:
+            if popup_visible or (mods & Qt.ShiftModifier):
+                return False
+            if event.type() == QEvent.ShortcutOverride:
+                event.accept()
+                return True
+            self.close_current_tab()
+            event.accept()
+            return True
+
         if not popup_visible and ((mods & Qt.ShiftModifier) or key != Qt.Key_Tab):
             return False
 
@@ -495,7 +505,7 @@ class tabWidgetClass(QTabWidget):
             return False
 
         if event_type in (QEvent.ShortcutOverride, QEvent.KeyPress):
-            if self._handle_ctrl_tab_event(obj, event):
+            if self._handle_editor_shortcut_event(obj, event):
                 return True
 
         if event_type == QEvent.KeyPress:
