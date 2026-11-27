@@ -65,7 +65,7 @@ class TabCloseButton(QPushButton):
         super(TabCloseButton, self).__init__(parent)
         self.setObjectName("CustomCloseBtn")
         self._right_spacing = 4 if vendor.Qt.IsPySide6 else 0
-        self.setFixedSize(20 + self._right_spacing, 20)
+        self.setFixedSize(16 + self._right_spacing, 16)
         self.setMouseTracking(True)
         self._git_status_code = ""
         self._is_dirty = False

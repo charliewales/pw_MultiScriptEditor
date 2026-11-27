@@ -23,6 +23,8 @@ def _process_qt_events():
 def show():
     global _blender_app, _blender_window
 
+    if QApplication.instance() is None:
+        scriptEditor._configure_standalone_high_dpi()
     _blender_app = QApplication.instance() or QApplication([])
     if _blender_window is None:
         _blender_window = scriptEditor.create_editor_instance()
