@@ -2,11 +2,13 @@ import os
 from copy import deepcopy
 from uuid import uuid4
 
+from multi_script_editor import managers
 from multi_script_editor.core.settings_model import SettingsModel
 from multi_script_editor.core.json_store import locked_json, read_json, write_json
 
 sessionFilename = 'pw_scriptEditor_session.json'
 backupFilename = 'pw_scriptEditor_session_backup.json'
+_UNSET = object()
 
 
 def get_restored_modified_state(file_path, modified):
@@ -35,7 +37,7 @@ def get_session_editor_state(edit, loaded_text):
 
 
 class SessionModel(object):
-    def __init__(self, settings_dir=None, *, read_only=False):
+    def __init__(self, settings_dir=None, *, read_only=False, dcc_version=_UNSET):
         self.read_only = read_only
         if settings_dir is None and not read_only:
             settings_model = SettingsModel()
@@ -44,14 +46,33 @@ class SessionModel(object):
         else:
             settings_model = SettingsModel(settings_dir=settings_dir)
         user_pref_folder = settings_model._get_user_pref_folder()
-        self.path = os.path.normpath(os.path.join(user_pref_folder, sessionFilename))
-        self._backup_path = os.path.normpath(
-            os.path.join(user_pref_folder, backupFilename)
-        )
+        if dcc_version is _UNSET:
+            dcc_version = managers.get_dcc_version()
+        self.dcc_version = dcc_version or None
+        legacy_session_path = os.path.normpath(os.path.join(user_pref_folder, sessionFilename))
+        self._legacy_session_path = legacy_session_path
+        if self.dcc_version:
+            versions_dir = os.path.join(user_pref_folder, 'versions')
+            self.path = os.path.normpath(
+                os.path.join(versions_dir, '{}_session.json'.format(self.dcc_version))
+            )
+            self._backup_path = os.path.normpath(
+                os.path.join(versions_dir, '{}_session_backup.json'.format(self.dcc_version))
+            )
+        else:
+            self.path = legacy_session_path
+            self._backup_path = os.path.normpath(
+                os.path.join(user_pref_folder, backupFilename)
+            )
         self._sessions_folder = os.path.join(user_pref_folder, 'mse_sessions')
         self._session_snapshot = []
         if not self.read_only and not os.path.exists(self.path):
-            self._write_json(self.path, [])
+            with locked_json(self.path):
+                if not os.path.exists(self.path):
+                    if self.dcc_version and os.path.exists(legacy_session_path):
+                        self._write_json(self.path, self._read_json(legacy_session_path, fallback=[]))
+                    else:
+                        self._write_json(self.path, [])
 
     def _read_json(self, path, fallback=None):
         if fallback is None:
@@ -69,7 +90,14 @@ class SessionModel(object):
 
     def readSession(self):
         if self.read_only:
-            session = self._normalize_session_tabs(self._read_json(self.path))
+            source_path = self.path
+            if (
+                self.dcc_version
+                and not os.path.exists(source_path)
+                and os.path.exists(self._legacy_session_path)
+            ):
+                source_path = self._legacy_session_path
+            session = self._normalize_session_tabs(self._read_json(source_path))
             self._session_snapshot = deepcopy(session)
             return session
         with locked_json(self.path):
@@ -82,7 +110,14 @@ class SessionModel(object):
 
     def getSessionTabNames(self):
         if self.read_only:
-            return [tab.get('name', '') for tab in self._read_json(self.path)]
+            source_path = self.path
+            if (
+                self.dcc_version
+                and not os.path.exists(source_path)
+                and os.path.exists(self._legacy_session_path)
+            ):
+                source_path = self._legacy_session_path
+            return [tab.get('name', '') for tab in self._read_json(source_path)]
         with locked_json(self.path):
             return [tab.get('name', '') for tab in self._read_json(self.path)]
 

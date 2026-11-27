@@ -8,6 +8,9 @@ from multi_script_editor.vendor.Qt.QtCore import QLockFile
 
 @contextmanager
 def locked_json(path):
+    folder = os.path.dirname(path)
+    if folder and not os.path.exists(folder):
+        os.makedirs(folder, exist_ok=True)
     lock = QLockFile(path + '.lock')
     if not lock.tryLock(5000):
         raise OSError(f'Could not lock settings file: {path}')
@@ -31,7 +34,7 @@ def read_json(path):
 def write_json(path, data):
     folder = os.path.dirname(path)
     if folder and not os.path.exists(folder):
-        os.makedirs(folder)
+        os.makedirs(folder, exist_ok=True)
     descriptor, temporary_path = tempfile.mkstemp(
         suffix='.tmp',
         dir=folder or None,

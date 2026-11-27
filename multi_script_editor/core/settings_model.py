@@ -8,6 +8,33 @@ from multi_script_editor.core.json_store import locked_json, read_json, write_js
 
 _USE_DEFAULT_FALLBACK = object()
 _READ_FAILED = object()
+_UNSET = object()
+
+VERSION_SCOPED_KEYS = frozenset({
+    # Appearance & DPI
+    'theme',
+    'font',
+    'outFontSize',
+    'randomize_custom_at_startup',
+    'high_dpi_scaling',
+    # Files & Explorer
+    'recent_files',
+    'explorer_current_path',
+    # Startup script
+    'startup_script_enabled',
+    'startup_script_mode',
+    'startup_script_path',
+    'startup_script_code',
+    # Window & dialog geometry
+    'geometry',
+    'maximized',
+    'center',
+    'splitter',
+    'horizontal_splitter',
+    'theme_editor_size',
+    'shortcut_manager_size',
+    'startup_script_dialog_size',
+})
 
 
 def settings_directory(owner=None):
@@ -40,11 +67,15 @@ class SettingsModel:
     settings_filename = 'pw_scriptEditor_pref.json'
     _cached_settings = None
     _directory_caches = {}
+    _version_caches = {}
+    _migrated_dirs = set()
+    VERSION_SCOPED_KEYS = VERSION_SCOPED_KEYS
+    use_version_overrides = True
     fallback_settings = None
     sanitize_font_weights = True
     create_if_missing = True
 
-    def __init__(self, settings_dir=None, owner=None, *, read_only=False):
+    def __init__(self, settings_dir=None, owner=None, *, read_only=False, dcc_version=_UNSET):
         if not read_only and _is_isolated_owner(owner):
             read_only = True
         self.read_only = read_only
@@ -52,85 +83,163 @@ class SettingsModel:
             self.create_if_missing = False
         self.settings_dir = (os.path.abspath(os.path.expanduser(os.fspath(settings_dir)))
                              if settings_dir is not None else settings_directory(owner))
+        if not self.use_version_overrides:
+            self.dcc_version = None
+        elif dcc_version is _UNSET:
+            from multi_script_editor import managers
+            self.dcc_version = managers.get_dcc_version()
+        else:
+            self.dcc_version = dcc_version or None
         self.path = self._get_settings_file_path()
+        self.version_path = self._get_version_file_path()
         self._base_settings = None
+        self._base_global_settings = None
+        self._base_version_settings = None
+
+    @staticmethod
+    def _get_home_dir():
+        user_home = os.path.expanduser('~')
+        env_home = os.getenv('HOME')
+        if os.name == 'nt' and env_home:
+            norm_env = os.path.normcase(os.path.abspath(env_home))
+            if os.path.basename(norm_env) in ('documents', 'my documents'):
+                return user_home
+        return env_home or user_home
+
+    @staticmethod
+    def _get_legacy_pref_folders(dcc_context, home):
+        """Return candidate legacy settings directories ordered from newest to oldest."""
+        roots = []
+        if dcc_context == 'hou':
+            try:
+                import hou
+                roots.append(hou.homeHoudiniDirectory())
+            except Exception:
+                pass
+            env_dir = os.getenv('HOUDINI_USER_PREF_DIR')
+            if env_dir:
+                roots.append(env_dir)
+        elif dcc_context == 'maya':
+            env_dir = os.getenv('MAYA_APP_DIR')
+            if env_dir:
+                roots.append(env_dir)
+        elif dcc_context == 'nuke':
+            roots.append(os.path.join(home, '.nuke'))
+        elif dcc_context == 'blender':
+            try:
+                import bpy
+                cfg = bpy.utils.user_resource('CONFIG')
+                if cfg:
+                    roots.append(cfg)
+            except Exception:
+                pass
+        else:
+            roots.append(home)
+
+        env_home = os.getenv('HOME')
+        if home and home not in roots:
+            roots.append(home)
+
+        candidates = []
+        from multi_script_editor import managers
+        dcc_folder = managers.get_dcc_folder_name(dcc_context)
+        if env_home and os.path.normcase(os.path.abspath(env_home)) != os.path.normcase(os.path.abspath(home)):
+            candidates.append(os.path.join(env_home, 'mse_settings', dcc_folder))
+        if home:
+            candidates.append(os.path.join(home, 'mse_settings', dcc_folder))
+        for root in roots:
+            if not root:
+                continue
+            candidates.append(os.path.join(root, 'mse_settings'))
+            candidates.append(root)
+        return candidates
+
+    @staticmethod
+    def _copy_file_atomic(src, dst):
+        dst_dir = os.path.dirname(dst)
+        os.makedirs(dst_dir, exist_ok=True)
+        with open(src, 'rb') as in_stream:
+            data = in_stream.read()
+        tmp_path = dst + '.migrate.tmp'
+        with open(tmp_path, 'wb') as out_stream:
+            out_stream.write(data)
+        os.replace(tmp_path, dst)
+
+    @classmethod
+    def _migrate_legacy_settings(cls, target_dir, dcc_context, home):
+        """Copy legacy settings into the unified per-DCC folder without deleting originals."""
+        os.makedirs(target_dir, exist_ok=True)
+        target_abs = os.path.abspath(target_dir)
+
+        files_to_copy = (
+            'pw_scriptEditor_pref.json',
+            'pw_scriptEditor_snippets.json',
+            'pw_scriptEditor_themes.json',
+            'pw_scriptEditor_file_states.json',
+            'pw_scriptEditor_clipboard.json',
+            'pw_scriptEditor_session.json',
+            'pw_scriptEditor_session_backup.json',
+        )
+        folders_to_copy = (
+            'mse_sessions',
+            'shortcut_profiles',
+        )
+
+        for candidate in cls._get_legacy_pref_folders(dcc_context, home):
+            if not candidate or os.path.abspath(candidate) == target_abs:
+                continue
+            if not os.path.isdir(candidate):
+                continue
+            for filename in files_to_copy:
+                src = os.path.join(candidate, filename)
+                dst = os.path.join(target_dir, filename)
+                if os.path.isfile(src) and not os.path.exists(dst):
+                    try:
+                        with locked_json(dst):
+                            if not os.path.exists(dst):
+                                cls._copy_file_atomic(src, dst)
+                    except Exception:
+                        pass
+            for foldername in folders_to_copy:
+                src = os.path.join(candidate, foldername)
+                dst = os.path.join(target_dir, foldername)
+                if os.path.isdir(src) and not os.path.exists(dst):
+                    try:
+                        shutil.copytree(src, dst, dirs_exist_ok=True)
+                    except Exception:
+                        pass
 
     def _get_user_pref_folder(self):
         if self.settings_dir is not None:
             return self.settings_dir
-        appData = None
         from multi_script_editor import managers
-        if managers.context == 'hou':
+        home = self._get_home_dir()
+        dcc_folder = managers.get_dcc_folder_name()
+        mse_settings_dir = os.path.join(home, '.config', 'mse', dcc_folder)
+
+        if not self.read_only and mse_settings_dir not in SettingsModel._migrated_dirs:
+            SettingsModel._migrated_dirs.add(mse_settings_dir)
             try:
-                import hou
-                appData = hou.homeHoudiniDirectory()
+                self._migrate_legacy_settings(mse_settings_dir, managers.context, home)
             except Exception:
-                appData = os.getenv('HOUDINI_USER_PREF_DIR')
-        elif managers.context == 'maya':
-            appData = os.getenv('MAYA_APP_DIR')
-        elif managers.context == 'nuke':
-            home = os.getenv('HOME') or os.path.expanduser('~')
-            appData = os.path.join(home, '.nuke')
-        elif managers.context == 'blender':
-            try:
-                import bpy
-                appData = bpy.utils.user_resource('CONFIG')
-            except Exception:
-                appData = None
-        else:
-            home = os.getenv('HOME') or os.path.expanduser('~')
-            appData = home
-
-        if not appData:
-            appData = os.path.expanduser('~')
-
-        mse_settings_dir = os.path.join(appData, 'mse_settings')
-
-        if not self.read_only and not getattr(SettingsModel, '_migrated', False):
-            SettingsModel._migrated = True
-            
-            if not os.path.exists(mse_settings_dir):
-                try:
-                    os.makedirs(mse_settings_dir)
-                except Exception:
-                    pass
-            
-            files_to_move = [
-                'pw_scriptEditor_pref.json',
-                'pw_scriptEditor_snippets.json',
-                'pw_scriptEditor_themes.json',
-                'pw_scriptEditor_session.json',
-                'pw_scriptEditor_session_backup.json'
-            ]
-            folders_to_move = [
-                'mse_sessions'
-            ]
-            
-            for f in files_to_move:
-                old_path = os.path.join(appData, f)
-                new_path = os.path.join(mse_settings_dir, f)
-                if os.path.exists(old_path) and not os.path.exists(new_path):
-                    try:
-                        shutil.move(old_path, new_path)
-                    except Exception:
-                        pass
-            
-            for folder in folders_to_move:
-                old_path = os.path.join(appData, folder)
-                new_path = os.path.join(mse_settings_dir, folder)
-                if os.path.exists(old_path) and not os.path.exists(new_path):
-                    try:
-                        shutil.move(old_path, new_path)
-                    except Exception:
-                        pass
+                pass
 
         return mse_settings_dir
 
     def _get_settings_file_path(self):
-        path = os.path.normpath(os.path.join(self._get_user_pref_folder(), self.settings_filename)).replace('\\','/')
+        path = os.path.normpath(os.path.join(self._get_user_pref_folder(), self.settings_filename)).replace('\\', '/')
         if self.create_if_missing and not os.path.exists(path):
-            write_json(path, self.get_defaults())
+            with locked_json(path):
+                if not os.path.exists(path):
+                    write_json(path, self.get_defaults())
         return path
+
+    def _get_version_file_path(self):
+        if not self.use_version_overrides or not self.dcc_version:
+            return None
+        return os.path.normpath(
+            os.path.join(self._get_user_pref_folder(), 'versions', '{}.json'.format(self.dcc_version))
+        ).replace('\\', '/')
 
     def _sanitize_font_weights(self, data):
         try:
@@ -177,26 +286,63 @@ class SettingsModel:
 
         traverse(data)
 
-    def _get_cache(self):
-        if self.settings_dir is not None:
-            return self._directory_caches.get((type(self), self.path))
-        return type(self)._cached_settings
+    def _cache_key(self):
+        norm_path = os.path.normcase(os.path.abspath(self.path))
+        return (type(self), norm_path, self.version_path)
 
-    def _set_cache(self, data):
-        if self.settings_dir is not None:
-            self._directory_caches[type(self), self.path] = data
-        else:
+    def _get_cache(self):
+        if self.settings_dir is None and self.version_path is None:
+            class_cached = type(self)._cached_settings
+            if class_cached is not None:
+                norm_path = os.path.normcase(os.path.abspath(self.path))
+                last_ref = self._directory_caches.get((type(self), '_last_cached_ref'))
+                if last_ref is None or class_cached is not last_ref[0] or last_ref[1] == norm_path:
+                    return class_cached
+        return self._directory_caches.get(self._cache_key())
+
+    def _set_cache(self, data, version_data=None):
+        key = self._cache_key()
+        self._directory_caches[key] = data
+        if self.settings_dir is None and self.version_path is None:
             type(self)._cached_settings = data
+            self._directory_caches[(type(self), '_last_cached_ref')] = (data, key[1])
+        if version_data is not None:
+            self._version_caches[key] = deepcopy(version_data)
+
+    def _invalidate_sibling_caches(self):
+        norm_path = os.path.normcase(os.path.abspath(self.path))
+        current_key = self._cache_key()
+        stale_keys = [
+            key for key in self._directory_caches
+            if key[0] is type(self) and len(key) == 3 and key[1] == norm_path and key != current_key
+        ]
+        for key in stale_keys:
+            self._directory_caches.pop(key, None)
+            self._version_caches.pop(key, None)
+        if self.settings_dir is not None or self.version_path is not None:
+            last_ref = self._directory_caches.get((type(self), '_last_cached_ref'))
+            if last_ref is not None and last_ref[1] == norm_path:
+                type(self)._cached_settings = None
+
+    @staticmethod
+    def _next_base_dict(local, merged):
+        next_base = {}
+        for key, value in merged.items():
+            if key in local and local[key] != value:
+                next_base[key] = deepcopy(local[key])
+            else:
+                next_base[key] = deepcopy(value)
+        return next_base
 
     def _fallback_data(self):
         if self.fallback_settings is not None:
             return self.fallback_settings.copy()
         return self.get_defaults()
 
-    def _read_json_file(self, fallback=_USE_DEFAULT_FALLBACK):
-        if os.path.exists(self.path) and os.path.isfile(self.path):
+    def _read_json_at(self, path, fallback=_USE_DEFAULT_FALLBACK):
+        if os.path.exists(path) and os.path.isfile(path):
             try:
-                data = read_json(self.path)
+                data = read_json(path)
                 if self.sanitize_font_weights:
                     self._sanitize_font_weights(data)
                 return data
@@ -204,38 +350,134 @@ class SettingsModel:
                 pass
         return self._fallback_data() if fallback is _USE_DEFAULT_FALLBACK else fallback
 
+    def _read_json_file(self, fallback=_USE_DEFAULT_FALLBACK):
+        return self._read_json_at(self.path, fallback=fallback)
+
     def _write_json_file(self, data):
         write_json(self.path, data)
 
+    def _read_combined_and_version(self):
+        global_data = self._read_json_file()
+        if not self.version_path:
+            return global_data, {}
+        raw_version = self._read_json_at(self.version_path, fallback={})
+        if not isinstance(raw_version, dict):
+            return global_data, {}
+        version_data = {
+            k: deepcopy(v) for k, v in raw_version.items()
+            if k in self.VERSION_SCOPED_KEYS
+        }
+        combined = deepcopy(global_data)
+        combined.update(deepcopy(version_data))
+        return combined, version_data
+
     def read_settings_from_disk(self):
-        return self._read_json_file()
+        combined, _ = self._read_combined_and_version()
+        return combined
 
     def read_settings(self):
         cached = self._get_cache()
         if cached is not None:
             self._base_settings = deepcopy(cached)
+            if self.version_path:
+                self._base_global_settings = {
+                    k: deepcopy(v) for k, v in cached.items()
+                    if k not in self.VERSION_SCOPED_KEYS
+                }
+                self._base_version_settings = deepcopy(
+                    self._version_caches.get(self._cache_key(), {})
+                )
             return cached
-        data = self.read_settings_from_disk()
+        data, version_data = self._read_combined_and_version()
         if not self.read_only or os.path.exists(self.path):
-            self._set_cache(data)
+            self._set_cache(data, version_data if self.version_path else None)
         self._base_settings = deepcopy(data)
+        if self.version_path:
+            self._base_global_settings = {
+                k: deepcopy(v) for k, v in data.items()
+                if k not in self.VERSION_SCOPED_KEYS
+            }
+            self._base_version_settings = deepcopy(version_data)
         return data
 
     def write_settings(self, data):
         if self.read_only:
             raise OSError('Settings model is read-only')
-        with locked_json(self.path):
-            base = self._base_settings
-            if base is None:
-                base = self.read_settings_from_disk()
-            merged = self._merge_settings(
-                base,
-                data,
-                self.read_settings_from_disk(),
+        if not self.version_path:
+            with locked_json(self.path):
+                base = self._base_settings
+                if base is None:
+                    base = self.read_settings_from_disk()
+                merged = self._merge_settings(
+                    base,
+                    data,
+                    self.read_settings_from_disk(),
+                )
+                self._write_json_file(merged)
+            self._set_cache(merged)
+            self._invalidate_sibling_caches()
+            self._base_settings = self._next_base_dict(data, merged)
+            return
+
+        local_global = {
+            k: v for k, v in data.items()
+            if k not in self.VERSION_SCOPED_KEYS
+        }
+        local_version = {
+            k: v for k, v in data.items()
+            if k in self.VERSION_SCOPED_KEYS
+        }
+
+        with locked_json(self.path), locked_json(self.version_path):
+            remote_raw = self._read_json_file()
+            remote_global = {
+                k: v for k, v in remote_raw.items()
+                if k not in self.VERSION_SCOPED_KEYS
+            }
+            base_global = (
+                self._base_global_settings
+                if self._base_global_settings is not None
+                else remote_global
             )
-            self._write_json_file(merged)
-        self._set_cache(merged)
-        self._base_settings = deepcopy(merged)
+            merged_global_only = self._merge_settings(
+                base_global,
+                local_global,
+                remote_global,
+            )
+            # Preserve existing fallback values for version-scoped keys so new versions inherit defaults.
+            final_global = {
+                k: deepcopy(v) for k, v in remote_raw.items()
+                if k in self.VERSION_SCOPED_KEYS
+            }
+            final_global.update(merged_global_only)
+
+            remote_version_raw = self._read_json_at(self.version_path, fallback={})
+            remote_version = (
+                {k: v for k, v in remote_version_raw.items() if k in self.VERSION_SCOPED_KEYS}
+                if isinstance(remote_version_raw, dict)
+                else {}
+            )
+            base_version = (
+                self._base_version_settings
+                if self._base_version_settings is not None
+                else remote_version
+            )
+            merged_version = self._merge_settings(
+                base_version,
+                local_version,
+                remote_version,
+            )
+
+            self._write_json_file(final_global)
+            write_json(self.version_path, merged_version)
+
+        combined = deepcopy(final_global)
+        combined.update(deepcopy(merged_version))
+        self._set_cache(combined, merged_version)
+        self._invalidate_sibling_caches()
+        self._base_settings = self._next_base_dict(data, combined)
+        self._base_global_settings = self._next_base_dict(local_global, merged_global_only)
+        self._base_version_settings = self._next_base_dict(local_version, merged_version)
 
     @classmethod
     def _merge_settings(cls, base, local, remote):
@@ -297,6 +539,7 @@ class SettingsModel:
 class SnippetsModel(SettingsModel):
     settings_filename = 'pw_scriptEditor_snippets.json'
     _cached_settings = None
+    use_version_overrides = False
     fallback_settings = {'snippets': {}}
     sanitize_font_weights = False
     create_if_missing = False
@@ -318,6 +561,8 @@ class SnippetsModel(SettingsModel):
 
 class FileStateModel(SettingsModel):
     settings_filename = 'pw_scriptEditor_file_states.json'
+    _cached_settings = None
+    use_version_overrides = False
     fallback_settings = {}
     sanitize_font_weights = False
     create_if_missing = False
@@ -354,6 +599,7 @@ class FileStateModel(SettingsModel):
 class ThemesModel(SettingsModel):
     settings_filename = 'pw_scriptEditor_themes.json'
     _cached_settings = None
+    use_version_overrides = False
     create_if_missing = False
 
     def read_settings(self):
@@ -372,8 +618,16 @@ class ThemesModel(SettingsModel):
         if 'colors' in pref_settings:
             data = {'colors': pref_settings['colors']}
             if not self.read_only:
-                self.write_settings(data)
-                self._set_cache(data)
+                with locked_json(self.path):
+                    existing = self._read_json_file(fallback=_READ_FAILED)
+                    if existing is _READ_FAILED:
+                        self._write_json_file(data)
+                        migrated = data
+                    else:
+                        migrated = existing
+                self._set_cache(migrated)
+                self._base_settings = deepcopy(migrated)
+                return migrated
             return data
             
         return self.get_defaults()
@@ -386,6 +640,7 @@ class ThemesModel(SettingsModel):
 class ClipboardModel(SettingsModel):
     settings_filename = 'pw_scriptEditor_clipboard.json'
     _cached_settings = None
+    use_version_overrides = False
     fallback_settings = {'history': []}
     sanitize_font_weights = False
     create_if_missing = False

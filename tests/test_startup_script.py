@@ -1324,10 +1324,11 @@ class StartupScriptTests(unittest.TestCase):
 
             orig_mse_dir = os.environ.pop('MSE_SETTINGS_DIR', None)
             orig_cached = SettingsModel._cached_settings
-            orig_migrated = getattr(SettingsModel, '_migrated', False)
+            orig_migrated_dirs = set(SettingsModel._migrated_dirs)
             try:
                 SettingsModel._cached_settings = None
-                SettingsModel._migrated = False
+                SettingsModel._directory_caches.clear()
+                SettingsModel._migrated_dirs.clear()
                 with patch.dict(os.environ, {'HOME': home_dir, 'USERPROFILE': home_dir}):
                     ro_data = SettingsModel(read_only=True).read_settings()
                     self.assertIsNone(ro_data.get('theme'))
@@ -1337,7 +1338,8 @@ class StartupScriptTests(unittest.TestCase):
                     self.assertEqual(rw_data.get('theme'), 'Monokai')
             finally:
                 SettingsModel._cached_settings = orig_cached
-                SettingsModel._migrated = orig_migrated
+                SettingsModel._directory_caches.clear()
+                SettingsModel._migrated_dirs = orig_migrated_dirs
                 if orig_mse_dir is not None:
                     os.environ['MSE_SETTINGS_DIR'] = orig_mse_dir
 
