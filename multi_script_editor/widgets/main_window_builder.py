@@ -545,7 +545,7 @@ class ScriptEditorUIBuilder:
             callback=editor.executeAll,
             icon='all',
             shortcut='Alt+Return',
-            context=Qt.ApplicationShortcut,
+            context=Qt.WidgetWithChildrenShortcut,
             contextual_shortcuts=['Enter'],
             status_tip='Execute all code in the current tab',
         )
@@ -555,7 +555,7 @@ class ScriptEditorUIBuilder:
             callback=editor.executeLine,
             icon='line',
             shortcut=('Ctrl+Shift+Return', 'Ctrl+Shift+Enter'),
-            context=Qt.ApplicationShortcut,
+            context=Qt.WidgetWithChildrenShortcut,
             status_tip='Execute the current line',
         )
         action(
@@ -1019,21 +1019,26 @@ class ScriptEditorUIBuilder:
     @staticmethod
     def _build_shortcuts(editor):
         recent_files_sc = QShortcut(QKeySequence('Ctrl+P'), editor)
-        recent_files_sc.setContext(Qt.ApplicationShortcut)
+        recent_files_sc.setContext(Qt.WidgetWithChildrenShortcut)
         recent_files_sc.activated.connect(editor.showRecentFiles)
         editor._recent_files_sc = recent_files_sc
 
         open_tabs_sc = QShortcut(QKeySequence('Ctrl+Tab'), editor)
-        open_tabs_sc.setContext(Qt.ApplicationShortcut)
+        open_tabs_sc.setContext(Qt.WidgetWithChildrenShortcut)
         open_tabs_sc.activated.connect(editor.showOpenTabs)
         editor._open_tabs_sc = open_tabs_sc
 
         editor.captureDefaultShortcuts()
 
-        # Ensure all actions with window-level shortcuts are added to the main window
-        # so they remain active even if both the menus and toolbar are hidden.
+        # Scope window/application actions to the editor widget hierarchy so
+        # docked host applications (such as Maya) keep their own global shortcuts,
+        # while adding actions to the main window so they work with hidden menus/toolbar.
+        existing_actions = set(editor.actions())
         for action in editor.findChildren(QAction):
+            if action.shortcutContext() in (Qt.WindowShortcut, Qt.ApplicationShortcut):
+                action.setShortcutContext(Qt.WidgetWithChildrenShortcut)
             if action.shortcut() and not action.shortcut().isEmpty():
                 if action.shortcutContext() != Qt.WidgetShortcut:
-                    if action not in editor.actions():
+                    if action not in existing_actions:
                         editor.addAction(action)
+                        existing_actions.add(action)

@@ -236,7 +236,11 @@ class scriptEditorClass(QMainWindow):
                 shortcut.setKey(QKeySequence())
 
         if hasattr(self, 'tab'):
-            for shortcut in self.tab.findChildren(QShortcut):
+            tab_shortcuts = list(self.tab.findChildren(QShortcut))
+            for shortcut in getattr(self.tab, '_tab_shortcuts', ()):
+                if shortcut not in tab_shortcuts:
+                    tab_shortcuts.append(shortcut)
+            for shortcut in tab_shortcuts:
                 shortcut.setEnabled(False)
                 shortcut.setKey(QKeySequence())
             if getattr(self.tab, 'new_tab_button', None) is not None:
@@ -2458,6 +2462,13 @@ class scriptEditorClass(QMainWindow):
             allow_delete=True,
             delete_callback=self.removeRecentFile
         )
+        # Keep Ctrl+P cycling scoped to the popup while it owns focus.
+        recent_next_sc = QShortcut(
+            QKeySequence('Ctrl+P'),
+            self.generic_symbol_widget,
+            lambda: self.generic_symbol_widget.navigate_next(wrap=True),
+        )
+        recent_next_sc.setContext(Qt.WidgetWithChildrenShortcut)
 
     def removeRecentFile(self, path, prompt=True):
         if prompt:
@@ -2519,6 +2530,19 @@ class scriptEditorClass(QMainWindow):
             hide_search=True,
             auto_accept_on_ctrl_release=True
         )
+        # Keep Ctrl+Tab / Ctrl+Shift+Tab cycling scoped to the popup while it owns focus.
+        open_tabs_next_sc = QShortcut(
+            QKeySequence('Ctrl+Tab'),
+            self.generic_symbol_widget,
+            lambda: self.generic_symbol_widget.navigate_next(wrap=True),
+        )
+        open_tabs_next_sc.setContext(Qt.WidgetWithChildrenShortcut)
+        open_tabs_prev_sc = QShortcut(
+            QKeySequence('Ctrl+Shift+Tab'),
+            self.generic_symbol_widget,
+            lambda: self.generic_symbol_widget.navigate_prev(wrap=True),
+        )
+        open_tabs_prev_sc.setContext(Qt.WidgetWithChildrenShortcut)
 
         if self.tab.count() > 1:
             self.generic_symbol_widget.navigate_next()

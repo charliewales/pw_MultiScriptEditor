@@ -46,6 +46,7 @@ from multi_script_editor.widgets.pythonSyntax import design
 _FILTERED_EVENT_TYPES = frozenset((
     QEvent.KeyPress,
     QEvent.KeyRelease,
+    QEvent.FocusOut,
     QEvent.MouseButtonPress,
     QEvent.MouseButtonRelease,
     QEvent.MouseButtonDblClick,
@@ -297,27 +298,32 @@ class tabWidgetClass(QTabWidget):
         # and wait for apply_settings to trigger it.
 
         # connects
-        QShortcut(QKeySequence("Ctrl+W"), self, self.close_current_tab)
-        QShortcut(QKeySequence("Alt+R"), self, self.renameTab)
-        sc = QShortcut(QKeySequence("Alt+Shift+C"), self, self.copyFilePath)
-        sc.setContext(Qt.WidgetWithChildrenShortcut)
-        self.reload_file_shortcut = QShortcut(
-            QKeySequence("Ctrl+Alt+Shift+L"),
-            self,
+        shortcut_parent = parent if isinstance(parent, QWidget) else self
+        self._tab_shortcuts = []
+
+        def _add_tab_shortcut(sequence, callback):
+            sc = QShortcut(QKeySequence(sequence), shortcut_parent, callback)
+            sc.setContext(Qt.WidgetWithChildrenShortcut)
+            self._tab_shortcuts.append(sc)
+            return sc
+
+        _add_tab_shortcut("Ctrl+W", self.close_current_tab)
+        _add_tab_shortcut("Alt+R", self.renameTab)
+        _add_tab_shortcut("Alt+Shift+C", self.copyFilePath)
+        self.reload_file_shortcut = _add_tab_shortcut(
+            "Ctrl+Alt+Shift+L",
             self.reloadFile,
         )
-        self.reload_file_shortcut.setContext(
-            Qt.WidgetWithChildrenShortcut
-        )
-        self.dedicated_output_shortcut = QShortcut(
-            QKeySequence("Alt+Shift+D"),
-            self,
+        self.dedicated_output_shortcut = _add_tab_shortcut(
+            "Alt+Shift+D",
             self.toggle_current_tab_dedicated_output,
         )
-        self.dedicated_output_shortcut.setContext(Qt.WindowShortcut)
 
         for i in range(1, 10):
-            QShortcut(QKeySequence("Ctrl+%d" % i), self, lambda i=i: self.switch_to_tab_index(i-1))
+            _add_tab_shortcut(
+                "Ctrl+%d" % i,
+                lambda i=i: self.switch_to_tab_index(i - 1),
+            )
 
         self.currentChanged.connect(self.onTabChanged)
         self.tabBarClicked.connect(self._schedule_editor_focus_after_tab_click)
@@ -353,6 +359,33 @@ class tabWidgetClass(QTabWidget):
     def on_tab_bar_double_clicked(self, index):
         if index >= 0:
             self.renameTab(index)
+
+    def _editor_root_widget(self):
+        return self.p if isinstance(self.p, QWidget) else self
+
+    def _is_widget_inside_editor(self, widget):
+        root = self._editor_root_widget()
+        return bool(isinstance(widget, QWidget) and (widget is root or root.isAncestorOf(widget)))
+
+    def _has_editor_focus(self):
+        root = self._editor_root_widget()
+        if not root.isVisible() or not self.isVisible():
+            return False
+        return self._is_widget_inside_editor(QApplication.focusWidget())
+
+    def _is_event_inside_editor(self, obj):
+        root = self._editor_root_widget()
+        if not root.isVisible() or not self.isVisible():
+            return False
+        if isinstance(obj, QWidget):
+            if not self._is_widget_inside_editor(obj):
+                return False
+            focus_widget = QApplication.focusWidget()
+            if focus_widget is not None and not self._is_widget_inside_editor(focus_widget):
+                return False
+            return True
+        # Non-QWidget targets (such as QWidgetWindow) receive KeyPress before the focused QWidget.
+        return self._is_widget_inside_editor(QApplication.focusWidget())
 
     def eventFilter(self, obj, event):
         event_type = event.type()
@@ -412,12 +445,15 @@ class tabWidgetClass(QTabWidget):
         if event_type not in (
             QEvent.KeyPress,
             QEvent.KeyRelease,
+            QEvent.FocusOut,
             QEvent.WindowDeactivate,
             QEvent.ApplicationDeactivate,
         ):
             return False
 
         if event_type == QEvent.KeyPress:
+            if not self._is_event_inside_editor(obj):
+                return False
             key = event.key()
             if key == Qt.Key_Control and not self._ctrl_pressed:
                 quick_tab_switching = True
@@ -442,6 +478,17 @@ class tabWidgetClass(QTabWidget):
                 )
         elif event_type == QEvent.KeyRelease:
             if event.key() == Qt.Key_Control and self._ctrl_pressed:
+                self._ctrl_pressed = False
+                self.show_tab_numbers(False)
+        elif event_type == QEvent.FocusOut:
+            if self._ctrl_pressed and not self._has_editor_focus():
+                self._ctrl_pressed = False
+                self.show_tab_numbers(False)
+        elif event_type == QEvent.WindowDeactivate:
+            if self._ctrl_pressed and (
+                obj is self._editor_root_widget().window()
+                or not self._has_editor_focus()
+            ):
                 self._ctrl_pressed = False
                 self.show_tab_numbers(False)
         else:
