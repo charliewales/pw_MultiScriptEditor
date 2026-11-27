@@ -31,6 +31,11 @@ ns = main.__dict__
 def getMayaWindow():
     return wrapInstance(int(omui.MQtUtil.mainWindow()), QWidget)
 
+
+def eval_mel(command):
+    """Evaluate a MEL script string inside Maya."""
+    return mel.eval(command)
+
 def show(dock=False):
     if dock:
         showDockControl()

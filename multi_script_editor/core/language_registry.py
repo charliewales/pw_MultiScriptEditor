@@ -11,6 +11,7 @@ class LanguageSpec:
     comment_suffix: str = ''
     explorer_color: str = '#98c379'
     executable: bool = False
+    executable_contexts: tuple = ()
     python_completion: bool = False
 
 
@@ -105,6 +106,16 @@ LANGUAGE_SPECS = (
         comment_prefix='<!--',
         comment_suffix='-->',
         explorer_color='#98c379',
+    ),
+    LanguageSpec(
+        name='MEL',
+        dialog_group='MEL',
+        extensions=('.mel',),
+        highlighter_name='MelHighlighterClass',
+        comment_prefix='//',
+        explorer_color='#56b6c2',
+        executable=True,
+        executable_contexts=('maya',),
     ),
     LanguageSpec(
         name='Python',
@@ -204,6 +215,17 @@ def get_language_spec(extension):
     if not ext.startswith('.'):
         ext = '.' + ext
     return LANGUAGE_BY_EXTENSION.get(ext)
+
+
+def is_extension_executable(extension, context=None):
+    if not extension:
+        return True
+    spec = get_language_spec(extension)
+    if not spec or not spec.executable:
+        return False
+    if spec.executable_contexts:
+        return context in spec.executable_contexts
+    return True
 
 
 def build_file_dialog_filter():

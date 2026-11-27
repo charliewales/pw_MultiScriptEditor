@@ -8,6 +8,7 @@ from multi_script_editor.icons import icons
 from multi_script_editor.vendor.Qt.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPalette, QPixmap, QTextCursor, QTextDocument, QTextFormat
 from multi_script_editor.vendor.Qt.QtWidgets import QAction, QComboBox, QHBoxLayout, QLabel, QPlainTextEdit, QTextEdit, QToolButton, QWidget
 from multi_script_editor.widgets.pythonSyntax import design, syntaxHighLighter
+from multi_script_editor.widgets.pythonSyntax.extraSyntaxes import MelHighlighterClass
 
 font_name = 'monospace'
 
@@ -410,7 +411,7 @@ class ExecutionNavigation(QWidget):
 
 
 class OutputHighlighterClass(syntaxHighLighter.PythonHighlighterClass):
-    """Python highlighter with theme-aware highlighting for Maya log severity prefixes."""
+    """Output panel highlighter combining Python, MEL rules, and DCC severity prefixes."""
 
     def __init__(self, document, colors=None):
         super().__init__(document, colors)
@@ -427,6 +428,14 @@ class OutputHighlighterClass(syntaxHighLighter.PythonHighlighterClass):
             self.colors.get('keywords', (152, 195, 121)),
             bold=False,
         )
+        self._mel_rules = [
+            (
+                compiled_re,
+                group_index,
+                self.getStyle(self.colors.get(color_key, fallback), bold),
+            )
+            for compiled_re, group_index, color_key, fallback, bold in MelHighlighterClass._OUTPUT_OVERLAY_SPECS
+        ]
         self._maya_prefix_formats = (
             ('// Error:', self._maya_error_format),
             ('# Error:', self._maya_error_format),
@@ -450,6 +459,18 @@ class OutputHighlighterClass(syntaxHighLighter.PythonHighlighterClass):
                         self.setFormat(start, end - start, self.whitespace_format)
                 return
         super().highlightBlock(text)
+
+        if not stripped.startswith('#'):
+            for expression, nth, text_format in self._mel_rules:
+                for match in expression.finditer(text):
+                    index = match.start(nth)
+                    length = match.end(nth) - index
+                    if length > 0:
+                        self.setFormat(index, length, text_format)
+            if '//' in text and (' ' in text or '\t' in text):
+                for match in self.whitespace_regex.finditer(text):
+                    start, end = match.span()
+                    self.setFormat(start, end - start, self.whitespace_format)
 
 
 class outputClass(BaseTextWidgetMixin, QPlainTextEdit):

@@ -240,3 +240,29 @@ class IniHighlighterClass(BaseHighlighterClass):
         (r'\b[\d.]+\b', 0, 'digits', (255, 255, 0), False),
         (r'[;#].*', 0, 'comment', (128, 128, 128), False),
     ))
+
+
+class MelHighlighterClass(BaseHighlighterClass):
+    _MEL_KEYWORDS = (
+        'proc', 'global', 'source', 'eval', 'evalDeferred', 'catch', 'catchQuiet',
+        'int', 'float', 'string', 'vector', 'matrix', 'if', 'else', 'for', 'while',
+        'do', 'switch', 'case', 'default', 'break', 'continue', 'return', 'in',
+        'true', 'false', 'on', 'off', 'yes', 'no',
+    )
+    _OUTPUT_OVERLAY_SPECS = _compile_pattern_specs((
+        (r'^\s*([A-Za-z_]\w*)(?=(?:\s|;).*;\s*$)', 1, 'methods', (120, 190, 205), False),
+        (r'\b(proc|global|source|evalDeferred|catchQuiet|vector|matrix|string)\b', 0, 'keywords', (65, 255, 130), True),
+        (r'\$[A-Za-z_]\w*', 0, 'definition', (255, 160, 250), False),
+        (r'(?<=\s)-[A-Za-z][A-Za-z0-9_]*\b', 0, 'extra', (110, 180, 230), False),
+        (r'"[^"\\]*(?:\\.[^"\\]*)*"', 0, 'string', (245, 165, 18), False),
+        (r'//[^\n]*', 0, 'comment', (110, 100, 100), False),
+    ))
+    _COMPILED_RULE_SPECS = _compile_pattern_specs((
+        (r'^\s*([A-Za-z_]\w*)(?=(?:\s|;).*;\s*$)', 1, 'methods', (120, 190, 205), False),
+        (r'\b(' + '|'.join(_MEL_KEYWORDS) + r')\b', 0, 'keywords', (65, 255, 130), True),
+        (r'\$[A-Za-z_]\w*', 0, 'definition', (255, 160, 250), False),
+        (r'(?<=\s)-[A-Za-z][A-Za-z0-9_]*\b', 0, 'extra', (110, 180, 230), False),
+        (r'\b[-+]?\d+(?:\.\d+)?\b', 0, 'digits', (250, 255, 62), False),
+        (r'"[^"\\]*(?:\\.[^"\\]*)*"', 0, 'string', (245, 165, 18), False),
+        (r'//[^\n]*', 0, 'comment', (110, 100, 100), False),
+    ))

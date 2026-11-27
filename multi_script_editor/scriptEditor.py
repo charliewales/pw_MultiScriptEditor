@@ -83,6 +83,7 @@ from multi_script_editor.core.git_manager import GitManager
 from multi_script_editor.core.language_registry import (
     LANGUAGE_NAME_BY_EXTENSION as _LANGUAGE_BY_EXTENSION,
     build_file_dialog_filter,
+    is_extension_executable,
 )
 
 FILE_DIALOG_FILTER_STRING = build_file_dialog_filter()
@@ -632,12 +633,16 @@ class scriptEditorClass(QMainWindow):
                     'Plain Text',
                 )
             else:
+                ext = ''
                 lang = 'Python'
 
             self.lbl_lang.setText(lang)
 
             is_isolated = getattr(self, '_isolated', False)
-            can_execute = (lang == 'Python') and not is_isolated
+            can_execute = (
+                is_extension_executable(ext, managers.context)
+                and not is_isolated
+            )
             for act in (
                 self.execAll_act,
                 self.execLine_act,
@@ -2302,6 +2307,11 @@ class scriptEditorClass(QMainWindow):
             self.tab.clear()
             self.tab.addNewTab()
 
+    def _command_comment_prefix(self):
+        current = self.tab.currentWidget() if hasattr(self, 'tab') else None
+        edit = getattr(current, 'edit', None)
+        return getattr(edit, 'comment_prefix', '#') or '#'
+
     def executeAll(self):
         if getattr(self, '_isolated', False):
             return
@@ -2309,7 +2319,7 @@ class scriptEditorClass(QMainWindow):
             return
         allText = self.tab.getCurrentText()
         if self.print_command_act.isChecked():
-            allText += '\n# Execute All'
+            allText += f'\n{self._command_comment_prefix()} Execute All'
         if allText:
             self.execute_command_requested.emit(allText.strip(), self.clear_exec_act.isChecked())
 
@@ -2320,7 +2330,7 @@ class scriptEditorClass(QMainWindow):
             return
         text = self.tab.getCurrentLine()
         if self.print_command_act.isChecked():
-            text += '\n# Execute Line'
+            text += f'\n{self._command_comment_prefix()} Execute Line'
         if text:
             self.execute_command_requested.emit(text, self.clear_exec_act.isChecked())
 
@@ -2331,7 +2341,7 @@ class scriptEditorClass(QMainWindow):
             return
         text = self.tab.getCurrentSelectedText()
         if self.print_command_act.isChecked():
-            text += '\n# Execute Selected'
+            text += f'\n{self._command_comment_prefix()} Execute Selected'
         if text:
             self.execute_command_requested.emit(text, self.clear_exec_act.isChecked())
 

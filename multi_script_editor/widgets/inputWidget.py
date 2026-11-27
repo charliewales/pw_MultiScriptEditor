@@ -648,6 +648,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         'BatchHighlighterClass': extraSyntaxes.BatchHighlighterClass,
         'BashHighlighterClass': extraSyntaxes.BashHighlighterClass,
         'IniHighlighterClass': extraSyntaxes.IniHighlighterClass,
+        'MelHighlighterClass': extraSyntaxes.MelHighlighterClass,
     }
 
     def _get_highlighter_config(self, ext):

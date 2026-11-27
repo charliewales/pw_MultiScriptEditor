@@ -183,8 +183,14 @@ class MainPresenter:
         clock_start = time.perf_counter() if record is not None else None
         success = False
         try:
-            success = self.execution_manager.run_command(
-                command, namespace, output_callback, close_callback)
+            current_widget = self.view.tab.currentWidget() if hasattr(self.view, 'tab') else None
+            file_path = getattr(current_widget, 'file_path', None)
+            ext = os.path.splitext(file_path)[1].lower() if file_path else ''
+            if ext == '.mel':
+                success = self._execute_mel_command(command, output_callback)
+            else:
+                success = self.execution_manager.run_command(
+                    command, namespace, output_callback, close_callback)
         except ExecutionStopped:
             success = 'stopped'
         finally:
@@ -210,6 +216,21 @@ class MainPresenter:
             if close_requested:
                 self.view.close()
         return success
+
+    @staticmethod
+    def _execute_mel_command(command, output_callback):
+        if managers.context != 'maya':
+            output_callback('// Error: MEL execution is only available inside Maya.')
+            return False
+        from multi_script_editor.managers import _maya
+        try:
+            result = _maya.eval_mel(command)
+        except Exception as error:
+            output_callback(f'// Error: {error}')
+            return False
+        if result is not None:
+            output_callback(repr(result))
+        return True
 
     def request_autocomplete(self, text, line, column, namespace, fuzzy, context, on_ready=None):
         """
