@@ -28,6 +28,28 @@ QWidget:item:selected
     background-color: rgb[highlight_line];
 }
 
+QFrame
+{
+    margin: 0px;
+    padding: 0px;
+}
+
+QMainWindow#pw_scriptEditor,
+QWidget#centralwidget,
+QFrame#frame_2,
+QWidget#verticalLayoutWidget,
+QWidget#verticalLayoutWidget_2,
+QWidget#editorContainer,
+QWidget#outlinePanel,
+QStackedWidget#outputStack,
+EditorTabContainer,
+lineNumberBarClass
+{
+    margin: 0px;
+    padding: 0px;
+    border: none;
+}
+
 QSplitter::handle {
     background-color: rgb[window];
 }
@@ -471,6 +493,9 @@ QAbstractItemView::item:hover {
 
 QSplitter {
     background-color: rgb[window];
+    margin: 0px;
+    padding: 0px;
+    border: none;
 }
 
 QSplitter::handle {
@@ -489,8 +514,17 @@ QSplitter::handle:hover, QSplitter::handle:pressed {
     background-color: rgb[highlight_line];
 }
 
+QTabWidget {
+    margin: 0px;
+    padding: 0px;
+    border: none;
+}
+
 QTabWidget::pane  { /* The tab widget frame */
     border: none;
+    margin: 0px;
+    padding: 0px;
+    top: 0px;
 }
 
 
@@ -692,10 +726,30 @@ QLineEdit#outlineFilter, QLineEdit#explorerPathFilterInput
     padding: 2px;
 }
 
-QStatusBar, QStatusBar QLabel
+QStatusBar
 {
     background-color: rgb[window];
     color: rgb[status_bar_text];
+    margin: 0px;
+    padding: 0px;
+    border: none;
+    min-height: 0px;
+}
+
+QStatusBar::item
+{
+    border: none;
+    margin: 0px;
+    padding: 0px;
+}
+
+QStatusBar QLabel
+{
+    background-color: rgb[window];
+    color: rgb[status_bar_text];
+    margin: 0px;
+    padding: 0px 5px;
+    border: none;
 }
 
 QToolTip

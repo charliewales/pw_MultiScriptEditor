@@ -11,17 +11,24 @@ nuke_nodes = dir(nuke.nodes)
 
 from multi_script_editor.core.dcc_log import DCCLogMenuController
 from multi_script_editor.managers._nuke_log import NUKE_LOG_LEVELS, NukeLogBridge
-from multi_script_editor.vendor.Qt.QtCore import Qt
+from multi_script_editor.vendor.Qt.QtCore import QEvent, QTimer, Qt
 from multi_script_editor.vendor.Qt.QtWidgets import (
     QAbstractItemView,
     QAction,
     QApplication,
     QDialog,
+    QFrame,
     QListWidget,
     QListWidgetItem,
+    QMainWindow,
     QMenu,
     QPushButton,
+    QScrollArea,
+    QSplitter,
+    QStackedWidget,
+    QTabWidget,
     QVBoxLayout,
+    QWidget,
 )
 
 from multi_script_editor import scriptEditor
@@ -37,10 +44,112 @@ qNuke = getMainWindow()
 
 _nuke_window = None
 
+_NUKE_PANEL_STOP_CLASSES = ('Dock', 'MainWindow', 'TabWidget', 'Splitter')
+
+
+def _clear_layout_margins(layout):
+    """Zero margins and spacing on a layout and its direct child sub-layouts."""
+    if layout is None:
+        return
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(0)
+    for index in range(layout.count()):
+        item = layout.itemAt(index)
+        if item is None:
+            continue
+        sub_layout = item.layout()
+        if sub_layout is not None:
+            _clear_layout_margins(sub_layout)
+
+
+def clear_nuke_panel_margins(widget, max_depth=8):
+    """Strip outer margins/frames from Nuke's intermediate panel wrappers."""
+    if widget is None:
+        return
+    parent = widget.parentWidget()
+    depth = 0
+    while parent is not None and depth < max_depth:
+        if parent.isWindow() or isinstance(
+            parent,
+            (QStackedWidget, QTabWidget, QSplitter, QMainWindow),
+        ):
+            break
+        class_name = parent.metaObject().className()
+        if any(token in class_name for token in _NUKE_PANEL_STOP_CLASSES):
+            break
+
+        parent.setContentsMargins(0, 0, 0, 0)
+        if isinstance(parent, QFrame):
+            parent.setFrameShape(QFrame.NoFrame)
+        if isinstance(parent, QScrollArea):
+            if hasattr(parent, 'setViewportMargins'):
+                parent.setViewportMargins(0, 0, 0, 0)
+            viewport = parent.viewport()
+            if viewport is not None:
+                viewport.setContentsMargins(0, 0, 0, 0)
+        if parent.layout() is not None:
+            _clear_layout_margins(parent.layout())
+
+        margins = parent.contentsMargins()
+        if (
+            margins.left()
+            or margins.top()
+            or margins.right()
+            or margins.bottom()
+        ) and not parent.styleSheet().strip():
+            parent.setStyleSheet('margin: 0px; padding: 0px; border: none;')
+
+        parent = parent.parentWidget()
+        depth += 1
+
+
+class NukeScriptEditorPanel(QWidget):
+    """Zero-margin wrapper widget registered with Nuke's panel system."""
+
+    def __init__(self, parent=None):
+        super(NukeScriptEditorPanel, self).__init__(parent)
+        self.setObjectName('pw_nukeScriptEditorPanel')
+        self.setContentsMargins(0, 0, 0, 0)
+        self.setStyleSheet(
+            'QWidget#pw_nukeScriptEditorPanel '
+            '{ margin: 0px; padding: 0px; border: none; }'
+        )
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        self.editor = scriptEditor.create_editor_instance(parent=self)
+        self.editor.setWindowFlags(Qt.Widget)
+        if self.editor.statusBar() is not None:
+            self.editor.statusBar().setSizeGripEnabled(False)
+        layout.addWidget(self.editor)
+
+    def _sync_panel_margins(self):
+        clear_nuke_panel_margins(self)
+
+    def showEvent(self, event):
+        super(NukeScriptEditorPanel, self).showEvent(event)
+        self._sync_panel_margins()
+        QTimer.singleShot(0, self._sync_panel_margins)
+
+    def changeEvent(self, event):
+        super(NukeScriptEditorPanel, self).changeEvent(event)
+        if event.type() in (QEvent.ParentChange, QEvent.Polish):
+            self._sync_panel_margins()
+            QTimer.singleShot(0, self._sync_panel_margins)
+
+    def closeEvent(self, event):
+        if getattr(self, 'editor', None) is not None:
+            self.editor.close()
+        super(NukeScriptEditorPanel, self).closeEvent(event)
+
 
 def show(panel=False):
     if panel:
-        nukescripts.panels.registerWidgetAsPanel("multi_script_editor.scriptEditor.scriptEditorClass", "Multi Script Editor", "pw_multi_script_editor")
+        nukescripts.panels.registerWidgetAsPanel(
+            "multi_script_editor.managers._nuke.NukeScriptEditorPanel",
+            "Multi Script Editor",
+            "pw_multi_script_editor",
+        )
     else:
         return showWindow()
 

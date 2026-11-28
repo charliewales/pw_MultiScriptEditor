@@ -2168,6 +2168,7 @@ class EditorTabContainer(QWidget):
         self.has_dedicated_output = False
         self.output_widget = None
         self.setMinimumWidth(0)
+        self.setContentsMargins(0, 0, 0, 0)
 
         vbox = QVBoxLayout(self)
         vbox.setSpacing(0)
@@ -2205,6 +2206,7 @@ class EditorTabContainer(QWidget):
             self.edit.document().clearUndoRedoStacks()
             self.edit.document().setModified(False)
         self.lineNum = numBarWidget.lineNumberBarClass(self.edit, self)
+        self.lineNum.setContentsMargins(0, 0, 0, 0)
         self.edit.updateRequest.connect(self.lineNum.update_from_editor)
         self.edit.document().blockCountChanged.connect(lambda: self.lineNum.update())
         self.edit.cursorPositionChanged.connect(self.lineNum.request_repaint)

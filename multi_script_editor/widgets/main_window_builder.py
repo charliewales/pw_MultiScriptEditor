@@ -159,11 +159,13 @@ class ScriptEditorUIBuilder:
     @staticmethod
     def _build_window_shell(editor):
         editor.setObjectName('pw_scriptEditor')
+        editor.setContentsMargins(0, 0, 0, 0)
         editor.resize(1280, 720)
         editor.setWindowTitle(f'Multi Script Editor v{editor.ver}')
 
         editor.centralwidget = QWidget(editor)
         editor.centralwidget.setObjectName('centralwidget')
+        editor.centralwidget.setContentsMargins(0, 0, 0, 0)
 
         editor.verticalLayout_2 = QVBoxLayout(editor.centralwidget)
         editor.verticalLayout_2.setSpacing(0)
@@ -174,25 +176,30 @@ class ScriptEditorUIBuilder:
         editor.frame_2.setFrameShape(QFrame.NoFrame)
         editor.frame_2.setFrameShadow(QFrame.Raised)
         editor.frame_2.setObjectName('frame_2')
+        editor.frame_2.setContentsMargins(0, 0, 0, 0)
 
         editor.verticalLayout = QVBoxLayout(editor.frame_2)
         editor.verticalLayout.setContentsMargins(3, 3, 3, 3)
+        editor.verticalLayout.setSpacing(0)
         editor.verticalLayout.setObjectName('verticalLayout')
 
         editor.splitter = QSplitter(editor.frame_2)
         editor.splitter.setOrientation(Qt.Vertical)
         editor.splitter.setObjectName('splitter')
+        editor.splitter.setContentsMargins(0, 0, 0, 0)
 
         editor.verticalLayoutWidget = QWidget(editor.splitter)
         editor.verticalLayoutWidget.setObjectName('verticalLayoutWidget')
         editor.out_ly = QVBoxLayout(editor.verticalLayoutWidget)
         editor.out_ly.setContentsMargins(0, 0, 0, 0)
+        editor.out_ly.setSpacing(0)
         editor.out_ly.setObjectName('out_ly')
 
         editor.verticalLayoutWidget_2 = QWidget(editor.splitter)
         editor.verticalLayoutWidget_2.setObjectName('verticalLayoutWidget_2')
         editor.in_ly = QVBoxLayout(editor.verticalLayoutWidget_2)
         editor.in_ly.setContentsMargins(0, 0, 0, 0)
+        editor.in_ly.setSpacing(0)
         editor.in_ly.setObjectName('in_ly')
 
         editor.verticalLayout.addWidget(editor.splitter)
@@ -215,6 +222,7 @@ class ScriptEditorUIBuilder:
         editor.stop_button.hide()
         editor.output_stack = QStackedWidget(editor.verticalLayoutWidget)
         editor.output_stack.setObjectName('outputStack')
+        editor.output_stack.setContentsMargins(0, 0, 0, 0)
         editor.shared_out = outputWidget.outputClass(
             settings_dir=editor.settings_dir,
             stop_button=editor.stop_button,
@@ -230,10 +238,12 @@ class ScriptEditorUIBuilder:
         editor.out_ly.addWidget(editor.output_stack)
 
         editor.tab = tabWidget.tabWidgetClass(editor)
+        editor.tab.setContentsMargins(0, 0, 0, 0)
         editor.tab.execute_selected_requested.connect(editor.executeSelected)
 
         # Horizontal QSplitter for sidebar (Explorer / Outline) and editor tabs
         editor.horizontal_splitter = QSplitter(Qt.Horizontal)
+        editor.horizontal_splitter.setContentsMargins(0, 0, 0, 0)
 
         editor.outline_panel = QWidget()
         editor.outline_panel.setObjectName('outlinePanel')
@@ -248,6 +258,7 @@ class ScriptEditorUIBuilder:
         # Container for editor toolbar and tab widget
         editor.editor_container = QWidget()
         editor.editor_container.setObjectName('editorContainer')
+        editor.editor_container.setContentsMargins(0, 0, 0, 0)
         editor.editor_ly = QVBoxLayout(editor.editor_container)
         editor.editor_ly.setContentsMargins(0, 0, 0, 0)
         editor.editor_ly.setSpacing(0)
@@ -998,6 +1009,9 @@ class ScriptEditorUIBuilder:
     @staticmethod
     def _build_status_bar(editor):
         status_bar = editor.statusBar()
+        status_bar.setContentsMargins(0, 0, 0, 0)
+        if status_bar.layout() is not None:
+            status_bar.layout().setContentsMargins(0, 0, 0, 0)
         editor.lbl_msg = QLabel('')
         editor.lbl_git = QLabel('')
         editor.lbl_git.setVisible(False)
@@ -1014,7 +1028,7 @@ class ScriptEditorUIBuilder:
             editor.lbl_lang,
             editor.lbl_wrap,
         ):
-            lbl.setStyleSheet('padding: 0 5px;')
+            lbl.setStyleSheet('margin: 0px; padding: 0px 5px; border: none;')
             status_bar.addPermanentWidget(lbl)
 
     @staticmethod
