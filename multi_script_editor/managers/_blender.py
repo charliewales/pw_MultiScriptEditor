@@ -26,6 +26,10 @@ def show():
     if QApplication.instance() is None:
         scriptEditor._configure_standalone_high_dpi()
     _blender_app = QApplication.instance() or QApplication([])
+    if _blender_app.windowIcon().isNull():
+        blender_icon = scriptEditor.resolve_window_icon(dcc_context='blender')
+        if blender_icon and not blender_icon.isNull():
+            _blender_app.setWindowIcon(blender_icon)
     if _blender_window is None:
         _blender_window = scriptEditor.create_editor_instance()
 
