@@ -117,7 +117,7 @@ class NukeScriptEditorPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        self.editor = scriptEditor.create_editor_instance(parent=self)
+        self.editor = scriptEditor.create_editor_instance(parent=self, embedded=True)
         self.editor.setWindowFlags(Qt.Widget)
         if self.editor.statusBar() is not None:
             self.editor.statusBar().setSizeGripEnabled(False)
@@ -139,7 +139,9 @@ class NukeScriptEditorPanel(QWidget):
 
     def closeEvent(self, event):
         if getattr(self, 'editor', None) is not None:
-            self.editor.close()
+            if not self.editor.close():
+                event.ignore()
+                return
         super(NukeScriptEditorPanel, self).closeEvent(event)
 
 

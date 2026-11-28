@@ -115,11 +115,14 @@ class scriptEditorClass(QMainWindow):
     save_settings_requested = Signal(dict)
     load_settings_requested = Signal()
 
-    def __init__(self, parent=None, *, settings_dir=None, compact=False, isolated=False):
+    def __init__(self, parent=None, *, settings_dir=None, compact=False, isolated=False, embedded=False):
         super(scriptEditorClass, self).__init__(parent)
         self.settings_dir = settings_dir or os.environ.get('MSE_SETTINGS_DIR')
         self.compact = bool(compact)
         self._isolated = bool(isolated)
+        self._embedded = bool(embedded)
+        if self._embedded:
+            self.setWindowFlags(Qt.Widget)
         if self._isolated:
             # Embedded editors must never schedule or run the user's startup script.
             self._startup_script_scheduled = True
@@ -217,6 +220,9 @@ class scriptEditorClass(QMainWindow):
         self.applyTheme(current_theme)
         self._sync_active_output_for_current_tab()
         self.tab.update_all_tabs_output_indicators()
+        dcc_bridge = getattr(self, '_dcc_log_bridge', None)
+        if dcc_bridge is not None:
+            dcc_bridge.flush_initial_history()
         if not self._isolated:
             self.addArgs()
         self.updateStatusBarInfo()
@@ -2980,7 +2986,7 @@ class scriptEditorClass(QMainWindow):
             show_docstrings = data.get('show_docstrings', True)
             trim_auto_whitespace = data.get('trim_auto_whitespace', False)
 
-            if not getattr(self, '_isolated', False):
+            if not getattr(self, '_isolated', False) and not getattr(self, '_embedded', False):
                 if geo:
                     self.move(geo[0], geo[1])
                     self.resize(geo[2], geo[3])
@@ -3029,7 +3035,7 @@ class scriptEditorClass(QMainWindow):
             self.print_command_act.setChecked(bool(echo_exec) and echo_code)
             self.update_echo_command_action(echo_code)
             self.always_ontop_act.setChecked(always_ontop)
-            if not getattr(self, '_isolated', False):
+            if not getattr(self, '_isolated', False) and not getattr(self, '_embedded', False):
                 current_flags = self.windowFlags()
                 new_flags = current_flags
 
@@ -3202,7 +3208,8 @@ class scriptEditorClass(QMainWindow):
                 context_menu = getattr(self, 'context_menu', None)
                 if context_menu is not None and hasattr(context_menu, 'sync_from_bridge'):
                     context_menu.sync_from_bridge()
-                dcc_bridge.flush_initial_history()
+                if not getattr(self, '_startup_in_progress', False):
+                    dcc_bridge.flush_initial_history()
         finally:
             self._loading_settings = False
             self.applyCompactLayout()
@@ -4297,8 +4304,8 @@ def _configure_standalone_high_dpi(settings_dir=None):
     os.environ['QT_ENABLE_HIGHDPI_SCALING'] = '1' if enabled else '0'
 
 
-def create_editor_instance(parent=None, *, settings_dir=None, compact=False, isolated=False):
-    w = scriptEditorClass(parent, settings_dir=settings_dir, compact=compact, isolated=isolated)
+def create_editor_instance(parent=None, *, settings_dir=None, compact=False, isolated=False, embedded=False):
+    w = scriptEditorClass(parent, settings_dir=settings_dir, compact=compact, isolated=isolated, embedded=embedded)
     return w
 
 

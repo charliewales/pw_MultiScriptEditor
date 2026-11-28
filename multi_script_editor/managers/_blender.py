@@ -4,9 +4,9 @@ import sys
 
 import bpy
 
-from multi_script_editor.scriptEditor import _configure_standalone_high_dpi, create_editor_instance
+from multi_script_editor import scriptEditor
 from multi_script_editor.icons import icons
-from multi_script_editor.vendor.Qt.QtCore import QEvent, QFileInfo, QObject
+from multi_script_editor.vendor.Qt.QtCore import QEvent, QFileInfo, QObject, QTimer
 from multi_script_editor.vendor.Qt.QtGui import QIcon
 from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QFileIconProvider
 
@@ -53,7 +53,17 @@ def _get_qt_platform_name():
 
 
 def _get_window_id(window):
-    if window is None or not hasattr(window, 'winId'):
+    if window is None:
+        return 0
+    try:
+        handle = window.windowHandle() if hasattr(window, 'windowHandle') else None
+        if handle is not None and hasattr(handle, 'winId'):
+            handle_id = handle.winId()
+            if handle_id:
+                return int(handle_id)
+    except Exception:
+        pass
+    if not hasattr(window, 'winId'):
         return 0
     try:
         win_id = window.winId()
@@ -106,13 +116,17 @@ def _find_blender_hwnd_win32(user32, pid, exclude_hwnd):
     if not candidates:
         return 0
 
+    unowned = [hwnd for hwnd in candidates if not user32.GetWindow(hwnd, _GW_OWNER)]
     fg_hwnd = user32.GetForegroundWindow()
-    if fg_hwnd and int(fg_hwnd) in candidates:
-        return int(fg_hwnd)
+    fg_int = int(fg_hwnd) if fg_hwnd else 0
 
-    for hwnd in candidates:
-        if not user32.GetWindow(hwnd, _GW_OWNER):
-            return hwnd
+    if unowned:
+        if fg_int in unowned:
+            return fg_int
+        return unowned[0]
+
+    if fg_int in candidates:
+        return fg_int
 
     return candidates[0]
 
@@ -185,14 +199,34 @@ def _find_blender_xid_x11(x11, display, pid, exclude_xid):
     if not matched:
         return 0
 
+    atom_transient = x11.XInternAtom(display, b'WM_TRANSIENT_FOR', 1)
+    unowned = []
+    if atom_transient:
+        for xid in matched:
+            if not _get_x11_property_ulongs(x11, display, xid, atom_transient, max_items=1):
+                unowned.append(xid)
+
     active_xids = _get_x11_property_ulongs(x11, display, root, atom_active_window, max_items=1)
-    if active_xids and active_xids[0] in matched:
-        return active_xids[0]
+    active_xid = active_xids[0] if active_xids else 0
+
+    if unowned:
+        if active_xid in unowned:
+            return active_xid
+        return unowned[0]
+
+    if active_xid in matched:
+        return active_xid
 
     return matched[0]
 
 
 def _parent_window_x11(qt_xid):
+    if hasattr(QApplication, 'sync'):
+        try:
+            QApplication.sync()
+        except Exception:
+            pass
+
     x11 = ctypes.CDLL('libX11.so.6')
     x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
     x11.XOpenDisplay.restype = ctypes.c_void_p
@@ -223,19 +257,28 @@ def _parent_window_x11(qt_xid):
     x11.XSetTransientForHint.restype = ctypes.c_int
     x11.XFlush.argtypes = [ctypes.c_void_p]
     x11.XFlush.restype = ctypes.c_int
+    x11.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    x11.XSync.restype = ctypes.c_int
+    error_handler_type = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+    x11.XSetErrorHandler.argtypes = [ctypes.c_void_p]
+    x11.XSetErrorHandler.restype = ctypes.c_void_p
 
     display = x11.XOpenDisplay(None)
     if not display:
         return False
 
+    noop_handler = error_handler_type(lambda _dpy, _err: 0)
+    prev_handler = x11.XSetErrorHandler(ctypes.cast(noop_handler, ctypes.c_void_p))
     try:
         blender_xid = _find_blender_xid_x11(x11, display, os.getpid(), qt_xid)
         if not blender_xid:
             return False
         x11.XSetTransientForHint(display, qt_xid, blender_xid)
+        x11.XSync(display, 0)
         x11.XFlush(display)
         return True
     finally:
+        x11.XSetErrorHandler(prev_handler)
         x11.XCloseDisplay(display)
 
 
@@ -263,10 +306,34 @@ class _BlenderParentEventFilter(QObject):
     def __init__(self, window):
         super(_BlenderParentEventFilter, self).__init__(window)
         self._window = window
+        self._pending_reapply = False
+
+    def _schedule_reapply(self):
+        if self._pending_reapply:
+            return
+        self._pending_reapply = True
+        QTimer.singleShot(0, self._reapply_parenting)
+
+    def _reapply_parenting(self):
+        self._pending_reapply = False
+        if self._window is None:
+            return
+        try:
+            if not self._window.isVisible():
+                return
+        except RuntimeError:
+            return
+        parent_window_to_blender(self._window)
 
     def eventFilter(self, watched, event):
         if watched is self._window and event.type() in (QEvent.Show, QEvent.WinIdChange):
-            parent_window_to_blender(self._window)
+            if (
+                event.type() == QEvent.WinIdChange
+                and hasattr(self._window, 'internalWinId')
+                and not self._window.internalWinId()
+            ):
+                return super(_BlenderParentEventFilter, self).eventFilter(watched, event)
+            self._schedule_reapply()
         return super(_BlenderParentEventFilter, self).eventFilter(watched, event)
 
 
@@ -286,17 +353,17 @@ def show():
     global _blender_app, _blender_window
 
     if QApplication.instance() is None:
-        _configure_standalone_high_dpi()
+        scriptEditor._configure_standalone_high_dpi()
     _blender_app = QApplication.instance() or QApplication([])
     if _blender_app.windowIcon().isNull():
         blender_icon = _get_blender_icon()
         if blender_icon and not blender_icon.isNull():
             _blender_app.setWindowIcon(blender_icon)
     if _blender_window is None:
-        _blender_window = create_editor_instance()
+        _blender_window = scriptEditor.create_editor_instance()
 
-    _blender_window.show()
     _install_parent_event_filter(_blender_window)
+    _blender_window.show()
     parent_window_to_blender(_blender_window)
     _blender_window.raise_()
     _blender_window.activateWindow()
