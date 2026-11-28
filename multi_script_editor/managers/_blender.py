@@ -1,8 +1,13 @@
+import os
+import sys
+
 import bpy
 
-from multi_script_editor.vendor.Qt.QtWidgets import QApplication
-
 from multi_script_editor import scriptEditor
+from multi_script_editor.icons import icons
+from multi_script_editor.vendor.Qt.QtCore import QFileInfo
+from multi_script_editor.vendor.Qt.QtGui import QIcon
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QFileIconProvider
 
 
 _blender_app = None
@@ -20,6 +25,21 @@ def _process_qt_events():
     return None
 
 
+def _get_blender_icon():
+    binary_path = getattr(getattr(bpy, 'app', None), 'binary_path', '')
+    if binary_path and os.path.exists(binary_path) and sys.platform in ('win32', 'darwin'):
+        try:
+            icon = QFileIconProvider().icon(QFileInfo(binary_path))
+            if not icon.isNull():
+                return icon
+        except Exception:
+            pass
+    theme_icon = QIcon.fromTheme('blender')
+    if not theme_icon.isNull():
+        return theme_icon
+    return QIcon(icons['blender'])
+
+
 def show():
     global _blender_app, _blender_window
 
@@ -27,7 +47,7 @@ def show():
         scriptEditor._configure_standalone_high_dpi()
     _blender_app = QApplication.instance() or QApplication([])
     if _blender_app.windowIcon().isNull():
-        blender_icon = scriptEditor.resolve_window_icon(dcc_context='blender')
+        blender_icon = _get_blender_icon()
         if blender_icon and not blender_icon.isNull():
             _blender_app.setWindowIcon(blender_icon)
     if _blender_window is None:
