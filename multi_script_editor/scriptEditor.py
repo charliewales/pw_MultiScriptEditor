@@ -37,7 +37,7 @@ from multi_script_editor.icons import icons
 from multi_script_editor.presenters.main_presenter import MainPresenter
 from multi_script_editor.style.links import links
 from multi_script_editor.vendor.help import get_help
-from multi_script_editor.vendor.Qt.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
+from multi_script_editor.vendor.Qt.QtCore import QEvent, QFileInfo, QObject, QPoint, Qt, QTimer, Signal
 from multi_script_editor.vendor.Qt.QtGui import QColor, QFont, QIcon, QKeySequence, QPalette, QTextCursor
 from multi_script_editor.vendor.Qt.QtWidgets import (
     QAction,
@@ -46,6 +46,7 @@ from multi_script_editor.vendor.Qt.QtWidgets import (
     QComboBox,
     QDialog,
     QFileDialog,
+    QFileIconProvider,
     QFontDialog,
     QHBoxLayout,
     QInputDialog,
@@ -96,6 +97,100 @@ _STATUS_UPDATE_ALL = (
     | _STATUS_UPDATE_DOCUMENT
     | _STATUS_UPDATE_CONTEXT
 )
+
+
+_DCC_FALLBACK_ICON_KEYS = {
+    'maya': 'maya',
+    'hou': 'houdini',
+    'nuke': 'nuke',
+    'blender': 'blender',
+}
+
+_DCC_EXECUTABLE_TOKENS = {
+    'maya': ('maya',),
+    'hou': ('houdini', 'hindie', 'hcore', 'hfx', 'happrentice'),
+    'nuke': ('nuke',),
+    'blender': ('blender',),
+}
+
+
+def _get_dcc_executable_path(dcc_context):
+    """Return the host DCC executable path when available."""
+    if dcc_context == 'blender':
+        bpy_mod = sys.modules.get('bpy')
+        binary_path = getattr(getattr(bpy_mod, 'app', None), 'binary_path', None)
+        if binary_path:
+            return binary_path
+    return sys.executable
+
+
+def _get_native_dcc_executable_icon(dcc_context):
+    """Extract the native OS/theme icon for the active DCC host executable."""
+    if dcc_context not in _DCC_FALLBACK_ICON_KEYS:
+        return QIcon()
+
+    if sys.platform not in ('win32', 'darwin'):
+        theme_icon = QIcon.fromTheme(_DCC_FALLBACK_ICON_KEYS[dcc_context])
+        if theme_icon and not theme_icon.isNull():
+            return theme_icon
+
+    exe_path = _get_dcc_executable_path(dcc_context)
+    if not exe_path or not os.path.exists(exe_path):
+        return QIcon()
+
+    exe_name = os.path.basename(exe_path).lower()
+    tokens = _DCC_EXECUTABLE_TOKENS[dcc_context]
+    if not any(token in exe_name for token in tokens):
+        return QIcon()
+
+    target_path = exe_path
+    if sys.platform == 'darwin':
+        probe = os.path.abspath(exe_path)
+        while probe and probe != os.path.dirname(probe):
+            if probe.lower().endswith('.app'):
+                target_path = probe
+                break
+            probe = os.path.dirname(probe)
+
+    if sys.platform in ('win32', 'darwin'):
+        try:
+            return QFileIconProvider().icon(QFileInfo(target_path))
+        except Exception:
+            return QIcon()
+
+    return QIcon()
+
+
+def resolve_window_icon(parent=None, dcc_context=None):
+    """Resolve the window icon for the active DCC host or standalone mode."""
+    active_context = managers.context if dcc_context is None else dcc_context
+    if active_context not in _DCC_FALLBACK_ICON_KEYS:
+        return QIcon(icons['pw'])
+
+    if parent is not None:
+        host_window = parent.window() if hasattr(parent, 'window') else parent
+        if host_window is not None and hasattr(host_window, 'windowIcon'):
+            icon = host_window.windowIcon()
+            if icon and not icon.isNull():
+                return icon
+
+    app = QApplication.instance()
+    if app is not None and hasattr(app, 'windowIcon'):
+        icon = app.windowIcon()
+        if icon and not icon.isNull():
+            return icon
+
+    icon = _get_native_dcc_executable_icon(active_context)
+    if icon and not icon.isNull():
+        return icon
+
+    icon_path = icons.get(_DCC_FALLBACK_ICON_KEYS[active_context])
+    if icon_path and os.path.exists(icon_path):
+        icon = QIcon(icon_path)
+        if not icon.isNull():
+            return icon
+
+    return QIcon(icons['pw'])
 
 
 def _set_widget_stylesheet(widget, css):
@@ -534,6 +629,15 @@ class scriptEditorClass(QMainWindow):
     def changeEvent(self, event):
         if event.type() == QEvent.ActivationChange and self.isActiveWindow():
             self.refresh_git_status()
+        elif (
+            event.type() == QEvent.ParentChange
+            and managers.context == 'nuke'
+            and not self.isWindow()
+            and self.parentWidget() is not None
+        ):
+            nuke_mgr = sys.modules.get('multi_script_editor.managers._nuke')
+            if nuke_mgr is not None and hasattr(nuke_mgr, 'clear_nuke_panel_margins'):
+                nuke_mgr.clear_nuke_panel_margins(self)
         super(scriptEditorClass, self).changeEvent(event)
 
     def refresh_git_status(self):
@@ -776,6 +880,14 @@ class scriptEditorClass(QMainWindow):
 
     def showEvent(self, event):
         super(scriptEditorClass, self).showEvent(event)
+        if (
+            managers.context == 'nuke'
+            and not self.isWindow()
+            and self.parentWidget() is not None
+        ):
+            nuke_mgr = sys.modules.get('multi_script_editor.managers._nuke')
+            if nuke_mgr is not None and hasattr(nuke_mgr, 'clear_nuke_panel_margins'):
+                nuke_mgr.clear_nuke_panel_margins(self)
         if not getattr(self, '_isolated', False):
             colors = getattr(self, '_current_colors_cache', None)
             if colors is not None:
@@ -1433,10 +1545,11 @@ class scriptEditorClass(QMainWindow):
             return menu
 
     def _get_dcc_log_output(self):
-        output = self.out
-        if output is not None and not getattr(output, '_discarded', False):
-            return output
-        return getattr(self, 'shared_out', None)
+        return [
+            output
+            for output in self.iter_outputs()
+            if output is not None and not getattr(output, '_discarded', False)
+        ]
 
     def _cleanup_dcc_log_bridge(self, *_args):
         bridge = getattr(self, '_dcc_log_bridge', None)
@@ -1816,7 +1929,12 @@ class scriptEditorClass(QMainWindow):
                     pal.setColor(QPalette.PlaceholderText, color)
                 self.outline_widget.filter_le.setPalette(pal)
 
-            self.setWindowIcon(QIcon(icons['pw']))
+            self._apply_window_icon()
+
+    def _apply_window_icon(self):
+        icon = resolve_window_icon(parent=self.parentWidget())
+        if icon and not icon.isNull():
+            self.setWindowIcon(icon)
 
     def _apply_windows_title_bar(self, colors):
         if sys.platform != 'win32' or not self.isWindow():

@@ -305,14 +305,21 @@ class BaseDCCLogBridge(QObject):
 
         self._in_callback = True
         try:
-            output = self._output_getter() if callable(self._output_getter) else None
-            if output is None or getattr(output, '_discarded', False):
+            raw_targets = self._output_getter() if callable(self._output_getter) else None
+            if raw_targets is None:
                 return
-            if hasattr(output, 'showMessages'):
-                output.showMessages(batch)
-            elif hasattr(output, 'showMessage'):
-                for line in batch:
-                    output.showMessage(line)
+            if isinstance(raw_targets, (list, tuple, set)):
+                targets = raw_targets
+            else:
+                targets = (raw_targets,)
+            for output in targets:
+                if output is None or getattr(output, '_discarded', False):
+                    continue
+                if hasattr(output, 'showMessages'):
+                    output.showMessages(batch)
+                elif hasattr(output, 'showMessage'):
+                    for line in batch:
+                        output.showMessage(line)
         finally:
             self._in_callback = False
 
