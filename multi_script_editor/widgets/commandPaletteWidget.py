@@ -86,6 +86,21 @@ def _iter_menu_command_entries(editor):
             theme_action,
         )
 
+    context_menu = getattr(editor, "context_menu", None)
+    log_controller = getattr(context_menu, "_log_controller", None)
+    dcc_log_action = getattr(log_controller, "capture_act", None)
+    if dcc_log_action and dcc_log_action.isVisible() and dcc_log_action not in visited_actions:
+        dcc_category = context_menu.title().replace("&", "").strip() or "DCC"
+        log_title = dcc_log_action.text().replace("&", "").strip()
+        if log_title:
+            visited_actions.add(dcc_log_action)
+            yield (
+                dcc_category,
+                log_title,
+                dcc_log_action.shortcut().toString(),
+                dcc_log_action,
+            )
+
 
 def record_recent_command_for_editor(editor, act_data):
     """Record an executed command in editor._current_settings['recent_commands'] and persist it."""

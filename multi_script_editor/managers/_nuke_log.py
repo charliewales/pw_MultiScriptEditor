@@ -14,7 +14,7 @@ NUKE_LOG_LEVELS = (
         'Capture echoed commands and results from Nuke Script Editor',
     ),
     ('stdout', 'Python Output (stdout)', 'Show Python stdout output'),
-    ('stderr', 'Errors & Warnings (stderr)', 'Show Python stderr and error messages'),
+    ('stderr', 'Errors && Warnings (stderr)', 'Show Python stderr and error messages'),
 )
 
 
@@ -61,6 +61,8 @@ class NukeLogBridge(BaseDCCLogBridge):
         self._nuke = nuke_module if nuke_module is not None else nuke
         self._widget_finder = widget_finder
         self._attached_widgets = {}
+        self._history_loaded = False
+        self._initial_text = ''
         self._stream_capture = StreamLogCapture(
             self._on_stream_line,
             is_suppressed=lambda: self._in_callback,
@@ -137,17 +139,34 @@ class NukeLogBridge(BaseDCCLogBridge):
             key = id(selected)
             if key not in self._attached_widgets:
                 try:
-                    initial_len = len(selected.toPlainText())
+                    initial_text = selected.toPlainText()
                 except RuntimeError:
                     return True
+                self._initial_text = initial_text
                 slot = lambda w=selected, k=key: self._on_widget_text_changed(k, w)
                 selected.textChanged.connect(slot)
                 self._attached_widgets[key] = {
                     'widget': selected,
                     'slot': slot,
-                    'last_len': initial_len,
+                    'last_len': len(initial_text),
                 }
         return True
+
+    def _after_start_capture(self):
+        if self._history_loaded:
+            return
+        self._history_loaded = True
+        initial_text = self._initial_text
+        self._initial_text = ''
+        if not initial_text:
+            return
+        for raw_line in initial_text.replace('\r\n', '\n').replace('\r', '\n').split('\n'):
+            if not raw_line.strip():
+                continue
+            level = classify_nuke_line(raw_line)
+            formatted = format_nuke_line(raw_line, level)
+            if formatted:
+                self.enqueue(formatted, level=level)
 
     def _stop_capture(self):
         self._stream_capture.stop()

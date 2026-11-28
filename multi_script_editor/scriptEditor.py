@@ -382,7 +382,6 @@ class scriptEditorClass(QMainWindow):
             tooltip=f'Dedicated output window for tab "{label}"',
         )
         self.output_stack.addWidget(output)
-        self._configure_output_dcc_log(output)
         return output
 
     def _on_output_font_size_changed(self, size):
@@ -1430,8 +1429,6 @@ class scriptEditorClass(QMainWindow):
                 and hasattr(menu, 'create_log_bridge')
             ):
                 self._dcc_log_bridge = menu.create_log_bridge(self._get_dcc_log_output)
-                self._dcc_log_bridge.enabled_changed.connect(self._sync_dcc_log_buttons)
-                self._configure_output_dcc_log(self.shared_out)
                 self.destroyed.connect(self._cleanup_dcc_log_bridge)
             return menu
 
@@ -1440,39 +1437,6 @@ class scriptEditorClass(QMainWindow):
         if output is not None and not getattr(output, '_discarded', False):
             return output
         return getattr(self, 'shared_out', None)
-
-    def _configure_output_dcc_log(self, output):
-        bridge = getattr(self, '_dcc_log_bridge', None)
-        context_menu = getattr(self, 'context_menu', None)
-        log_menu = getattr(context_menu, 'dcc_log_menu', None) or getattr(
-            context_menu, 'maya_log_menu', None
-        )
-        if (
-            bridge is None
-            or log_menu is None
-            or output is None
-            or not hasattr(output, 'execution_navigation')
-        ):
-            return
-        label = getattr(context_menu, 'dcc_log_label', 'DCC Log')
-        output.execution_navigation.configure_dcc_log(
-            log_menu,
-            label=label,
-            enabled=bridge.is_enabled(),
-            on_toggled=self._on_dcc_log_button_toggled,
-        )
-
-    def _on_dcc_log_button_toggled(self, checked):
-        bridge = getattr(self, '_dcc_log_bridge', None)
-        if bridge is None:
-            return
-        bridge.set_enabled(checked)
-        self.saveSettings()
-
-    def _sync_dcc_log_buttons(self, enabled):
-        for output in self.iter_outputs():
-            if hasattr(output, 'execution_navigation'):
-                output.execution_navigation.set_dcc_log_enabled(enabled)
 
     def _cleanup_dcc_log_bridge(self, *_args):
         bridge = getattr(self, '_dcc_log_bridge', None)
@@ -3211,15 +3175,15 @@ class scriptEditorClass(QMainWindow):
                 ctx_cfg = dcc_settings.get(managers.context, {}) if isinstance(dcc_settings, dict) else {}
                 if not ctx_cfg and managers.context == 'maya':
                     ctx_cfg = {
-                        'enabled': data.get('maya_log_enabled', False),
+                        'enabled': data.get('maya_log_enabled', True),
                         'levels': data.get('maya_log_levels'),
                     }
                 dcc_bridge.set_levels(ctx_cfg.get('levels'))
-                dcc_bridge.set_enabled(bool(ctx_cfg.get('enabled', False)))
+                dcc_bridge.set_enabled(bool(ctx_cfg.get('enabled', True)))
                 context_menu = getattr(self, 'context_menu', None)
                 if context_menu is not None and hasattr(context_menu, 'sync_from_bridge'):
                     context_menu.sync_from_bridge()
-                self._sync_dcc_log_buttons(dcc_bridge.is_enabled())
+                dcc_bridge.flush_initial_history()
         finally:
             self._loading_settings = False
             self.applyCompactLayout()
@@ -3354,7 +3318,7 @@ class scriptEditorClass(QMainWindow):
             maya_log_enabled=(
                 dcc_bridge.is_enabled()
                 if dcc_bridge is not None and managers.context == 'maya'
-                else bool(settings.get('maya_log_enabled', False))
+                else bool(settings.get('maya_log_enabled', True))
             ),
             maya_log_levels=(
                 dcc_bridge.levels()

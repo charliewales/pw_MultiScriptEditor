@@ -566,7 +566,7 @@ class SettingsModel:
                     quick_tab_switching=True,
                     auto_close_delimiters=True,
                     diff_tool_path="",
-                    maya_log_enabled=False,
+                    maya_log_enabled=True,
                     maya_log_levels=dict(
                         history=True,
                         result=True,

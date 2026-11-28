@@ -19,7 +19,7 @@ except ImportError:
 MAYA_LOG_LEVELS = (
     ('history', 'Commands / History', 'Show MEL and Python commands echoed by Maya'),
     ('result', 'Results', 'Show command results returned by Maya'),
-    ('info', 'Info & Display', 'Show Maya informational and general display messages'),
+    ('info', 'Info && Display', 'Show Maya informational and general display messages'),
     ('warning', 'Warnings', 'Show Maya warning messages'),
     ('error', 'Errors', 'Show Maya error messages'),
     ('stack_trace', 'Stack traces', 'Show Maya error stack traces'),

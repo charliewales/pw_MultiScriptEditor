@@ -167,6 +167,8 @@ class houdiniMenuClass(QMenu):
                 keys = list(res.keys())
                 if section in keys:
                     d = (keys.index(section),)
+                elif section == 'python' and 'PythonSOP' in keys:
+                    d = (keys.index('PythonSOP'),)
                 else:
                     d = ()
                 s = hou.ui.selectFromList(keys,  default_choices=d,exclusive=1)

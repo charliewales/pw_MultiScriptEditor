@@ -196,11 +196,14 @@ class nukeContextMenu(QMenu):
                 if result:
                     curr = self.par.tab.currentTabName()
                     selected = curr.split('|')[-1].strip()
-                    dial = selectDialog(result.keys(), title, selected)
-                    if dial.exec_():
-                        name = dial.list.currentItem().text()
-                        knob = result[name]
-                        return knob
+                    dial = selectDialog(result.keys(), title, selected, parent=self.par)
+                    accepted = dial.exec() if hasattr(dial, 'exec') else dial.exec_()
+                    if accepted:
+                        current_item = dial.list.currentItem()
+                        if current_item is not None:
+                            name = current_item.text()
+                            knob = result[name]
+                            return knob
             else:
                 nuke.message('Python Knobs not found')
         else:
@@ -222,25 +225,26 @@ class nukeContextMenu(QMenu):
         text = QApplication.clipboard().text()
         nodes = []
         if text:
-            for line in text.split('\n'):
-                res = re.findall(r'name \w+$', line)
-                if res:
-                    name = res[0].split()[1]
-                    nodes.append(name)
+            for line in text.splitlines():
+                match = re.search(r'(?:^|\s)name\s+(\w+)\s*$', line)
+                if match:
+                    nodes.append(match.group(1))
         for n in nodes:
             self.par.tab.addToCurrent('nuke.toNode("%s")\n' % n)
 
 class selectDialog(QDialog):
-    def __init__(self, items, title, sel=None):
-        super(selectDialog, self).__init__()
+    def __init__(self, items, title, sel=None, parent=None):
+        super(selectDialog, self).__init__(parent)
         self.setWindowTitle(title)
         self.setWindowFlags(Qt.Tool)
         self.list = QListWidget(self)
         self.list.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.list.itemDoubleClicked.connect(self.accept)
         self.ly = QVBoxLayout(self)
         self.setLayout(self.ly)
         self.ly.addWidget(self.list)
         self.btn = QPushButton('Select')
+        self.btn.setStatusTip('Select the highlighted Python knob')
         self.ly.addWidget(self.btn)
         self.btn.clicked.connect(self.accept)
         selected = None
@@ -252,6 +256,8 @@ class selectDialog(QDialog):
                 selected = item
         if selected:
             self.list.setCurrentIndex(self.list.indexFromItem(selected))
+        elif self.list.count() > 0:
+            self.list.setCurrentRow(0)
 
 
 

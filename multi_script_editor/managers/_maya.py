@@ -253,7 +253,6 @@ class mayaIconsClass(QListWidget):
         self.setResizeMode(QListWidget.ResizeMode.Adjust)
         if auto_load:
             self.ensureLoaded()
-        self.itemClicked.connect(self.print_name)
 
     def ensureLoaded(self):
         """Populate the icon list once on demand."""
@@ -281,7 +280,11 @@ class mayaIconsClass(QListWidget):
 
 
     def getIcons(self):
-        res = [ x for x in cmds.resourceManager(nameFilter="*") if os.path.splitext(x)[1] in ['.png', '.svg'] ]
+        res = [
+            x
+            for x in (cmds.resourceManager(nameFilter="*") or [])
+            if os.path.splitext(x)[1] in ['.png', '.svg']
+        ]
         files = []
         for env in 'XBMLANGPATH', 'MAYA_FILE_ICON_PATH':
             if os.getenv(env):
@@ -337,10 +340,12 @@ class saveToShelfClass(QDialog):
         self._centerOnParent()
 
     def _centerOnParent(self):
-        center = self.par.geometry().center()
-        geo = self.geometry()
-        geo.moveCenter(self.mapToGlobal(center))
-        self.setGeometry(geo)
+        if self.par is None:
+            return
+        parent_center = self.par.mapToGlobal(self.par.rect().center())
+        geo = self.frameGeometry()
+        geo.moveCenter(parent_center)
+        self.move(geo.topLeft())
 
     def toggleIconPicker(self):
         """Lazily load and toggle visibility of the Maya icon picker."""

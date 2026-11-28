@@ -129,6 +129,7 @@ class BaseDCCLogBridge(QObject):
         self._output_getter = output_getter
         self._capturing = False
         self._enabled = False
+        self._initial_history_flushed = False
         self._levels = default_levels_from_spec(self.LEVELS_SPEC)
         self._history = deque(maxlen=max_queue_size)
         self._next_seq = 1
@@ -272,8 +273,8 @@ class BaseDCCLogBridge(QObject):
         except RuntimeError:
             self.stop()
 
-    def flush(self):
-        if not self._enabled:
+    def flush(self, *, force=False):
+        if not self._enabled and not force:
             try:
                 self._flush_timer.stop()
             except RuntimeError:
@@ -314,6 +315,20 @@ class BaseDCCLogBridge(QObject):
                     output.showMessage(line)
         finally:
             self._in_callback = False
+
+    def flush_initial_history(self):
+        """Show pre-existing DCC session history once on startup, even if display is OFF."""
+        if self._initial_history_flushed:
+            return
+        self._initial_history_flushed = True
+        if not self.start_capture():
+            return
+        while True:
+            with self._lock:
+                has_pending = bool(self._history) and self._history[-1][0] > self._flushed_seq
+            if not has_pending:
+                break
+            self.flush(force=True)
 
     def stop(self):
         """Idempotently stop background capture and detach any external callbacks."""
@@ -384,7 +399,7 @@ class DCCLogMenuController:
         self.show_all_act.setToolTip(self.show_all_act.statusTip())
         self.menu.addAction(self.show_all_act)
 
-        self.warnings_errors_act = QAction('Warnings & errors only', self.menu)
+        self.warnings_errors_act = QAction('Warnings && errors only', self.menu)
         self.warnings_errors_act.setStatusTip('Show only warnings and errors')
         self.warnings_errors_act.setToolTip(self.warnings_errors_act.statusTip())
         self.menu.addAction(self.warnings_errors_act)
