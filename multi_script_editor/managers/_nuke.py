@@ -31,7 +31,7 @@ from multi_script_editor.vendor.Qt.QtWidgets import (
     QWidget,
 )
 
-from multi_script_editor import scriptEditor
+from multi_script_editor import managers, scriptEditor
 
 def getMainWindow():
     app = QApplication.instance()
@@ -167,6 +167,8 @@ def showWindow():
         except RuntimeError:
             pass
     se = scriptEditor.create_editor_instance(getMainWindow())
+    if managers._s == 'l':
+        se.setWindowFlags((se.windowFlags() & ~Qt.WindowType_Mask) | Qt.Dialog)
     se.setAttribute(Qt.WA_DeleteOnClose, True)
     _nuke_window = se
     se.show()

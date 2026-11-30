@@ -2,6 +2,7 @@
 
 import ast
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
@@ -14,7 +15,9 @@ class NukeWindowParentTests(unittest.TestCase):
                      and node.name in ('getMainWindow', 'showWindow')]
         self.app = Mock()
         self.namespace = {'QApplication': Mock(), 'scriptEditor': Mock(),
-                          'Qt': Mock(), '_nuke_window': None}
+                          'Qt': SimpleNamespace(WindowType_Mask=0xff, Dialog=3,
+                                                WA_DeleteOnClose=55),
+                          'managers': SimpleNamespace(_s='w'), '_nuke_window': None}
         self.namespace['scriptEditor'].create_editor_instance.return_value._session_shutdown_saved = False
         self.namespace['QApplication'].instance.return_value = self.app
         exec(compile(ast.Module(body=functions, type_ignores=[]), str(path), 'exec'),
@@ -43,6 +46,40 @@ class NukeWindowParentTests(unittest.TestCase):
         self.namespace['scriptEditor'].create_editor_instance.assert_called_once_with(host)
         self.assertIs(self.namespace['showWindow'](), editor)
         self.namespace['scriptEditor'].create_editor_instance.assert_called_once()
+
+    def test_linux_dialog_preserves_parent_and_window_hints(self):
+        self.namespace['managers']._s = 'l'
+        host = Mock()
+        host.inherits.return_value = True
+        self.app.topLevelWidgets.return_value = [host]
+        editor = self.namespace['scriptEditor'].create_editor_instance.return_value
+        # Qt.Window with minimize, maximize, close and always-on-top hints.
+        hints = 0x4000 | 0x8000 | 0x8000000 | 0x40000
+        editor.windowFlags.return_value = 1 | hints
+
+        self.assertIs(self.namespace['showWindow'](), editor)
+
+        self.namespace['scriptEditor'].create_editor_instance.assert_called_once_with(host)
+        editor.setWindowFlags.assert_called_once_with(hints | 3)
+        editor.setParent.assert_not_called()
+        editor.setAttribute.assert_called_once_with(55, True)
+        editor.setWindowModality.assert_not_called()
+        editor.show.assert_called_once_with()
+        self.assertIs(self.namespace['showWindow'](), editor)
+        editor.setWindowFlags.assert_called_once()
+        editor.raise_.assert_called_once_with()
+        editor.activateWindow.assert_called_once_with()
+
+    def test_windows_and_mac_keep_original_window_flags(self):
+        for platform in ('w', 'x'):
+            with self.subTest(platform=platform):
+                self.namespace['managers']._s = platform
+                self.namespace['_nuke_window'] = None
+                self.app.topLevelWidgets.return_value = []
+                editor = self.namespace['showWindow']()
+                editor.windowFlags.assert_not_called()
+                editor.setWindowFlags.assert_not_called()
+                editor.setParent.assert_not_called()
 
 
 if __name__ == '__main__':
