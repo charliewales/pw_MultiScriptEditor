@@ -33,14 +33,13 @@ from multi_script_editor.vendor.Qt.QtWidgets import (
 
 from multi_script_editor import scriptEditor
 
-# QT
-qApp = QApplication.instance()
-
 def getMainWindow():
-    for widget in qApp.topLevelWidgets():
-        if widget.metaObject().className() == 'Foundry::UI::DockMainWindow':
+    app = QApplication.instance()
+    if app is None:
+        return None
+    for widget in app.topLevelWidgets():
+        if widget.inherits('Foundry::UI::DockMainWindow'):
             return widget
-qNuke = getMainWindow()
 
 _nuke_window = None
 
@@ -167,7 +166,7 @@ def showWindow():
                 return _nuke_window
         except RuntimeError:
             pass
-    se = scriptEditor.create_editor_instance(qNuke)
+    se = scriptEditor.create_editor_instance(getMainWindow())
     se.setAttribute(Qt.WA_DeleteOnClose, True)
     _nuke_window = se
     se.show()
