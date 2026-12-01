@@ -10,6 +10,19 @@ from multi_script_editor.vendor.Qt.QtCore import QEvent, QSize
 from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QWidget
 
 
+@pytest.fixture(autouse=True)
+def _restore_maya_sys_modules():
+    """Restore sys.modules['maya*'] entries after each test in this module."""
+    saved = {k: v for k, v in sys.modules.items() if k == "maya" or k.startswith("maya.")}
+    try:
+        yield
+    finally:
+        for k in list(sys.modules):
+            if k == "maya" or k.startswith("maya."):
+                sys.modules.pop(k, None)
+        sys.modules.update(saved)
+
+
 @pytest.fixture
 def isolated_editor(tmp_path):
     app = QApplication.instance() or QApplication([])
@@ -320,4 +333,81 @@ def test_mel_tab_run_menu_help_and_print_use_mel_syntax(isolated_editor, monkeyp
     editor.function_cmd("print")
     maya_mod.mel.eval.assert_called_with("print($test);")
     py_run.assert_not_called()
+
+
+def test_mel_bare_variable_prints_with_echo_executed_command(isolated_editor, monkeypatch):
+    maya_mod = _ensure_maya_mocks()
+    maya_mod.mel.eval.reset_mock()
+    monkeypatch.setattr(managers, "context", "maya")
+
+    editor = isolated_editor
+    editor._isolated = False
+    editor.print_command_act.setChecked(True)
+    mel_edit = editor.tab.addNewMelTab(text="$test")
+
+    # executeAll
+    editor.executeAll()
+    assert maya_mod.mel.eval.call_args.args[0] == "print($test);\n// Execute All"
+
+    # executeLine
+    maya_mod.mel.eval.reset_mock()
+    editor.executeLine()
+    assert maya_mod.mel.eval.call_args.args[0] == "print($test);\n// Execute Line"
+
+    # executeSelected
+    maya_mod.mel.eval.reset_mock()
+    mel_edit.selectAll()
+    editor.executeSelected()
+    assert maya_mod.mel.eval.call_args.args[0] == "print($test);\n// Execute Selected"
+
+
+def test_unsaved_mel_tab_outline_breadcrumbs_and_go_to_symbol(isolated_editor, monkeypatch):
+    monkeypatch.setattr(managers, "context", "maya")
+    editor = isolated_editor
+    editor._isolated = False
+    editor.tab.addNewMelTab(text="global proc buildRig(string $root) {\n    polySphere;\n}\n")
+    editor._is_symbol_parsing_needed = lambda: True
+    editor._updateOutlineNow()
+    QApplication.processEvents()
+    if hasattr(editor, "outline_widget"):
+        assert editor.outline_widget._ext == ".mel"
+
+    container = editor.tab.currentWidget()
+    if hasattr(container, "breadcrumbs") and container.breadcrumbs is not None:
+        assert container.breadcrumbs._ext == ".mel"
+
+    with pytest.MonkeyPatch.context() as mp:
+        called = []
+        mp.setattr("multi_script_editor.widgets.symbolWidget.SymbolWidget", lambda *a, **kw: called.append(kw.get("ext")) or MagicMock())
+        editor.goToSymbol()
+        assert called == [".mel"]
+
+
+def test_finish_rename_syncs_mel_tab_icon_and_status_bar(isolated_editor, monkeypatch, tmp_path):
+    monkeypatch.setattr(managers, "context", "maya")
+    editor = isolated_editor
+    editor._isolated = False
+
+    py_file = tmp_path / "sample.py"
+    py_file.write_text("print(1)\n")
+    editor.tab.addNewTab(py_file.name, "print(1)\n", file_path=str(py_file))
+    idx = editor.tab.currentIndex()
+    assert editor.tab.tabIcon(idx).isNull()
+
+    status_calls = []
+    monkeypatch.setattr(editor, "updateStatusBarInfo", lambda: status_calls.append(True))
+
+    # Rename .py -> .mel
+    editor.tab.renameTab(idx)
+    editor.tab._rename_edit.setText("sample.mel")
+    editor.tab.finishRename(commit=True)
+    assert not editor.tab.tabIcon(idx).isNull()
+    assert len(status_calls) == 1
+
+    # Rename .mel -> .py
+    editor.tab.renameTab(idx)
+    editor.tab._rename_edit.setText("sample.py")
+    editor.tab.finishRename(commit=True)
+    assert editor.tab.tabIcon(idx).isNull()
+    assert len(status_calls) == 2
 

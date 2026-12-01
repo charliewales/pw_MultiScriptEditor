@@ -283,10 +283,27 @@ class MainPresenter:
 
     @staticmethod
     def _prepare_mel_command(command):
-        match = re.match(r'^\s*(\$[A-Za-z_]\w*(?:\s*\[[^\]]+\])?)\s*;?\s*$', command or '')
-        if match:
-            return f'print({match.group(1)});'
-        return command
+        if not command:
+            return command
+        lines = command.split('\n')
+        code_indices = [
+            idx for idx, line in enumerate(lines)
+            if line.strip() and not line.lstrip().startswith('//')
+        ]
+        if len(code_indices) != 1:
+            return command
+        code_idx = code_indices[0]
+        match = re.match(
+            r'^(\s*)(\$[A-Za-z_]\w*(?:\s*\[[^\]]+\])?)\s*;?(\s*(?://.*)?)$',
+            lines[code_idx],
+        )
+        if not match:
+            return command
+        indent, expr, trailing = match.groups()
+        if len(lines) == 1 and not trailing.strip():
+            return f'print({expr});'
+        lines[code_idx] = f'{indent}print({expr});{trailing}'
+        return '\n'.join(lines)
 
     @classmethod
     def _execute_mel_command(cls, command, output_callback):

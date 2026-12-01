@@ -2464,11 +2464,14 @@ class scriptEditorClass(QMainWindow):
         container = self.tab.widget(index)
         edit_widget = container.edit
 
-        # Determine extension based on file_path or fallback to .py
-        ext = '.py'
-        if getattr(container, 'file_path', None):
+        # Determine extension from container language/file_path or fallback to .py
+        if hasattr(container, 'effective_extension'):
+            ext = container.effective_extension() or '.py'
+        elif getattr(container, 'file_path', None):
             _, ext = os.path.splitext(container.file_path)
-            ext = ext.lower()
+            ext = ext.lower() or '.py'
+        else:
+            ext = '.py'
 
         cache_key = (edit_widget.document().revision(), ext)
         if cache_key == getattr(edit_widget, '_outline_cache_key', None):
@@ -3829,10 +3832,13 @@ class scriptEditorClass(QMainWindow):
         if not edit:
             return
 
-        ext = '.py'
         w = self.tab.widget(self.tab.currentIndex())
-        if w and hasattr(w, 'file_path') and w.file_path:
-             ext = os.path.splitext(w.file_path)[1].lower()
+        if w and hasattr(w, 'effective_extension'):
+            ext = w.effective_extension() or '.py'
+        elif w and getattr(w, 'file_path', None):
+            ext = os.path.splitext(w.file_path)[1].lower() or '.py'
+        else:
+            ext = '.py'
 
         if hasattr(edit, 'syntax_errors') and edit.syntax_errors:
             if hasattr(self, 'outline_widget'):

@@ -1539,6 +1539,10 @@ class tabWidgetClass(QTabWidget):
                         self.setTabText(idx, new_text)
                     if hasattr(self.p, 'refresh_tab_output_scope'):
                         self.p.refresh_tab_output_scope(widget)
+                    if hasattr(self, 'update_tab_output_indicator'):
+                        self.update_tab_output_indicator(idx)
+                    if hasattr(self.p, 'updateStatusBarInfo'):
+                        self.p.updateStatusBarInfo()
         edit.hide()
         edit.deleteLater()
         QTimer.singleShot(
