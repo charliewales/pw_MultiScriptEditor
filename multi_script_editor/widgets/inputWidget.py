@@ -2530,6 +2530,14 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             if not end.startswith('(') and not is_import:
                 br += '()'
                 ofs += 1 # Move cursor inside the parenthesis
+        elif (
+            hasattr(comp, 'type')
+            and comp.type in ('function', 'method', 'param', 'keyword')
+            and self._current_file_extension() == '.mel'
+        ):
+            if not end[:1].isspace():
+                br += ' '
+                ofs += 1
 
         res = before + comp.name + br + end
 

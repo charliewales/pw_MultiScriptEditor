@@ -42,6 +42,7 @@ def _ensure_maya_mocks():
 
     if not hasattr(maya_mod, "cmds"):
         cmds_mod = MagicMock()
+        cmds_mod.__name__ = "maya.cmds"
         cmds_mod.resourceManager.return_value = ["pythonFamily.png", "polyCube.png"]
         cmds_mod.tabLayout.return_value = "Custom"
         cmds_mod.shelfLayout.return_value = 32
@@ -50,6 +51,7 @@ def _ensure_maya_mocks():
 
     if not hasattr(maya_mod, "mel"):
         mel_mod = MagicMock()
+        mel_mod.__name__ = "maya.mel"
         mel_mod.eval.return_value = "ShelfLayout"
         maya_mod.mel = mel_mod
         sys.modules["maya.mel"] = mel_mod
@@ -276,3 +278,4 @@ def test_mel_tab_run_menu_help_and_print_use_mel_syntax(isolated_editor, monkeyp
     editor.function_cmd("print")
     maya_mod.mel.eval.assert_called_with("print($test);")
     py_run.assert_not_called()
+

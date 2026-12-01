@@ -136,7 +136,7 @@ def test_mel_tab_editor_triggers_and_insertion_without_parens(isolated_editor, m
     comp = edit.completer.item(0).data(Qt.UserRole)
     assert comp.name == "polySphere"
     edit.insertText(comp)
-    assert edit.toPlainText() == "polySphere"
+    assert edit.toPlainText() == "polySphere "
 
     # Variable replacement does not duplicate '$'
     edit.setPlainText("string $myVar = \"a\";\n$my")
@@ -166,7 +166,7 @@ def test_mel_tab_editor_triggers_and_insertion_without_parens(isolated_editor, m
         if edit.completer.item(i).data(Qt.UserRole).name == "-radius"
     )
     edit.insertText(flag_comp)
-    assert edit.toPlainText() == "polySphere -radius"
+    assert edit.toPlainText() == "polySphere -radius "
 
 
 def test_mel_maya_commands_handles_string_help_list_and_mel_fallback():
