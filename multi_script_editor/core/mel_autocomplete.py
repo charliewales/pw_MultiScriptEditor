@@ -315,6 +315,17 @@ class MelAutocompleteProvider:
 
         return self._rank_and_build(iter_identifier_candidates(), prefix, fuzzy)
 
+    def get_python_flag_completions(self, cmd_name, prefix='', fuzzy=True):
+        """Return Python kwarg-style CompletionItems (e.g. 'radius=') for a Maya command."""
+        flags = self._get_command_flags(cmd_name)
+        if not flags:
+            return []
+        candidates = (
+            (f"{flag_name.lstrip('-')}=", 'param', doc, None)
+            for flag_name, doc in flags
+        )
+        return self._rank_and_build(candidates, prefix or '', fuzzy)
+
     def _rank_and_build(self, candidates, prefix, fuzzy):
         seen = set()
         scored = []

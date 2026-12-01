@@ -46,6 +46,8 @@ class AutocompleteProvider:
     def __init__(self):
         # Lazy load jedi to avoid heavy startup overhead if possible
         self._jedi = None
+        from multi_script_editor.core.mel_autocomplete import MelAutocompleteProvider
+        self._mel_provider = MelAutocompleteProvider()
 
     def _get_jedi(self):
         if self._jedi is None:
@@ -168,6 +170,112 @@ class AutocompleteProvider:
                 ),
             ))
         return items
+
+    @staticmethod
+    def _find_call_kwarg_context(text, line, column):
+        """Return (callee_path, arg_prefix) when cursor is in a Python call's kwarg name position."""
+        lines = (text or '').split('\n')
+        if line < 1 or line > len(lines):
+            return None
+        prefix_lines = lines[:line - 1] + [lines[line - 1][:max(column, 0)]]
+        prefix_text = '\n'.join(prefix_lines)
+
+        stack = []
+        last_comma = {}
+        in_quote = None
+        escaped = False
+        in_comment = False
+        i = 0
+        length = len(prefix_text)
+        while i < length:
+            ch = prefix_text[i]
+            if in_comment:
+                if ch == '\n':
+                    in_comment = False
+                i += 1
+                continue
+            if in_quote is not None:
+                if escaped:
+                    escaped = False
+                elif ch == '\\' and in_quote in ("'", '"'):
+                    escaped = True
+                elif prefix_text.startswith(in_quote, i):
+                    i += len(in_quote)
+                    in_quote = None
+                    continue
+                i += 1
+                continue
+            if ch == '#':
+                in_comment = True
+                i += 1
+                continue
+            if prefix_text.startswith("'''", i) or prefix_text.startswith('"""', i):
+                in_quote = prefix_text[i:i + 3]
+                i += 3
+                continue
+            if ch in ("'", '"'):
+                in_quote = ch
+                i += 1
+                continue
+            if ch in ('(', '[', '{'):
+                stack.append((ch, i))
+            elif ch in (')', ']', '}'):
+                if stack:
+                    _, open_pos = stack.pop()
+                    last_comma.pop(open_pos, None)
+            elif ch == ',' and stack and stack[-1][0] == '(':
+                last_comma[stack[-1][1]] = i
+            i += 1
+
+        if in_comment or in_quote is not None or not stack or stack[-1][0] != '(':
+            return None
+
+        open_pos = stack[-1][1]
+        arg_start = last_comma.get(open_pos, open_pos) + 1
+        arg_fragment = prefix_text[arg_start:].lstrip()
+        if arg_fragment and not re.match(r'^[A-Za-z_]\w*$', arg_fragment):
+            return None
+
+        callee_match = re.search(
+            r'(?<!\.)\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)$',
+            prefix_text[:open_pos].rstrip(),
+        )
+        if not callee_match:
+            return None
+        return callee_match.group(1), arg_fragment
+
+    @staticmethod
+    def _resolve_maya_command_name(callee_path, namespace, context):
+        """Return the Maya command name if callee_path targets maya.cmds or pymel.core."""
+        if context != 'maya' or not callee_path:
+            return None
+        parts = callee_path.split('.')
+        ns = namespace or {}
+        if len(parts) >= 2:
+            receiver_path = '.'.join(parts[:-1])
+            receiver = ns.get(parts[0])
+            if receiver is not None:
+                try:
+                    for part in parts[1:-1]:
+                        receiver = getattr(receiver, part)
+                except Exception:
+                    receiver = None
+            if receiver is None:
+                receiver = sys.modules.get(receiver_path)
+            mod_name = getattr(receiver, '__name__', '') if receiver is not None else ''
+            if (
+                mod_name in ('maya.cmds', 'pymel.core')
+                or mod_name.startswith('pymel.core.')
+                or (receiver is None and receiver_path in ('cmds', 'maya.cmds'))
+            ):
+                return parts[-1]
+            return None
+
+        fn = ns.get(parts[0])
+        fn_mod = getattr(fn, '__module__', '') if fn is not None else ''
+        if fn_mod in ('maya.cmds', 'pymel.core') or fn_mod.startswith('pymel.core.'):
+            return getattr(fn, '__name__', parts[0])
+        return None
 
     _ASSIGN_OPERATORS = frozenset({
         '=', '+=', '-=', '*=', '@=', '/=', '//=', '%=', '**=',
@@ -1767,6 +1875,19 @@ class AutocompleteProvider:
                 
                 if comp_items:
                     return comp_items
+
+        if not static_only and context == 'maya':
+            call_ctx = self._find_call_kwarg_context(text, line, column)
+            if call_ctx:
+                cmd_name = self._resolve_maya_command_name(call_ctx[0], namespace, context)
+                if cmd_name:
+                    flag_items = self._mel_provider.get_python_flag_completions(
+                        cmd_name,
+                        prefix=call_ctx[1],
+                        fuzzy=fuzzy,
+                    )
+                    if flag_items:
+                        return flag_items
 
         runtime_items = [] if static_only else self._runtime_completions(
             text,

@@ -188,3 +188,108 @@ def test_mel_maya_commands_handles_string_help_list_and_mel_fallback():
     fb_items = fallback_provider.get_completions("polyS", 1, 5, fuzzy=False, context="maya")
     assert [item.name for item in fb_items] == ["polySphere"]
     mel.eval.assert_called_once_with('help -list "*"')
+
+
+def test_python_maya_cmds_and_pymel_flag_completion(monkeypatch):
+    import types
+    from multi_script_editor.core.autocomplete_provider import AutocompleteProvider
+
+    monkeypatch.setitem(managers.contextCompleters, "maya", lambda *a: (None, None))
+
+    cmds, mel = _fake_maya()
+    cmds_mod = types.ModuleType("maya.cmds")
+    cmds_mod.help = cmds.help
+    pymel_mod = types.ModuleType("pymel.core")
+    utils_mod = types.ModuleType("maya.utils")
+    utils_mod.executeDeferred = lambda *a, **kw: None
+
+    provider = AutocompleteProvider()
+    provider._mel_provider = MelAutocompleteProvider(cmds_module=cmds, mel_module=mel)
+
+    ns = {"cmds": cmds_mod, "mc": cmds_mod, "pm": pymel_mod, "utils": utils_mod}
+
+    # 1. cmds.sphere(r -> r=, radius=
+    items = provider.get_completions(
+        "from maya import cmds\ncmds.polySphere(r",
+        2,
+        17,
+        namespace=ns,
+        fuzzy=False,
+        context="maya",
+        runtime_only=True,
+    )
+    names = [item.name for item in items]
+    assert "r=" in names
+    assert "radius=" in names
+    assert all(item.type == "param" for item in items)
+    assert all(item.prefix_length == 1 for item in items)
+    assert any("Length" in item.docstring() for item in items)
+
+    # 2. Aliased import mc.polySphere(name="a", rad -> radius=
+    alias_items = provider.get_completions(
+        'import maya.cmds as mc\nmc.polySphere(name="a", rad',
+        2,
+        27,
+        namespace=ns,
+        fuzzy=False,
+        context="maya",
+        runtime_only=True,
+    )
+    assert [item.name for item in alias_items] == ["radius="]
+
+    # 3. Multiline call with commas inside string
+    multi_items = provider.get_completions(
+        'cmds.polySphere(\n    name="a, (b)",\n    sx',
+        3,
+        6,
+        namespace=ns,
+        fuzzy=False,
+        context="maya",
+        runtime_only=True,
+    )
+    assert [item.name for item in multi_items] == ["sx="]
+
+    # 4. PyMel alias pm.polySphere(r
+    pm_items = provider.get_completions(
+        "import pymel.core as pm\npm.polySphere(r",
+        2,
+        15,
+        namespace=ns,
+        fuzzy=False,
+        context="maya",
+        runtime_only=True,
+    )
+    assert "r=" in [item.name for item in pm_items]
+    assert "radius=" in [item.name for item in pm_items]
+
+    # 5. Does NOT trigger in value position, string literal, or maya.utils
+    assert provider.get_completions(
+        "cmds.polySphere(name=myVar",
+        1,
+        26,
+        namespace=ns,
+        fuzzy=False,
+        context="maya",
+        runtime_only=True,
+    ) == []
+    assert provider.get_completions(
+        'cmds.polySphere(name="rad',
+        1,
+        24,
+        namespace=ns,
+        fuzzy=False,
+        context="maya",
+        runtime_only=True,
+    ) == []
+    utils_items = provider.get_completions(
+        "utils.executeDeferred(r",
+        1,
+        23,
+        namespace=ns,
+        fuzzy=False,
+        context="maya",
+        runtime_only=True,
+    )
+    utils_names = [item.name for item in utils_items]
+    assert "r=" not in utils_names
+    assert "radius=" not in utils_names
