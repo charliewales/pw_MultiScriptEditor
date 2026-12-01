@@ -72,11 +72,21 @@ def _get_window_id(window):
         return 0
 
 
-def _find_blender_hwnd_win32(user32, pid, exclude_hwnd):
-    win_func_type = getattr(ctypes, 'WINFUNCTYPE', ctypes.CFUNCTYPE)
-    enum_proc_type = win_func_type(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+_WNDENUMPROC = getattr(ctypes, 'WINFUNCTYPE', ctypes.CFUNCTYPE)(
+    ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p
+)
+_USER32_DLL = None
 
-    user32.EnumWindows.argtypes = [enum_proc_type, ctypes.c_void_p]
+
+def _get_user32():
+    global _USER32_DLL
+    if _USER32_DLL is None:
+        _USER32_DLL = ctypes.WinDLL('user32')
+    return _USER32_DLL
+
+
+def _find_blender_hwnd_win32(user32, pid, exclude_hwnd):
+    user32.EnumWindows.argtypes = [_WNDENUMPROC, ctypes.c_void_p]
     user32.EnumWindows.restype = ctypes.c_int
     user32.IsWindowVisible.argtypes = [ctypes.c_void_p]
     user32.IsWindowVisible.restype = ctypes.c_int
@@ -110,7 +120,7 @@ def _find_blender_hwnd_win32(user32, pid, exclude_hwnd):
         candidates.append(int(hwnd))
         return 1
 
-    enum_cb = enum_proc_type(_enum_callback)
+    enum_cb = _WNDENUMPROC(_enum_callback)
     user32.EnumWindows(enum_cb, 0)
 
     if not candidates:
@@ -132,7 +142,7 @@ def _find_blender_hwnd_win32(user32, pid, exclude_hwnd):
 
 
 def _parent_window_win32(qt_hwnd):
-    user32 = ctypes.windll.user32
+    user32 = _get_user32()
     blender_hwnd = _find_blender_hwnd_win32(user32, os.getpid(), qt_hwnd)
     if not blender_hwnd:
         return False

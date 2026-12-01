@@ -11,6 +11,7 @@ nuke_nodes = dir(nuke.nodes)
 
 from multi_script_editor.core.dcc_log import DCCLogMenuController
 from multi_script_editor.managers._nuke_log import NUKE_LOG_LEVELS, NukeLogBridge
+from multi_script_editor.vendor.Qt import QtCompat
 from multi_script_editor.vendor.Qt.QtCore import QEvent, QTimer, Qt
 from multi_script_editor.vendor.Qt.QtWidgets import (
     QAbstractItemView,
@@ -168,7 +169,10 @@ def showWindow():
             pass
     se = scriptEditor.create_editor_instance(getMainWindow())
     if managers._s == 'l':
-        se.setWindowFlags((se.windowFlags() & ~Qt.WindowType_Mask) | Qt.Dialog)
+        flags = QtCompat.enumValue(se.windowFlags())
+        mask = QtCompat.enumValue(Qt.WindowType_Mask)
+        dialog_flag = QtCompat.enumValue(Qt.Dialog)
+        se.setWindowFlags(Qt.WindowFlags((flags & ~mask) | dialog_flag))
     se.setAttribute(Qt.WA_DeleteOnClose, True)
     _nuke_window = se
     se.show()

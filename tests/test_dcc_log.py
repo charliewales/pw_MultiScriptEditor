@@ -293,19 +293,31 @@ class DCCLogMenuAndButtonTests(unittest.TestCase):
             settings.write_settings(data)
 
             with patch.dict(sys.modules, {'nuke': nuke_mod, 'nukescripts': nukescripts_mod}):
-                from multi_script_editor.managers import _nuke
-                with patch.object(managers, 'context', 'nuke'):
-                    with patch.object(_nuke.nukeContextMenu, 'create_log_bridge', side_effect=lambda _self, provider=None, **_kw: FakeBridge(provider), autospec=True):
-                        editor = scriptEditorClass(settings_dir=folder)
-                        try:
-                            active_out = editor.out
-                            self.assertIsNot(active_out, editor.shared_out)
-                            self.assertIn('STARTUP_LOG_LINE', active_out.toPlainText())
-                        finally:
-                            editor.saveSession = lambda *args, **kwargs: None
-                            editor.close()
-                            editor.deleteLater()
-                            self.app.processEvents()
+                prev_nuke_mgr = sys.modules.pop('multi_script_editor.managers._nuke', None)
+                if prev_nuke_mgr is None and hasattr(managers, '_nuke'):
+                    delattr(managers, '_nuke')
+                try:
+                    from multi_script_editor.managers import _nuke
+                    with patch.object(managers, 'context', 'nuke'):
+                        with patch.object(_nuke.nukeContextMenu, 'create_log_bridge', side_effect=lambda _self, provider=None, **_kw: FakeBridge(provider), autospec=True):
+                            editor = scriptEditorClass(settings_dir=folder)
+                            try:
+                                active_out = editor.out
+                                self.assertIsNot(active_out, editor.shared_out)
+                                self.assertIn('STARTUP_LOG_LINE', active_out.toPlainText())
+                            finally:
+                                editor.saveSession = lambda *args, **kwargs: None
+                                editor.close()
+                                editor.deleteLater()
+                                self.app.processEvents()
+                finally:
+                    if prev_nuke_mgr is None:
+                        sys.modules.pop('multi_script_editor.managers._nuke', None)
+                        if hasattr(managers, '_nuke'):
+                            delattr(managers, '_nuke')
+                    else:
+                        sys.modules['multi_script_editor.managers._nuke'] = prev_nuke_mgr
+                        setattr(managers, '_nuke', prev_nuke_mgr)
 
 
 if __name__ == '__main__':

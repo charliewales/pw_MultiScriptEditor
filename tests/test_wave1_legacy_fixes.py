@@ -42,9 +42,26 @@ class Wave1LegacyFixesTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    @staticmethod
+    def _restore_module(module_name, previous):
+        managers_pkg = sys.modules.get('multi_script_editor.managers')
+        attr = module_name.rsplit('.', 1)[-1]
+        if previous is None:
+            sys.modules.pop(module_name, None)
+            if managers_pkg is not None and hasattr(managers_pkg, attr):
+                delattr(managers_pkg, attr)
+        else:
+            sys.modules[module_name] = previous
+            if managers_pkg is not None:
+                setattr(managers_pkg, attr, previous)
+
     def _import_adapter(self, name, modules):
         module_name = 'multi_script_editor.managers.' + name
-        sys.modules.pop(module_name, None)
+        previous = sys.modules.pop(module_name, None)
+        managers_pkg = sys.modules.get('multi_script_editor.managers')
+        if managers_pkg is not None and hasattr(managers_pkg, name):
+            delattr(managers_pkg, name)
+        self.addCleanup(self._restore_module, module_name, previous)
         script_editor = ModuleType('multi_script_editor.scriptEditor')
         modules = dict(modules)
         modules['multi_script_editor.scriptEditor'] = script_editor

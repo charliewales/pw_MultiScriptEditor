@@ -146,9 +146,8 @@ class BlenderParentingTests(unittest.TestCase):
     def test_win32_parent_window_uses_64bit_and_32bit_setters(self):
         _blender = _import_blender_module()
         user32 = MagicMock()
-        fake_windll = SimpleNamespace(user32=user32)
 
-        with patch.object(_blender.ctypes, 'windll', fake_windll, create=True):
+        with patch.object(_blender, '_get_user32', return_value=user32):
             with patch.object(_blender, '_find_blender_hwnd_win32', return_value=555):
                 with patch.object(_blender.ctypes, 'sizeof', return_value=8):
                     self.assertTrue(_blender._parent_window_win32(100))
@@ -158,6 +157,20 @@ class BlenderParentingTests(unittest.TestCase):
                 with patch.object(_blender.ctypes, 'sizeof', return_value=4):
                     self.assertTrue(_blender._parent_window_win32(100))
                     user32.SetWindowLongW.assert_called_once_with(100, -8, 555)
+
+    def test_get_user32_uses_private_windll_instance(self):
+        _blender = _import_blender_module()
+        private_user32 = MagicMock()
+        with patch.object(_blender, '_USER32_DLL', None):
+            with patch.object(
+                _blender.ctypes, 'WinDLL', return_value=private_user32, create=True
+            ) as windll_cls:
+                first = _blender._get_user32()
+                second = _blender._get_user32()
+
+        self.assertIs(first, private_user32)
+        self.assertIs(second, private_user32)
+        windll_cls.assert_called_once_with('user32')
 
     def test_x11_parent_window_sets_transient_and_closes_display(self):
         _blender = _import_blender_module()

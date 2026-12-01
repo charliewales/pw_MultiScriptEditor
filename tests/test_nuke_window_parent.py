@@ -6,6 +6,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
+from multi_script_editor.vendor.Qt import QtCompat as RealQtCompat
+from multi_script_editor.vendor.Qt.QtCore import Qt as RealQt
+
 
 class NukeWindowParentTests(unittest.TestCase):
     def setUp(self):
@@ -16,7 +19,9 @@ class NukeWindowParentTests(unittest.TestCase):
         self.app = Mock()
         self.namespace = {'QApplication': Mock(), 'scriptEditor': Mock(),
                           'Qt': SimpleNamespace(WindowType_Mask=0xff, Dialog=3,
-                                                WA_DeleteOnClose=55),
+                                                WA_DeleteOnClose=55,
+                                                WindowFlags=int),
+                          'QtCompat': SimpleNamespace(enumValue=int),
                           'managers': SimpleNamespace(_s='w'), '_nuke_window': None}
         self.namespace['scriptEditor'].create_editor_instance.return_value._session_shutdown_saved = False
         self.namespace['QApplication'].instance.return_value = self.app
@@ -69,6 +74,33 @@ class NukeWindowParentTests(unittest.TestCase):
         editor.setWindowFlags.assert_called_once()
         editor.raise_.assert_called_once_with()
         editor.activateWindow.assert_called_once_with()
+
+    def test_linux_dialog_preserves_close_button_with_real_qt_flags(self):
+        self.namespace['Qt'] = RealQt
+        self.namespace['QtCompat'] = RealQtCompat
+        self.namespace['managers']._s = 'l'
+        host = Mock()
+        host.inherits.return_value = True
+        self.app.topLevelWidgets.return_value = [host]
+        editor = self.namespace['scriptEditor'].create_editor_instance.return_value
+        initial_flags = (
+            RealQt.Window
+            | RealQt.WindowMinimizeButtonHint
+            | RealQt.WindowMaximizeButtonHint
+            | RealQt.WindowCloseButtonHint
+            | RealQt.WindowStaysOnTopHint
+        )
+        editor.windowFlags.return_value = initial_flags
+
+        self.assertIs(self.namespace['showWindow'](), editor)
+
+        editor.setWindowFlags.assert_called_once()
+        result = editor.setWindowFlags.call_args[0][0]
+        self.assertEqual(result & RealQt.WindowType_Mask, RealQt.Dialog)
+        self.assertTrue(bool(result & RealQt.WindowCloseButtonHint))
+        self.assertTrue(bool(result & RealQt.WindowMinimizeButtonHint))
+        self.assertTrue(bool(result & RealQt.WindowMaximizeButtonHint))
+        self.assertTrue(bool(result & RealQt.WindowStaysOnTopHint))
 
     def test_windows_and_mac_keep_original_window_flags(self):
         for platform in ('w', 'x'):
