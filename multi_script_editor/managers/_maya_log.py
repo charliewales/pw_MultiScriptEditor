@@ -278,6 +278,14 @@ class MayaLogBridge(BaseDCCLogBridge):
         try:
             level = resolve_message_level(message_type, self._om)
             if level == 'info' and _mel_output_route.get() is not None:
+                # Keep queued log lines ahead of the synchronous MEL display callback.
+                with self._lock:
+                    pending_seq = self._next_seq - 1
+                while self._enabled and self._capturing:
+                    with self._lock:
+                        if self._flushed_seq >= pending_seq or not self._history:
+                            break
+                    self.flush()
                 return
             formatted = format_maya_message(message, level)
             if formatted:

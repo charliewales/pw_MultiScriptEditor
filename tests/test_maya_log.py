@@ -173,6 +173,52 @@ class MayaLogBridgeTests(unittest.TestCase):
             self.assertEqual(outer, ['// Info: outer'])
             self.assertEqual(self.fake_om.MCommandMessage.callbacks, {})
 
+    def test_explicit_mel_print_preserves_warning_order_across_batches(self):
+        self.bridge._max_batch_size = 2
+        self.bridge.set_enabled(True)
+        messages = self.fake_om.MCommandMessage
+        with patch.object(_maya_log, 'om', self.fake_om):
+            with _maya_log.capture_mel_output(self.output.showMessage):
+                for index in range(5):
+                    messages.emit('before {}'.format(index), messages.kWarning)
+                messages.emit('printed', messages.kDisplay)
+                messages.emit('after', messages.kWarning)
+            self.bridge.flush()
+        self.assertEqual(
+            self.output.toPlainText(),
+            ''.join('// Warning: before {}\n'.format(index) for index in range(5))
+            + '// Info: printed\n// Warning: after\n',
+        )
+
+    def test_explicit_mel_print_respects_warning_filter_and_disabled_log(self):
+        messages = self.fake_om.MCommandMessage
+        self.bridge.start_capture()
+        for enabled, warning_enabled in ((True, False), (False, True)):
+            with self.subTest(enabled=enabled, warning_enabled=warning_enabled):
+                self.bridge.set_enabled(enabled)
+                self.bridge.set_level('warning', warning_enabled)
+                self.output.clear()
+                with patch.object(_maya_log, 'om', self.fake_om):
+                    with _maya_log.capture_mel_output(self.output.showMessage):
+                        messages.emit('before', messages.kWarning)
+                        messages.emit('printed', messages.kDisplay)
+                        messages.emit('after', messages.kWarning)
+                self.bridge.flush()
+                self.assertEqual(self.output.toPlainText(), '// Info: printed\n')
+
+    def test_outside_mel_capture_keeps_messages_batched(self):
+        self.bridge.set_enabled(True)
+        messages = self.fake_om.MCommandMessage
+        messages.emit('before', messages.kWarning)
+        messages.emit('display', messages.kDisplay)
+        messages.emit('after', messages.kWarning)
+        self.assertEqual(self.output.toPlainText(), '')
+        self.bridge.flush()
+        self.assertEqual(
+            self.output.toPlainText(),
+            '// Warning: before\n// Info: display\n// Warning: after\n',
+        )
+
     def test_enable_disable_and_idempotent_stop(self):
         self.assertFalse(self.bridge.is_enabled())
         self.assertFalse(self.bridge.is_capturing())
