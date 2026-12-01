@@ -1488,8 +1488,9 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                     return
 
         QPlainTextEdit.keyPressEvent(self, event)
+        trigger_chars = ('.', '_', '$', '-') if self._current_file_extension() == '.mel' else ('.', '_')
         if (
-            text and (text.isalnum() or text in ['.', '_'])
+            text and (text.isalnum() or text in trigger_chars)
             and self.document().revision() != revision
             and not replacing_selection
         ):
@@ -1500,7 +1501,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         replacing_selection = self.textCursor().hasSelection()
         QPlainTextEdit.inputMethodEvent(self, event)
         text = event.commitString()
-        if (text and (text[-1].isalnum() or text[-1] in '._')
+        trigger_chars = '._$-' if self._current_file_extension() == '.mel' else '._'
+        if (text and (text[-1].isalnum() or text[-1] in trigger_chars)
                 and self.document().revision() != revision and not replacing_selection):
             self._suppress_autocomplete = False
             self._schedule_autocomplete()

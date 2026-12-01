@@ -1,13 +1,17 @@
+import sys
+import types
 from unittest.mock import MagicMock
 
 import pytest
 
 from multi_script_editor import managers
+from multi_script_editor.core.autocomplete_provider import AutocompleteProvider
 from multi_script_editor.core.mel_autocomplete import MelAutocompleteProvider
 from multi_script_editor.scriptEditor import scriptEditorClass
 from multi_script_editor.vendor.Qt.QtCore import QEvent, Qt
-from multi_script_editor.vendor.Qt.QtGui import QTextCursor
+from multi_script_editor.vendor.Qt.QtGui import QKeyEvent, QTextCursor
 from multi_script_editor.vendor.Qt.QtWidgets import QApplication
+from multi_script_editor.widgets.inputWidget import inputClass
 
 
 @pytest.fixture
@@ -191,17 +195,24 @@ def test_mel_maya_commands_handles_string_help_list_and_mel_fallback():
 
 
 def test_python_maya_cmds_and_pymel_flag_completion(monkeypatch):
-    import types
-    from multi_script_editor.core.autocomplete_provider import AutocompleteProvider
-
     monkeypatch.setitem(managers.contextCompleters, "maya", lambda *a: (None, None))
 
     cmds, mel = _fake_maya()
+    maya_mod = types.ModuleType("maya")
     cmds_mod = types.ModuleType("maya.cmds")
     cmds_mod.help = cmds.help
+    pymel_pkg = types.ModuleType("pymel")
     pymel_mod = types.ModuleType("pymel.core")
     utils_mod = types.ModuleType("maya.utils")
     utils_mod.executeDeferred = lambda *a, **kw: None
+    maya_mod.cmds = cmds_mod
+    maya_mod.utils = utils_mod
+    pymel_pkg.core = pymel_mod
+    monkeypatch.setitem(sys.modules, "maya", maya_mod)
+    monkeypatch.setitem(sys.modules, "maya.cmds", cmds_mod)
+    monkeypatch.setitem(sys.modules, "pymel", pymel_pkg)
+    monkeypatch.setitem(sys.modules, "pymel.core", pymel_mod)
+    monkeypatch.setitem(sys.modules, "maya.utils", utils_mod)
 
     provider = AutocompleteProvider()
     provider._mel_provider = MelAutocompleteProvider(cmds_module=cmds, mel_module=mel)
@@ -296,8 +307,6 @@ def test_python_maya_cmds_and_pymel_flag_completion(monkeypatch):
 
 
 def test_mel_provider_is_lazy_loaded_only_when_needed():
-    from multi_script_editor.core.autocomplete_provider import AutocompleteProvider
-
     provider = AutocompleteProvider()
     assert provider._mel_provider is None
 
@@ -314,3 +323,51 @@ def test_mel_provider_is_lazy_loaded_only_when_needed():
     mel_provider = provider._get_mel_provider()
     assert isinstance(mel_provider, MelAutocompleteProvider)
     assert provider._get_mel_provider() is mel_provider
+
+
+def test_maya_command_resolution_handles_none_module_and_name():
+    class _NoNameObj:
+        __name__ = None
+
+        @staticmethod
+        def show():
+            pass
+
+    provider = AutocompleteProvider()
+    # Builtin bound method has __module__ == None
+    items = provider.get_completions(
+        "append(x",
+        1,
+        8,
+        namespace={"append": [].append},
+        context="maya",
+        runtime_only=True,
+    )
+    assert isinstance(items, list)
+
+    # Dotted call where receiver.__name__ is None
+    items_dotted = provider.get_completions(
+        "obj.show(x",
+        1,
+        10,
+        namespace={"obj": _NoNameObj()},
+        context="maya",
+        runtime_only=True,
+    )
+    assert isinstance(items_dotted, list)
+
+
+def test_mel_keypress_dollar_and_dash_schedule_autocomplete():
+    app = QApplication.instance() or QApplication([])
+    del app
+    edit = inputClass(None)
+    edit._current_file_extension = lambda: ".mel"
+    try:
+        for ch, key in [("$", Qt.Key_Dollar), ("-", Qt.Key_Minus)]:
+            edit.autocomplete_timer.stop()
+            event = QKeyEvent(QKeyEvent.KeyPress, key, Qt.NoModifier, ch)
+            edit.keyPressEvent(event)
+            assert edit.autocomplete_timer.isActive() is True, f"Expected timer active for {ch!r}"
+    finally:
+        edit.autocomplete_timer.stop()
+        edit.deleteLater()

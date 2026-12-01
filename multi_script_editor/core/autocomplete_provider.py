@@ -287,19 +287,19 @@ class AutocompleteProvider:
                     receiver = None
             if receiver is None:
                 receiver = sys.modules.get(receiver_path)
-            mod_name = getattr(receiver, '__name__', '') if receiver is not None else ''
+            mod_name = getattr(receiver, '__name__', None) if receiver is not None else None
             if (
-                mod_name in ('maya.cmds', 'pymel.core')
-                or mod_name.startswith('pymel.core.')
+                (isinstance(mod_name, str) and (mod_name in ('maya.cmds', 'pymel.core') or mod_name.startswith('pymel.core.')))
                 or (receiver is None and receiver_path in ('cmds', 'maya.cmds'))
             ):
                 return parts[-1]
             return None
 
         fn = ns.get(parts[0])
-        fn_mod = getattr(fn, '__module__', '') if fn is not None else ''
-        if fn_mod in ('maya.cmds', 'pymel.core') or fn_mod.startswith('pymel.core.'):
-            return getattr(fn, '__name__', parts[0])
+        fn_mod = getattr(fn, '__module__', None) if fn is not None else None
+        if isinstance(fn_mod, str) and (fn_mod in ('maya.cmds', 'pymel.core') or fn_mod.startswith('pymel.core.')):
+            fn_name = getattr(fn, '__name__', None)
+            return fn_name if isinstance(fn_name, str) and fn_name else parts[0]
         return None
 
     @staticmethod
