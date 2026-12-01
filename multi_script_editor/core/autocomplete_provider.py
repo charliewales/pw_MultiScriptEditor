@@ -43,6 +43,8 @@ class CompletionItem:
 
 
 class AutocompleteProvider:
+    _DOC_KWARG_CONTEXTS = frozenset({'hou', 'houdini', 'nuke', 'blender'})
+
     def __init__(self):
         # Lazy load jedi to avoid heavy startup overhead if possible
         self._jedi = None
@@ -281,6 +283,157 @@ class AutocompleteProvider:
         if fn_mod in ('maya.cmds', 'pymel.core') or fn_mod.startswith('pymel.core.'):
             return getattr(fn, '__name__', parts[0])
         return None
+
+    @staticmethod
+    def _resolve_callable_object(callee_path, namespace):
+        """Resolve a dotted callee path against namespace or sys.modules."""
+        if not callee_path:
+            return None
+        parts = callee_path.split('.')
+        ns = namespace or {}
+        obj = ns.get(parts[0])
+        if obj is None:
+            obj = sys.modules.get(parts[0])
+        if obj is None:
+            return None
+        for part in parts[1:]:
+            try:
+                obj = getattr(obj, part)
+            except Exception:
+                return None
+        return obj
+
+    @staticmethod
+    def _extract_doc_params(doc):
+        """Extract parameter names from a callable's __doc__ signature line."""
+        if not isinstance(doc, str) or not doc:
+            return []
+        match = re.search(r'(?m)^[ \t]*(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*\(', doc)
+        if not match:
+            return []
+        start = match.end()
+        depth = 1
+        in_quote = None
+        escaped = False
+        i = start
+        length = len(doc)
+        while i < length and depth > 0:
+            ch = doc[i]
+            if in_quote is not None:
+                if escaped:
+                    escaped = False
+                elif ch == '\\':
+                    escaped = True
+                elif ch == in_quote:
+                    in_quote = None
+            elif ch in ("'", '"'):
+                in_quote = ch
+            elif ch in ('(', '[', '{'):
+                depth += 1
+            elif ch in (')', ']', '}'):
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        if depth != 0:
+            return []
+
+        raw_args = doc[start:i]
+        params = []
+        current = []
+        depth = 0
+        in_quote = None
+        escaped = False
+        for ch in raw_args:
+            if in_quote is not None:
+                current.append(ch)
+                if escaped:
+                    escaped = False
+                elif ch == '\\':
+                    escaped = True
+                elif ch == in_quote:
+                    in_quote = None
+                continue
+            if ch in ("'", '"'):
+                in_quote = ch
+                current.append(ch)
+            elif ch in ('(', '[', '{'):
+                depth += 1
+                current.append(ch)
+            elif ch in (')', ']', '}'):
+                depth = max(0, depth - 1)
+                current.append(ch)
+            elif ch == ',' and depth == 0:
+                params.append(''.join(current).strip())
+                current = []
+            else:
+                current.append(ch)
+        if current:
+            params.append(''.join(current).strip())
+
+        names = []
+        seen = set()
+        for param in params:
+            if not param or param in ('/', '*', 'self', 'cls'):
+                continue
+            if param.startswith('*'):
+                continue
+            name = param.split('=', 1)[0].split(':', 1)[0].strip()
+            if not name or name in ('self', 'cls') or not re.match(r'^[A-Za-z_]\w*$', name):
+                continue
+            if name not in seen:
+                seen.add(name)
+                names.append(name)
+        return names
+
+    def _get_doc_kwarg_completions(self, callee_path, arg_prefix, namespace, fuzzy=True):
+        """Return kwarg CompletionItems parsed from a callable's __doc__."""
+        obj = self._resolve_callable_object(callee_path, namespace)
+        if obj is None:
+            return []
+        doc = getattr(obj, '__doc__', None) or ''
+        param_names = self._extract_doc_params(doc)
+        if not param_names:
+            try:
+                sig = inspect.signature(obj)
+            except (TypeError, ValueError):
+                sig = None
+            if sig is not None:
+                param_names = [
+                    name
+                    for name, param in sig.parameters.items()
+                    if name not in ('self', 'cls')
+                    and param.kind not in (
+                        inspect.Parameter.VAR_POSITIONAL,
+                        inspect.Parameter.VAR_KEYWORD,
+                    )
+                ]
+        if not param_names:
+            return []
+        prefix_lower = (arg_prefix or '').lower()
+        items = []
+        for param in param_names:
+            name = f'{param}='
+            name_lower = name.lower()
+            if prefix_lower:
+                if name_lower.startswith(prefix_lower):
+                    complete = name[len(arg_prefix):]
+                elif fuzzy and prefix_lower in name_lower:
+                    complete = name
+                else:
+                    continue
+            else:
+                complete = name
+            items.append(
+                CompletionItem(
+                    name=name,
+                    complete=complete,
+                    comp_type='param',
+                    docstring_val=doc,
+                    prefix_length=len(arg_prefix or ''),
+                )
+            )
+        return items
 
     _ASSIGN_OPERATORS = frozenset({
         '=', '+=', '-=', '*=', '@=', '/=', '//=', '%=', '**=',
@@ -1893,6 +2046,17 @@ class AutocompleteProvider:
                     )
                     if flag_items:
                         return flag_items
+        elif not static_only and context in self._DOC_KWARG_CONTEXTS:
+            call_ctx = self._find_call_kwarg_context(text, line, column)
+            if call_ctx:
+                doc_items = self._get_doc_kwarg_completions(
+                    call_ctx[0],
+                    call_ctx[1],
+                    namespace,
+                    fuzzy=fuzzy,
+                )
+                if doc_items:
+                    return doc_items
 
         runtime_items = [] if static_only else self._runtime_completions(
             text,
@@ -1936,6 +2100,13 @@ class AutocompleteProvider:
                     script = jedi.Script(code=text, project=project)
                     
                 jedi_comps = script.complete(line=jedi_line, column=column, fuzzy=fuzzy)
+                if context in self._DOC_KWARG_CONTEXTS and self._find_call_kwarg_context(text, jedi_line, column):
+                    param_comps = [
+                        c for c in jedi_comps
+                        if c.type == 'param' or c.name.endswith('=')
+                    ]
+                    if param_comps:
+                        jedi_comps = param_comps
                 
                 for c in jedi_comps:
                     # Filter out 'mro' as original code did

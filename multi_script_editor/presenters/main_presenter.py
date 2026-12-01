@@ -384,7 +384,20 @@ class MainPresenter:
             fuzzy=fuzzy, prefer_single_quotes=prefer_single_quotes,
         )
 
+        in_dcc_kwarg = (
+            context in AutocompleteProvider._DOC_KWARG_CONTEXTS
+            and bool(AutocompleteProvider._find_call_kwarg_context(text, line, column))
+        )
+
         def completed(items):
+            if in_dcc_kwarg:
+                param_items = [
+                    item for item in items
+                    if item.type == 'param' or item.name.endswith('=')
+                ]
+                if param_items:
+                    on_ready(param_items)
+                    return
             live_keys = {item.name for item in live_names}
             on_ready(live_names + [item for item in items if item.name not in live_keys])
 
