@@ -176,6 +176,24 @@ class AutocompleteProvider:
                     getattr(obj, attr).__doc__ or ''
                 ),
             ))
+        return AutocompleteProvider._sort_completions_by_visibility(items)
+
+    @staticmethod
+    def _completion_visibility_rank(item):
+        if getattr(item, 'type', None) in ('string', 'path'):
+            return 0
+        name = getattr(item, 'name', '') or ''
+        if not name or name[0] in ('"', "'"):
+            return 0
+        if len(name) > 4 and name.startswith('__') and name.endswith('__'):
+            return 2
+        if name.startswith('_'):
+            return 1
+        return 0
+
+    @classmethod
+    def _sort_completions_by_visibility(cls, items):
+        items.sort(key=cls._completion_visibility_rank)
         return items
 
     @staticmethod
@@ -2137,4 +2155,4 @@ class AutocompleteProvider:
             if string_comps:
                 comp_items = string_comps
 
-        return comp_items
+        return self._sort_completions_by_visibility(comp_items)
