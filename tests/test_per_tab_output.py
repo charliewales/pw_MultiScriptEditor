@@ -35,6 +35,9 @@ class PerTabOutputWindowTests(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self):
+        argv_patch = mock.patch.object(sys, 'argv', ['mse-test'])
+        argv_patch.start()
+        self.addCleanup(argv_patch.stop)
         self.folder = tempfile.TemporaryDirectory()
         self.editor = scriptEditorClass(settings_dir=self.folder.name)
         self.editor.clearHistory()
@@ -262,6 +265,7 @@ class PerTabOutputWindowTests(unittest.TestCase):
             enable_act.trigger()
             self.assertTrue(self.editor.tab.widget(0).has_dedicated_output)
 
+            pos = self.editor.tab.tabBar().tabRect(0).center()
             self.editor.tab.openMenu(pos)
             disable_act = next(
                 act for act in seen_menus[-1].actions()
