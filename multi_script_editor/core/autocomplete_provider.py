@@ -392,6 +392,10 @@ class AutocompleteProvider:
         names = []
         seen = set()
         for param in params:
+            if param == '/':
+                names.clear()
+                seen.clear()
+                continue
             if not param or param in ('/', '*', 'self', 'cls'):
                 continue
             if param.startswith('*'):
@@ -422,6 +426,7 @@ class AutocompleteProvider:
                     for name, param in sig.parameters.items()
                     if name not in ('self', 'cls')
                     and param.kind not in (
+                        inspect.Parameter.POSITIONAL_ONLY,
                         inspect.Parameter.VAR_POSITIONAL,
                         inspect.Parameter.VAR_KEYWORD,
                     )

@@ -1,3 +1,4 @@
+import math
 import sys
 import types
 
@@ -146,6 +147,27 @@ def test_doc_kwarg_inspect_signature_fallback():
     )
     assert [item.name for item in items] == ["beta="]
     assert items[0].complete == "ta="
+
+
+def test_doc_kwarg_excludes_builtin_positional_only_parameter():
+    provider = AutocompleteProvider()
+    assert provider._get_doc_kwarg_completions("sqrt", "", {"sqrt": math.sqrt}) == []
+
+
+def test_doc_kwarg_signature_fallback_keeps_keyword_parameters():
+    def mixed(positional, /, optional=None, *, keyword=True):
+        return None
+
+    provider = AutocompleteProvider()
+    items = provider._get_doc_kwarg_completions("mixed", "", {"mixed": mixed})
+    assert [item.name for item in items] == ["optional=", "keyword="]
+
+
+def test_doc_kwarg_slash_marker_keeps_only_keyword_parameters():
+    provider = AutocompleteProvider()
+    mixed = _make_callable("mixed(first, second, /, optional=None, *, keyword=True)")
+    items = provider._get_doc_kwarg_completions("mixed", "", {"mixed": mixed})
+    assert [item.name for item in items] == ["optional=", "keyword="]
 
 
 def test_main_presenter_async_hou_kwarg_filters_non_params(monkeypatch):
