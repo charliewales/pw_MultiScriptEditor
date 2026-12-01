@@ -107,7 +107,7 @@ def test_add_new_mel_tab_naming_highlighter_and_icon(isolated_editor):
     idx1 = tab.currentIndex()
     cont1 = tab.widget(idx1)
 
-    assert tab.tabText(idx1) == "New MEL Tab 1"
+    assert tab.tabText(idx1) == "MEL 1"
     assert cont1.language == "mel"
     assert cont1.effective_extension() == ".mel"
     assert cont1.is_mel() is True
@@ -138,7 +138,7 @@ def test_add_new_mel_tab_naming_highlighter_and_icon(isolated_editor):
     # Second MEL tab increments counter
     tab.addNewMelTab()
     idx2 = tab.currentIndex()
-    assert tab.tabText(idx2) == "New MEL Tab 2"
+    assert tab.tabText(idx2) == "MEL 2"
 
 
 def test_mel_tab_execution_autocomplete_lint_and_status_bar(isolated_editor, monkeypatch):
@@ -256,7 +256,7 @@ def test_mel_tab_session_roundtrip(isolated_editor):
     tabs_data = editor._get_tabs_data()
     mel_entries = [t for t in tabs_data if t.get("language") == "mel"]
     assert len(mel_entries) == 1
-    assert mel_entries[0]["name"] == "New MEL Tab 1"
+    assert mel_entries[0]["name"] == "MEL 1"
 
     editor.loadSession(tabs_data)
     restored_mel = [

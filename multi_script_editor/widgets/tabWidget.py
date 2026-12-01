@@ -1624,7 +1624,7 @@ class tabWidgetClass(QTabWidget):
 
     def addNewMelTab(self, text=None, make_current=True):
         return self.addNewTab(
-            name='New MEL Tab',
+            name='MEL',
             text=text,
             make_current=make_current,
             language='mel',
@@ -1634,15 +1634,15 @@ class tabWidgetClass(QTabWidget):
         language = language.lower() if isinstance(language, str) and language.strip() else None
         # Ensure name is a string and handle PySide6 signal boolean parameter
         if isinstance(name, bool) or name is None:
-            name = 'New MEL Tab' if language == 'mel' else 'New Tab'
+            name = 'MEL' if language == 'mel' else 'New Tab'
         else:
             name = str(name)
         if name == 'New Tab' and language == 'mel':
-            name = self._next_untitled_tab_name('New MEL Tab')
+            name = self._next_untitled_tab_name('MEL')
         elif name == 'New Tab':
             name = self._next_untitled_tab_name('New Tab')
-        elif name == 'New MEL Tab':
-            name = self._next_untitled_tab_name('New MEL Tab')
+        elif name == 'MEL':
+            name = self._next_untitled_tab_name('MEL')
 
         if file_path:
             norm_file_path = os.path.normcase(os.path.abspath(file_path))
