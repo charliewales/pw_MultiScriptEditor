@@ -298,7 +298,8 @@ class DCCLogMenuAndButtonTests(unittest.TestCase):
                     delattr(managers, '_nuke')
                 try:
                     from multi_script_editor.managers import _nuke
-                    with patch.object(managers, 'context', 'nuke'):
+                    # Pytest's final .py argument must not open another dedicated-output tab.
+                    with patch.object(managers, 'context', 'nuke'), patch.object(sys, 'argv', ['mse-test']):
                         with patch.object(_nuke.nukeContextMenu, 'create_log_bridge', side_effect=lambda _self, provider=None, **_kw: FakeBridge(provider), autospec=True):
                             editor = scriptEditorClass(settings_dir=folder)
                             try:

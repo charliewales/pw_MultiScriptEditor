@@ -466,7 +466,7 @@ class TabWidgetTests(unittest.TestCase):
 
             self.assertEqual(
                 tabs.reload_file_shortcut.key().toString(),
-                "Ctrl+Alt+Shift+R",
+                "Ctrl+Alt+Shift+L",
             )
             self.assertEqual(
                 tabs.reload_file_shortcut.context(),
@@ -487,11 +487,11 @@ class TabWidgetTests(unittest.TestCase):
         tabs.blockSignals(False)
         actions = []
 
-        with patch.object(
-            QMenu,
-            "exec_",
-            lambda menu, *_args: actions.extend(menu.actions()),
-        ):
+        menu = QMenu(tabs)
+        with patch(
+            "multi_script_editor.widgets.tabWidget.QMenu",
+            return_value=menu,
+        ), patch.object(menu, "exec_", lambda *_args: actions.extend(menu.actions())):
             tabs.openMenu()
 
         reload_action = next(
@@ -499,7 +499,7 @@ class TabWidgetTests(unittest.TestCase):
         )
         self.assertEqual(
             reload_action.shortcut().toString(),
-            "Ctrl+Alt+Shift+R",
+            "Ctrl+Alt+Shift+L",
         )
         tabs.deleteLater()
 
@@ -612,6 +612,11 @@ class TabWidgetTests(unittest.TestCase):
         parent.quickTabSwitching_act.isChecked.return_value = True
         tabs = tabWidgetClass(parent)
         tabs.show_tab_numbers = Mock()
+        parent.show()
+        tabs.show()
+        parent.activateWindow()
+        tabs.setFocus()
+        self.app.processEvents()
 
         press = QKeyEvent(
             QEvent.KeyPress,
@@ -635,6 +640,7 @@ class TabWidgetTests(unittest.TestCase):
         tabs.show_tab_numbers.assert_called_with(False)
 
         self.app.removeEventFilter(tabs)
+        parent.close()
         tabs.deleteLater()
         parent.deleteLater()
 
@@ -793,6 +799,7 @@ class TabWidgetTests(unittest.TestCase):
         for index in range(3):
             container = QWidget()
             container.edit = QPlainTextEdit(container)
+            container.edit.restore_file_state = Mock()
             container.edit.completer = type(
                 "CompleterStub",
                 (),
@@ -817,6 +824,7 @@ class TabWidgetTests(unittest.TestCase):
         tabs.blockSignals(True)
         container = QWidget()
         container.edit = QPlainTextEdit(container)
+        container.edit.restore_file_state = Mock()
         container.edit._lint_timer = Mock()
         tabs.addTab(container, "tab.py")
 
@@ -1016,6 +1024,7 @@ class TabWidgetTests(unittest.TestCase):
                 container = QWidget()
                 container.file_path = str(file_path)
                 container.edit = QPlainTextEdit(container)
+                container.edit.restore_file_state = Mock()
                 tabs.addTab(container, file_path.name)
             tabs.blockSignals(False)
             status = {
