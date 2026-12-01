@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from multi_script_editor import managers
 from multi_script_editor.scriptEditor import scriptEditorClass
 from multi_script_editor.vendor.Qt.QtCore import QEvent, QSize
 from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QWidget
@@ -191,6 +192,47 @@ def test_mel_tab_execution_autocomplete_lint_and_status_bar(isolated_editor, mon
     editor.show_syntax_errors = MagicMock()
     editor._presenter.request_lint("string $a = 1;")
     editor.show_syntax_errors.assert_called_once_with({})
+
+
+@pytest.mark.parametrize("saved_source", [False, True])
+def test_duplicate_mel_tab_preserves_language(isolated_editor, monkeypatch, tmp_path, saved_source):
+    maya_mod = _ensure_maya_mocks()
+    maya_mod.mel.eval.reset_mock()
+
+    monkeypatch.setattr(managers, "context", "maya")
+    editor = isolated_editor
+    editor._isolated = False
+    tab = editor.tab
+    command = 'polySphere -r 1;'
+    if saved_source:
+        source = tmp_path / "source.mel"
+        source.write_text(command)
+        tab.addNewTab(source.name, command, file_path=str(source))
+
+        def fail_copy(*args, **kwargs):
+            raise OSError("copy denied")
+
+    else:
+        tab.addNewMelTab(text=command)
+
+    if saved_source:
+        with monkeypatch.context() as copy_patch:
+            copy_patch.setattr("builtins.open", fail_copy)
+            tab.duplicateTab()
+    else:
+        tab.duplicateTab()
+    duplicate = tab.currentWidget()
+    assert duplicate.file_path is None
+    assert duplicate.language == "mel"
+    assert duplicate.effective_extension() == ".mel"
+    assert duplicate.edit.toPlainText() == command
+    assert duplicate.edit.comment_prefix == "//"
+    assert duplicate.edit.hgl.__class__.__name__ == "MelHighlighterClass"
+    py_run = MagicMock()
+    monkeypatch.setattr(editor._presenter.execution_manager, "run_command", py_run)
+    assert editor._presenter.handle_execute_command(command, language=None) is True
+    maya_mod.mel.eval.assert_called_once_with(command)
+    py_run.assert_not_called()
 
 
 def test_mel_tab_session_roundtrip(isolated_editor):

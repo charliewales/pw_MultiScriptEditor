@@ -1446,6 +1446,9 @@ class tabWidgetClass(QTabWidget):
         widget = self.widget(index)
         text = self.getCurrentText(index)
         old_path = getattr(widget, 'file_path', None) if widget else None
+        language = getattr(widget, 'language', None)
+        if old_path and os.path.splitext(old_path)[1].lower() == '.mel':
+            language = 'mel'
         target_index = index + 1
 
         if old_path:
@@ -1475,10 +1478,10 @@ class tabWidgetClass(QTabWidget):
                 if hasattr(self.p, 'out'):
                     self.p.out.showMessage('Error duplicating file: %s' % str(e))
                 name = self.tabText(index) + " (copy)"
-                self.addNewTab(name, text, insert_index=target_index)
+                self.addNewTab(name, text, insert_index=target_index, language=language)
         else:
             name = self.tabText(index) + " (copy)"
-            self.addNewTab(name, text, insert_index=target_index)
+            self.addNewTab(name, text, insert_index=target_index, language=language)
 
     def finishRename(self, commit=True):
         edit = getattr(self, '_rename_edit', None)
