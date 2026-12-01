@@ -13,6 +13,7 @@ icons = dict(
     help=os.path.join(root, "help.png"),
     donate=os.path.join(root, "donate.png"),
     maya=os.path.join(root, "maya.png"),
+    maya_color=os.path.join(root, "maya_color.png"),
     houdini=os.path.join(root, "houdini.png"),
     nuke=os.path.join(root, "nuke.png"),
     blender=os.path.join(root, "blender.png"),

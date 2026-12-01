@@ -98,6 +98,19 @@ def test_add_new_mel_tab_naming_highlighter_and_icon(isolated_editor):
     assert edit1.hgl.__class__.__name__ == "MelHighlighterClass"
     assert not tab.tabIcon(idx1).isNull()
 
+    # Verify MEL tab icon is colored (teal/cyan) rather than greyscale
+    icon_img = tab.tabIcon(idx1).pixmap(QSize(14, 14)).toImage()
+    chromatic_teal = any(
+        icon_img.pixelColor(x, y).alpha() > 0
+        and max(icon_img.pixelColor(x, y).red(), icon_img.pixelColor(x, y).green(), icon_img.pixelColor(x, y).blue())
+        - min(icon_img.pixelColor(x, y).red(), icon_img.pixelColor(x, y).green(), icon_img.pixelColor(x, y).blue()) > 40
+        and icon_img.pixelColor(x, y).green() > icon_img.pixelColor(x, y).red()
+        and icon_img.pixelColor(x, y).blue() > icon_img.pixelColor(x, y).red()
+        for x in range(icon_img.width())
+        for y in range(icon_img.height())
+    )
+    assert chromatic_teal is True
+
     # Dedicated output composes both icons without clearing the Maya icon
     cont1.has_dedicated_output = True
     tab.update_tab_output_indicator(idx1)
@@ -132,10 +145,24 @@ def test_mel_tab_execution_autocomplete_lint_and_status_bar(isolated_editor, mon
     # Execution routes to maya.mel.eval instead of Python ExecutionManager
     py_run = MagicMock()
     monkeypatch.setattr(editor._presenter.execution_manager, "run_command", py_run)
+    editor.recordExecutionTime_act.setChecked(True)
+    editor.echo_code_act.setChecked(False)
+    editor.clearHistory()
     success = editor._presenter.handle_execute_command('polySphere -n "pSphere1";', language=None)
     assert success is True
     maya_mod.mel.eval.assert_called_once_with('polySphere -n "pSphere1";')
     py_run.assert_not_called()
+
+    out_lines = [line for line in editor.out.toPlainText().splitlines() if line.strip()]
+    assert out_lines[0].startswith("// #1 · New MEL Tab 1 · Start ")
+    assert out_lines[1] == "// Result: pSphere1"
+    assert out_lines[2].startswith("// #1 · New MEL Tab 1 · Elapsed ")
+
+    # MEL result/error formatting helpers
+    assert editor._presenter._format_mel_result(["pSphere1", "polySphere1"]) == "// Result: pSphere1 polySphere1"
+    assert editor._presenter._format_mel_result(True) == "// Result: 1"
+    assert editor._presenter._format_mel_result("line1\nline2") == "// Result: line1\n// line2"
+    assert editor._presenter._format_mel_error("bad\ndetail") == "// Error: bad\n// detail"
 
     # Autocomplete and linter skip Python checks on untitled MEL tabs
     assert editor._presenter.request_autocomplete("poly", 1, 4, {}, False, "maya") == []

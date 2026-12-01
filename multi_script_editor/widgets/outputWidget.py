@@ -358,6 +358,14 @@ class OutputHighlighterClass(syntaxHighLighter.PythonHighlighterClass):
                         start, end = match.span()
                         self.setFormat(start, end - start, self.whitespace_format)
                 return
+        if stripped.startswith('//'):
+            self.setFormat(0, len(text), self.comment_format)
+            self.setCurrentBlockState(0)
+            if ' ' in text or '\t' in text:
+                for match in self.whitespace_regex.finditer(text):
+                    start, end = match.span()
+                    self.setFormat(start, end - start, self.whitespace_format)
+            return
         super().highlightBlock(text)
 
         if not stripped.startswith('#'):
@@ -498,7 +506,7 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         super().clear()
         self.execution_changed.emit(-1)
 
-    def begin_execution(self, start, tab_label, show_timestamps=True, execution_stack=None):
+    def begin_execution(self, start, tab_label, show_timestamps=True, execution_stack=None, comment_prefix='#'):
         self._active_execution_count += 1
         index = len(self.executions)
         cursor = QTextCursor(self.document().lastBlock())
@@ -506,7 +514,7 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         # Register first: textChanged handlers can start another execution.
         stack = self._execution_stack if execution_stack is None else execution_stack
         record = dict(generation=self._execution_generation, index=index, paused=False,
-                      execution_stack=stack,
+                      execution_stack=stack, comment_prefix=comment_prefix,
                       start=cursor, end=None, start_chars=self.document().characterCount(),
                       time=start, end_time=None, elapsed=None, success=None,
                       tab_label=tab_label, show_timestamps=show_timestamps)
@@ -515,8 +523,13 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self._update_execution_states(stack, first=(self, record))
         if (show_timestamps and start is not None and not self._discarded
                 and record['generation'] == self._execution_generation):
-            self.showMessage('#{} · {} · Start {}'.format(
-                index + 1, tab_label, start.strftime('%H:%M:%S')))
+            if comment_prefix == '#':
+                banner = '#{} · {} · Start {}'.format(
+                    index + 1, tab_label, start.strftime('%H:%M:%S'))
+            else:
+                banner = '{} #{} · {} · Start {}'.format(
+                    comment_prefix, index + 1, tab_label, start.strftime('%H:%M:%S'))
+            self.showMessage(banner)
         return record
 
     @staticmethod
@@ -566,7 +579,12 @@ class outputClass(BaseTextWidgetMixin, QPlainTextEdit):
             if record['show_timestamps'] and (end is not None or elapsed is not None):
                 cursor = QTextCursor(block)
                 cursor.setKeepPositionOnInsert(True)
-                self.showMessage('#{} · {}\n'.format(record['index'] + 1, execution_summary(record)))
+                comment_prefix = record.get('comment_prefix', '#')
+                if comment_prefix == '#':
+                    footer = '#{} · {}\n'.format(record['index'] + 1, execution_summary(record))
+                else:
+                    footer = '{} #{} · {}\n'.format(comment_prefix, record['index'] + 1, execution_summary(record))
+                self.showMessage(footer)
             elif self.document().characterCount() <= record.get('start_chars', 0):
                 # Silent runs with hidden timestamps and disabled code echo produce no output block.
                 record['start'] = None

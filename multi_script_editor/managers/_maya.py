@@ -200,7 +200,7 @@ class mayaMenuClass(QMenu):
         self.setTearOffEnabled(1)
         self.setWindowTitle('MSE %s Maya' % self.par.ver)
         self.new_mel_tab_act = QAction(
-            QIcon(icons['maya']),
+            QIcon(icons.get('maya_color', icons['maya'])),
             'New MEL Tab',
             parent,
             triggered=self.createNewMelTab,

@@ -1949,7 +1949,7 @@ class tabWidgetClass(QTabWidget):
         if self._maya_tab_icon_cache is not None:
             return self._maya_tab_icon_cache
         icon = QIcon()
-        source = QPixmap(icons['maya'])
+        source = QPixmap(icons.get('maya_color', icons['maya']))
         if not source.isNull():
             size = QSize(14, 14)
             for scale in (1, 2):

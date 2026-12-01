@@ -150,13 +150,20 @@ class MainPresenter:
             return
         if track_query_range is None:
             track_query_range = not record_execution
+        # Only tab executions infer their language from the active file.
+        if language is None:
+            current_widget = self.view.tab.currentWidget() if hasattr(self.view, 'tab') else None
+            ext = self._container_extension(current_widget, default='')
+            language = 'mel' if ext == '.mel' else 'python'
         record = None
         if record_execution:
             show_timestamps = self.view.recordExecutionTime_act.isChecked()
             start = datetime.now()
             tab_label = self.view.tab.tabText(self.view.tab.currentIndex())
+            comment_prefix = '//' if language == 'mel' else '#'
             record = output.begin_execution(start, tab_label, show_timestamps=show_timestamps,
-                                            execution_stack=self._execution_stack)
+                                            execution_stack=self._execution_stack,
+                                            comment_prefix=comment_prefix)
         should_echo = (
             self.view.echo_code_act.isChecked()
             if echo_code is None
@@ -187,11 +194,6 @@ class MainPresenter:
         clock_start = time.perf_counter() if record is not None else None
         success = False
         try:
-            # Only tab executions infer their language from the active file.
-            if language is None:
-                current_widget = self.view.tab.currentWidget() if hasattr(self.view, 'tab') else None
-                ext = self._container_extension(current_widget, default='')
-                language = 'mel' if ext == '.mel' else 'python'
             if language == 'mel':
                 success = self._execute_mel_command(command, output_callback)
             else:
@@ -235,8 +237,38 @@ class MainPresenter:
             return os.path.splitext(file_path)[1].lower()
         return default
 
+    @classmethod
+    def _format_mel_value(cls, value):
+        if isinstance(value, bool):
+            return '1' if value else '0'
+        if isinstance(value, (list, tuple)):
+            return ' '.join(cls._format_mel_value(item) for item in value)
+        return str(value)
+
+    @classmethod
+    def _format_mel_result(cls, result):
+        text = cls._format_mel_value(result).replace('\r\n', '\n').replace('\r', '\n')
+        lines = text.split('\n')
+        formatted = [f'// Result: {lines[0]}' if lines[0] else '// Result:']
+        for line in lines[1:]:
+            formatted.append(f'// {line}' if line else '//')
+        return '\n'.join(formatted)
+
     @staticmethod
-    def _execute_mel_command(command, output_callback):
+    def _format_mel_error(error):
+        text = str(error).replace('\r\n', '\n').replace('\r', '\n')
+        lines = text.split('\n')
+        first = lines[0] if lines[0].lstrip().startswith('// Error:') else f'// Error: {lines[0]}'
+        formatted = [first]
+        for line in lines[1:]:
+            if line.lstrip().startswith('//'):
+                formatted.append(line)
+            else:
+                formatted.append(f'// {line}' if line else '//')
+        return '\n'.join(formatted)
+
+    @classmethod
+    def _execute_mel_command(cls, command, output_callback):
         if managers.context != 'maya':
             output_callback('// Error: MEL execution is only available inside Maya.')
             return False
@@ -244,10 +276,10 @@ class MainPresenter:
         try:
             result = _maya.eval_mel(command)
         except Exception as error:
-            output_callback(f'// Error: {error}')
+            output_callback(cls._format_mel_error(error))
             return False
         if result is not None:
-            output_callback(repr(result))
+            output_callback(cls._format_mel_result(result))
         return True
 
     def request_autocomplete(self, text, line, column, namespace, fuzzy, context, on_ready=None):

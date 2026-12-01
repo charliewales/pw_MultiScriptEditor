@@ -388,6 +388,16 @@ class OutputWidgetMayaLogTests(unittest.TestCase):
         self.assertFalse(MainPresenter._execute_mel_command('polyCube;', errors.append))
         self.assertTrue(errors and 'only available inside Maya' in errors[0])
 
+    def test_output_highlighter_treats_mel_banner_comments_as_comment_without_multiline_state(self):
+        self.output.showMessage('// #1 · New MEL Tab 1 · Start 10:00:00 """')
+        block = self.output.document().findBlockByNumber(0)
+        self.assertEqual(block.userState(), 0)
+        formats = block.layout().formats()
+        comment_fg = self.output.hgl.comment_format.foreground().color()
+        self.assertTrue(
+            any(r.start == 0 and r.format.foreground().color() == comment_fg for r in formats)
+        )
+
 
 if __name__ == '__main__':
     unittest.main()
