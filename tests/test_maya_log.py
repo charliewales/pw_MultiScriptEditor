@@ -1,14 +1,18 @@
 import os
 import sys
+import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from multi_script_editor import managers  # noqa: E402
 from multi_script_editor.core.settings_model import SettingsModel  # noqa: E402
+from multi_script_editor.managers import _maya_log  # noqa: E402
 from multi_script_editor.managers._maya_log import (  # noqa: E402
     MAYA_LOG_LEVELS,
     MayaLogBridge,
@@ -18,6 +22,7 @@ from multi_script_editor.managers._maya_log import (  # noqa: E402
     resolve_message_level,
 )
 from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QMenu  # noqa: E402
+from multi_script_editor.presenters.main_presenter import MainPresenter  # noqa: E402
 from multi_script_editor.widgets.outputWidget import OutputHighlighterClass, outputClass  # noqa: E402
 from multi_script_editor.widgets.pythonSyntax.extraSyntaxes import (  # noqa: E402
     BaseHighlighterClass,
@@ -123,6 +128,50 @@ class MayaLogBridgeTests(unittest.TestCase):
         self.bridge.stop()
         self.output.deleteLater()
         self.app.processEvents()
+
+    def test_explicit_mel_print_bypasses_filters_without_duplicate_log_output(self):
+        commands = []
+
+        def eval_mel(command):
+            commands.append(command)
+            self.fake_om.MCommandMessage.emit('printed value\n', self.fake_om.MCommandMessage.kDisplay)
+            return None
+
+        fake_maya = types.ModuleType('multi_script_editor.managers._maya')
+        fake_maya.eval_mel = eval_mel
+        fake_maya.capture_mel_output = _maya_log.capture_mel_output
+        with patch.object(managers, 'context', 'maya'), \
+                patch.object(managers, '_maya', fake_maya, create=True), \
+                patch.dict(sys.modules, {'multi_script_editor.managers._maya': fake_maya}), \
+                patch.object(_maya_log, 'om', self.fake_om):
+            self.bridge.start_capture()
+            for enabled, info_enabled in ((False, True), (True, False), (True, True)):
+                with self.subTest(enabled=enabled, info_enabled=info_enabled):
+                    self.bridge.set_enabled(enabled)
+                    self.bridge.set_level('info', info_enabled)
+                    self.output.clear()
+                    self.assertTrue(MainPresenter._execute_mel_command('$test', self.output.showMessage))
+                    self.bridge.flush()
+                    self.assertEqual(self.output.toPlainText().count('printed value'), 1)
+                    self.assertEqual(len(self.fake_om.MCommandMessage.callbacks), 1)
+            self.assertEqual(commands, ['print($test);'] * 3)
+
+            self.fake_om.MCommandMessage.emit('outside execution', self.fake_om.MCommandMessage.kInfo)
+            self.bridge.flush()
+            self.assertIn('outside execution', self.output.toPlainText())
+
+    def test_explicit_mel_capture_restores_outer_route_and_cleans_up_on_error(self):
+        outer, inner = [], []
+        with patch.object(_maya_log, 'om', self.fake_om):
+            with _maya_log.capture_mel_output(outer.append):
+                with self.assertRaisesRegex(RuntimeError, 'MEL failed'):
+                    with _maya_log.capture_mel_output(inner.append):
+                        self.fake_om.MCommandMessage.emit('inner', self.fake_om.MCommandMessage.kInfo)
+                        raise RuntimeError('MEL failed')
+                self.fake_om.MCommandMessage.emit('outer', self.fake_om.MCommandMessage.kDisplay)
+            self.assertEqual(inner, ['// Info: inner'])
+            self.assertEqual(outer, ['// Info: outer'])
+            self.assertEqual(self.fake_om.MCommandMessage.callbacks, {})
 
     def test_enable_disable_and_idempotent_stop(self):
         self.assertFalse(self.bridge.is_enabled())

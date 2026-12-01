@@ -1,3 +1,6 @@
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from multi_script_editor.core.dcc_log import (
     BaseDCCLogBridge,
     default_levels_from_spec,
@@ -38,6 +41,34 @@ _DEFAULT_PREFIX = {
     'result': '// Result: ',
     'info': '// Info: ',
 }
+
+_mel_output_route = ContextVar('mel_output_route', default=None)
+
+
+@contextmanager
+def capture_mel_output(output_callback):
+    """Route explicit MEL display output independently of the global log filters."""
+    if om is None:
+        yield
+        return
+    route = object()
+
+    def on_output(message, message_type, client_data=None):
+        if _mel_output_route.get() is not route:
+            return
+        level = resolve_message_level(message_type, om)
+        if level == 'info':
+            formatted = format_maya_message(message, level)
+            if formatted:
+                output_callback(formatted)
+
+    callback_id = om.MCommandMessage.addCommandOutputCallback(on_output, None)
+    token = _mel_output_route.set(route)
+    try:
+        yield
+    finally:
+        _mel_output_route.reset(token)
+        om.MMessage.removeCallback(callback_id)
 
 
 def default_maya_log_levels():
@@ -246,6 +277,8 @@ class MayaLogBridge(BaseDCCLogBridge):
             return
         try:
             level = resolve_message_level(message_type, self._om)
+            if level == 'info' and _mel_output_route.get() is not None:
+                return
             formatted = format_maya_message(message, level)
             if formatted:
                 self.enqueue(formatted, level=level)

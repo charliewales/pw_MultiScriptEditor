@@ -296,7 +296,8 @@ class MainPresenter:
         command = cls._prepare_mel_command(command)
         from multi_script_editor.managers import _maya
         try:
-            result = _maya.eval_mel(command)
+            with _maya.capture_mel_output(output_callback):
+                result = _maya.eval_mel(command)
         except Exception as error:
             output_callback(cls._format_mel_error(error))
             return False

@@ -6,7 +6,7 @@ import maya.OpenMayaUI as omui
 from maya import cmds, mel
 from multi_script_editor.core.dcc_log import DCCLogMenuController
 from multi_script_editor.icons import icons
-from multi_script_editor.managers._maya_log import MAYA_LOG_LEVELS, MayaLogBridge
+from multi_script_editor.managers._maya_log import MAYA_LOG_LEVELS, MayaLogBridge, capture_mel_output
 from multi_script_editor.vendor.Qt.QtCompat import wrapInstance
 from multi_script_editor.vendor.Qt.QtCore import QSize, Qt
 from multi_script_editor.vendor.Qt.QtGui import QIcon
