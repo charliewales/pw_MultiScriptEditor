@@ -202,6 +202,8 @@ PYTHON_COMPLETION_EXTENSIONS = frozenset(
     if spec.python_completion
 )
 
+COMPLETION_EXTENSIONS = PYTHON_COMPLETION_EXTENSIONS | frozenset(('.mel',))
+
 LANGUAGE_NAME_BY_EXTENSION = {
     ext: ('Shell' if spec.name == 'Bash' else spec.name)
     for ext, spec in LANGUAGE_BY_EXTENSION.items()

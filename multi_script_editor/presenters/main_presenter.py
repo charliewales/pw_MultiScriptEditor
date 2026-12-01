@@ -13,6 +13,7 @@ from multi_script_editor.core.autocomplete_provider import (
 )
 from multi_script_editor.core.language_registry import PYTHON_COMPLETION_EXTENSIONS
 from multi_script_editor.core.linter_provider import LinterProvider
+from multi_script_editor.core.mel_autocomplete import MelAutocompleteProvider
 from multi_script_editor.core.autocomplete_process import AutocompleteProcess
 from multi_script_editor import managers
 from multi_script_editor.vendor.Qt.QtGui import QTextCursor
@@ -32,6 +33,7 @@ class MainPresenter:
             read_only=self.settings_model.read_only,
         )
         self.autocomplete_provider = AutocompleteProvider()
+        self.mel_autocomplete_provider = MelAutocompleteProvider()
         self.linter_provider = LinterProvider()
 
         # Connect view signals to presenter slots
@@ -58,6 +60,16 @@ class MainPresenter:
                 track_query_range=True,
             )
         )
+        if hasattr(self.view, 'mel_query_command_requested'):
+            self.view.mel_query_command_requested.connect(
+                lambda command: self.handle_execute_command(
+                    command,
+                    record_execution=False,
+                    scroll_to_start=command.startswith('help '),
+                    track_query_range=True,
+                    language='mel',
+                )
+            )
         if hasattr(self.view, 'stop_button'):
             self.view.stop_button.clicked.connect(self.execution_manager.request_stop)
             self.execution_manager.active_count_changed.connect(
@@ -155,6 +167,8 @@ class MainPresenter:
             current_widget = self.view.tab.currentWidget() if hasattr(self.view, 'tab') else None
             ext = self._container_extension(current_widget, default='')
             language = 'mel' if ext == '.mel' else 'python'
+        if language == 'mel':
+            command = self._prepare_mel_command(command)
         record = None
         if record_execution:
             show_timestamps = self.view.recordExecutionTime_act.isChecked()
@@ -267,11 +281,19 @@ class MainPresenter:
                 formatted.append(f'// {line}' if line else '//')
         return '\n'.join(formatted)
 
+    @staticmethod
+    def _prepare_mel_command(command):
+        match = re.match(r'^\s*(\$[A-Za-z_]\w*(?:\s*\[[^\]]+\])?)\s*;?\s*$', command or '')
+        if match:
+            return f'print({match.group(1)});'
+        return command
+
     @classmethod
     def _execute_mel_command(cls, command, output_callback):
         if managers.context != 'maya':
             output_callback('// Error: MEL execution is only available inside Maya.')
             return False
+        command = cls._prepare_mel_command(command)
         from multi_script_editor.managers import _maya
         try:
             result = _maya.eval_mel(command)
@@ -289,6 +311,16 @@ class MainPresenter:
         """
         edit = self.view.tab.widget(self.view.tab.currentIndex())
         ext = self._container_extension(edit, default='.py')
+
+        if ext == '.mel':
+            self.cancel_autocomplete()
+            return self.mel_autocomplete_provider.get_completions(
+                text=text,
+                line=line,
+                column=column,
+                fuzzy=fuzzy,
+                context=context,
+            )
 
         if ext not in PYTHON_COMPLETION_EXTENSIONS:
             return []

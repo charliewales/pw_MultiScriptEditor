@@ -111,6 +111,7 @@ class scriptEditorClass(QMainWindow):
     execute_command_requested = Signal(str, bool)
     startup_script_requested = Signal(str, bool)
     query_command_requested = Signal(str)
+    mel_query_command_requested = Signal(str)
     update_outline_requested = Signal(str, str)
     save_settings_requested = Signal(dict)
     load_settings_requested = Signal()
@@ -2365,9 +2366,17 @@ class scriptEditorClass(QMainWindow):
 
     def function_cmd(self, function):
         i = self.tab.currentIndex()
-        text = self.tab.widget(i).edit.function_cmd(function)
+        container = self.tab.widget(i)
+        text = container.edit.function_cmd(function)
         if text:
-            self.query_command_requested.emit(text)
+            if (
+                function in ('help', 'print')
+                and hasattr(container, 'is_mel')
+                and container.is_mel()
+            ):
+                self.mel_query_command_requested.emit(text)
+            else:
+                self.query_command_requested.emit(text)
 
     def updateNamespace(self, namespace):
         self.namespace.update(namespace)

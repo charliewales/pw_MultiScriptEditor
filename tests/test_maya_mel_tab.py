@@ -20,6 +20,7 @@ def isolated_editor(tmp_path):
         for index in range(editor.tab.count()):
             editor.tab.widget(index).edit.document().setModified(False)
         editor.saveSession = lambda *args, **kwargs: None
+        editor.checkUnsavedChanges = lambda: True
         editor.close()
         editor.deleteLater()
         app.processEvents()
@@ -164,8 +165,27 @@ def test_mel_tab_execution_autocomplete_lint_and_status_bar(isolated_editor, mon
     assert editor._presenter._format_mel_result("line1\nline2") == "// Result: line1\n// line2"
     assert editor._presenter._format_mel_error("bad\ndetail") == "// Error: bad\n// detail"
 
-    # Autocomplete and linter skip Python checks on untitled MEL tabs
-    assert editor._presenter.request_autocomplete("poly", 1, 4, {}, False, "maya") == []
+    # Bare MEL variable selection wraps in print(...) while full statements stay unchanged
+    maya_mod.mel.eval.reset_mock()
+    editor.echo_code_act.setChecked(True)
+    editor.clearHistory()
+    assert editor._presenter.handle_execute_command("$test", language=None) is True
+    maya_mod.mel.eval.assert_called_with("print($test);")
+    assert "print($test);" in editor.out.toPlainText()
+
+    assert editor._presenter.handle_execute_command(" $test; ", language=None) is True
+    maya_mod.mel.eval.assert_called_with("print($test);")
+
+    assert editor._presenter.handle_execute_command("$items[0]", language=None) is True
+    maya_mod.mel.eval.assert_called_with("print($items[0]);")
+
+    assert editor._presenter.handle_execute_command('string $test = "dsd";', language=None) is True
+    maya_mod.mel.eval.assert_called_with('string $test = "dsd";')
+
+    # Autocomplete returns MEL completions and linter skips Python checks on MEL tabs
+    maya_mod.cmds.help.return_value = ["polySphere", "polyCube"]
+    mel_items = editor._presenter.request_autocomplete("poly", 1, 4, {}, False, "maya")
+    assert any(item.name == "polySphere" for item in mel_items)
     editor.show_syntax_errors = MagicMock()
     editor._presenter.request_lint("string $a = 1;")
     editor.show_syntax_errors.assert_called_once_with({})
@@ -212,3 +232,47 @@ def test_save_to_shelf_uses_mel_source_type():
     assert kwargs["sourceType"] == "mel"
     assert kwargs["image1"] == "commandButton.png"
     assert app is not None
+
+
+def test_mel_tab_run_menu_help_and_print_use_mel_syntax(isolated_editor, monkeypatch):
+    maya_mod = _ensure_maya_mocks()
+    maya_mod.mel.eval.reset_mock()
+    maya_mod.mel.eval.return_value = "ok"
+
+    from multi_script_editor import managers
+
+    monkeypatch.setattr(managers, "context", "maya")
+
+    editor = isolated_editor
+    monkeypatch.setattr(editor, "checkUnsavedChanges", lambda: True)
+    py_run = MagicMock()
+    monkeypatch.setattr(editor._presenter.execution_manager, "run_command", py_run)
+
+    # Python tab keeps Python help()/print() syntax
+    py_edit = editor.tab.currentWidget().edit
+    py_edit.setPlainText("polySphere")
+    py_cursor = py_edit.textCursor()
+    py_cursor.setPosition(4)
+    py_edit.setTextCursor(py_cursor)
+    editor.function_cmd("print")
+    py_run.assert_called_once()
+    assert py_run.call_args.args[0] == "print(polySphere)"
+    maya_mod.mel.eval.assert_not_called()
+
+    # MEL tab uses MEL help <cmd>; and print($var);
+    py_run.reset_mock()
+    mel_edit = editor.tab.addNewMelTab(text='string $test = "dsd";\npolySphere -r 1;')
+    mel_cursor = mel_edit.textCursor()
+    mel_cursor.setPosition(mel_edit.toPlainText().index("polySphere") + 3)
+    mel_edit.setTextCursor(mel_cursor)
+    editor.function_cmd("help")
+    maya_mod.mel.eval.assert_called_with("help polySphere;")
+    py_run.assert_not_called()
+
+    # Cursor on $test without selecting '$' explicitly still includes '$'
+    mel_cursor = mel_edit.textCursor()
+    mel_cursor.setPosition(mel_edit.toPlainText().index("$test") + 3)
+    mel_edit.setTextCursor(mel_cursor)
+    editor.function_cmd("print")
+    maya_mod.mel.eval.assert_called_with("print($test);")
+    py_run.assert_not_called()

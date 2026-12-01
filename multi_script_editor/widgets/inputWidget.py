@@ -7,7 +7,8 @@ from bisect import bisect_right
 
 from multi_script_editor import managers
 from multi_script_editor.core.base_text_widget import BaseTextWidgetMixin, configure_tab_stops, resolve_font_family
-from multi_script_editor.core.language_registry import PYTHON_COMPLETION_EXTENSIONS, get_language_spec
+from multi_script_editor.core.language_registry import COMPLETION_EXTENSIONS, PYTHON_COMPLETION_EXTENSIONS, get_language_spec
+from multi_script_editor.core.mel_autocomplete import MelAutocompleteProvider
 from multi_script_editor.core.multi_cursor import MultiCursorManager
 from multi_script_editor.core.search_service import SearchService
 from multi_script_editor.core.settings_model import FileStateModel, SettingsModel
@@ -167,38 +168,45 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self._cancel_pending_autocomplete()
 
     def _schedule_autocomplete(self):
+        ext = self._current_file_extension()
         cursor = self.textCursor()
         prefix_cursor = QTextCursor(cursor.block())
         prefix_cursor.setPosition(cursor.position(), QTextCursor.KeepAnchor)
         source = prefix_cursor.selectedText()
-        # Reuse the highlighter's multiline state instead of rescanning the document.
-        state = cursor.block().previous().userState()
-        if state in (1, 2):
-            source = ("'''" if state == 1 else '"""') + source
-        end = (1, len(source))
-        key_get = re.search(r'''\.get\(\s*['"][^'"\n]*$''', source)
-        previous = None
-        try:
-            for token in tokenize.generate_tokens(io.StringIO(source).readline):
-                if token.type == tokenize.COMMENT:
-                    if token.start[0] == 1:
+        if ext == '.mel':
+            if MelAutocompleteProvider.is_in_comment_or_string(source):
+                return
+            if re.search(r'(?:^|[^\w$-])\d+(?:\.\d*)?$', source):
+                return
+        else:
+            # Reuse the highlighter's multiline state instead of rescanning the document.
+            state = cursor.block().previous().userState()
+            if state in (1, 2):
+                source = ("'''" if state == 1 else '"""') + source
+            end = (1, len(source))
+            key_get = re.search(r'''\.get\(\s*['"][^'"\n]*$''', source)
+            previous = None
+            try:
+                for token in tokenize.generate_tokens(io.StringIO(source).readline):
+                    if token.type == tokenize.COMMENT:
+                        if token.start[0] == 1:
+                            return
+                    if token.type == tokenize.ERRORTOKEN and token.string in ('"', "'"):
+                        if not key_get and (previous is None or previous.string != '['):
+                            return
+                        break
+                    if token.type == tokenize.STRING and token.end == end:
                         return
-                if token.type == tokenize.ERRORTOKEN and token.string in ('"', "'"):
-                    if not key_get and (previous is None or previous.string != '['):
+                    if token.type == tokenize.NUMBER and token.end == end:
                         return
-                    break
-                if token.type == tokenize.STRING and token.end == end:
-                    return
-                if token.type == tokenize.NUMBER and token.end == end:
-                    return
-                if token.type not in (tokenize.INDENT, tokenize.DEDENT, tokenize.NL,
-                                      tokenize.NEWLINE, tokenize.ENDMARKER):
-                    previous = token
-        except (tokenize.TokenError, IndentationError) as error:
-            # An unfinished multiline string is prose; unfinished brackets are code.
-            if 'multi-line string' in str(error) or 'unterminated string' in str(error):
-                if not key_get and not re.search(r'''\[\s*['"][^'"\n]*$''', source):
-                    return
+                    if token.type not in (tokenize.INDENT, tokenize.DEDENT, tokenize.NL,
+                                          tokenize.NEWLINE, tokenize.ENDMARKER):
+                        previous = token
+            except (tokenize.TokenError, IndentationError) as error:
+                # An unfinished multiline string is prose; unfinished brackets are code.
+                if 'multi-line string' in str(error) or 'unterminated string' in str(error):
+                    if not key_get and not re.search(r'''\[\s*['"][^'"\n]*$''', source):
+                        return
         if self.textCursor().hasSelection():
             return
         if getattr(self, '_suppress_autocomplete', False):
@@ -217,8 +225,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             return
         if (
             hasattr(self.p, '_presenter')
-            and self._current_file_extension()
-            not in PYTHON_COMPLETION_EXTENSIONS
+            and ext not in COMPLETION_EXTENSIONS
         ):
             return
         self.autocomplete_timer.start(200)
@@ -757,24 +764,25 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             pos = tc.position()
             pos_in_block = tc.positionInBlock()
             block_text = tc.block().text()
+            ext = self._current_file_extension()
+            trigger_pattern = '[a-zA-Z0-9_$-]' if ext == '.mel' else '[a-zA-Z0-9_.]'
             should_complete = force or (
                 pos > 0
                 and pos_in_block > 0
-                and re.match('[a-zA-Z0-9_.]', block_text[pos_in_block - 1])
+                and re.match(trigger_pattern, block_text[pos_in_block - 1])
             )
 
             if should_complete:
                 if (
                     hasattr(self.p, '_presenter')
-                    and self._current_file_extension()
-                    not in PYTHON_COMPLETION_EXTENSIONS
+                    and ext not in COMPLETION_EXTENSIONS
                 ):
                     self.completer.updateCompleteList([])
                     return
                 text = self._document_text()
                 self.moveCompleter()
                 bl = tc.blockNumber() + 1
-                col = tc.columnNumber()
+                col = pos_in_block
                 namespace = self.p.namespace if hasattr(self.p, 'namespace') else None
                 use_fuzzy = self.p.fuzzy_autocomplete_act.isChecked() if hasattr(self.p, 'fuzzy_autocomplete_act') else True
 
@@ -793,7 +801,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                                     and not self.multi_cursor_manager.has_cursors()
                                     and self.p.tab.current() is self
                                     and (self.hasFocus() or self.completer.hasFocus())
-                                    and self._current_file_extension() in PYTHON_COMPLETION_EXTENSIONS
+                                    and self._current_file_extension() in COMPLETION_EXTENSIONS
                                     and (force or self.p.autocomplete_act.isChecked())
                                 ):
                                     self.completer.updateCompleteList(items, preserve_selection=True)
@@ -2512,8 +2520,12 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                         end = preferred_quote + end[1:]
                         br = ''
 
-        # Auto-add parenthesis for functions/methods/classes
-        if hasattr(comp, 'type') and comp.type in ('function', 'class', 'method'):
+        # Auto-add parenthesis for Python functions/methods/classes
+        if (
+            hasattr(comp, 'type')
+            and comp.type in ('function', 'class', 'method')
+            and self._current_file_extension() != '.mel'
+        ):
             is_import = bool(re.match(r'^\s*(from|import)\b', start))
             if not end.startswith('(') and not is_import:
                 br += '()'
@@ -2814,6 +2826,13 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
     def function_cmd(self, function):
         selectedText = self.get_current_word()
+        if self._current_file_extension() == '.mel' and function in ('help', 'print'):
+            expr = selectedText.strip().rstrip(';').strip()
+            if not expr:
+                return ''
+            if function == 'help':
+                return f'help {expr};'
+            return f'print({expr});'
         cmd = '{0}({1})'.format(function, selectedText)
         return cmd
 
@@ -2822,6 +2841,12 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         selectedText = cursor.selection().toPlainText()
         if not selectedText:
             cursor.select(QTextCursor.WordUnderCursor)
+            if self._current_file_extension() == '.mel':
+                start = cursor.selectionStart()
+                if start > 0 and self.document().characterAt(start - 1) == '$':
+                    end = cursor.selectionEnd()
+                    cursor.setPosition(start - 1, QTextCursor.MoveAnchor)
+                    cursor.setPosition(end, QTextCursor.KeepAnchor)
             self.setTextCursor(cursor)
             selectedText = cursor.selection().toPlainText()
         return selectedText
