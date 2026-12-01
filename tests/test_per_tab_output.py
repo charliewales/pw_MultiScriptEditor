@@ -243,6 +243,35 @@ class PerTabOutputWindowTests(unittest.TestCase):
         after_count = len(self.editor.tab.findChildren(QAction))
         self.assertEqual(after_count, before_count)
 
+    def test_tab_context_menu_toggles_dedicated_output(self):
+        seen_menus = []
+
+        class _NoExecMenu(QMenu):
+            def exec_(self, *args, **kwargs):
+                seen_menus.append(self)
+                return None
+
+        with mock.patch('multi_script_editor.widgets.tabWidget.QMenu', _NoExecMenu):
+            pos = self.editor.tab.tabBar().tabRect(0).center()
+            self.editor.tab.openMenu(pos)
+            enable_act = next(
+                act for act in seen_menus[-1].actions()
+                if act.text() == 'Dedicated Output Window'
+            )
+            self.assertFalse(enable_act.isChecked())
+            enable_act.trigger()
+            self.assertTrue(self.editor.tab.widget(0).has_dedicated_output)
+
+            self.editor.tab.openMenu(pos)
+            disable_act = next(
+                act for act in seen_menus[-1].actions()
+                if act.text() == 'Disable Dedicated Output'
+            )
+            self.assertTrue(disable_act.isChecked())
+            disable_act.trigger()
+            self.assertFalse(self.editor.tab.widget(0).has_dedicated_output)
+        seen_menus.clear()
+
 
 if __name__ == '__main__':
     unittest.main()

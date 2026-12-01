@@ -640,14 +640,18 @@ class scriptEditorClass(QMainWindow):
             self.lbl_wrap.setText(f"Wrap: {wrap_state}")
 
             file_path = getattr(w, 'file_path', None)
-            if file_path:
+            if hasattr(w, 'effective_extension'):
+                ext = w.effective_extension()
+            elif file_path:
                 ext = os.path.splitext(file_path)[1].lower()
+            else:
+                ext = ''
+            if ext:
                 lang = _LANGUAGE_BY_EXTENSION.get(
                     ext,
                     'Plain Text',
                 )
             else:
-                ext = ''
                 lang = 'Python'
 
             self.lbl_lang.setText(lang)
@@ -2083,10 +2087,18 @@ class scriptEditorClass(QMainWindow):
                 git_status = git_statuses.get(
                     os.path.normcase(os.path.abspath(file_path))
                 ) if file_path else None
+                tab_language = s.get('language')
+                add_tab_kwargs = {
+                    'file_path': file_path,
+                    'make_current': False,
+                    'insert_index': self.tab.count(),
+                    'git_status': git_status,
+                }
+                if tab_language:
+                    add_tab_kwargs['language'] = tab_language
                 w = self.tab.addNewTab(
                     s.get('name', 'tab'), None,
-                    file_path=file_path, make_current=False,
-                    insert_index=self.tab.count(), git_status=git_status,
+                    **add_tab_kwargs,
                 )
                 if self.tab.count() > tab_count:
                     container = self.tab.widget(self.tab.count() - 1)
@@ -2265,6 +2277,8 @@ class scriptEditorClass(QMainWindow):
                 'column': column,
                 'scroll_v': scroll_v,
             }
+            if getattr(widget, 'language', None):
+                tab['language'] = widget.language
             if getattr(widget, 'has_dedicated_output', False):
                 tab['dedicated_output'] = True
             if not file_path or modified:
@@ -2665,8 +2679,11 @@ class scriptEditorClass(QMainWindow):
                 self.addRecentFile(path[0])
                 if hasattr(cont, 'file_path'):
                     cont.file_path = path[0]
+                if hasattr(cont, 'language'):
+                    cont.language = None
                 self.tab.setTabText(index, os.path.basename(path[0]))
                 self.tab.setTabToolTip(index, os.path.normpath(path[0]))
+                self.tab.update_tab_output_indicator(index)
                 self.refresh_tab_output_scope(cont)
                 self.out.showMessage('Saved to: %s' % os.path.normpath(path[0]))
                 self.tab.update_tab_git_status(index)

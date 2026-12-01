@@ -190,8 +190,7 @@ class MainPresenter:
             # Only tab executions infer their language from the active file.
             if language is None:
                 current_widget = self.view.tab.currentWidget() if hasattr(self.view, 'tab') else None
-                file_path = getattr(current_widget, 'file_path', None)
-                ext = os.path.splitext(file_path)[1].lower() if file_path else ''
+                ext = self._container_extension(current_widget, default='')
                 language = 'mel' if ext == '.mel' else 'python'
             if language == 'mel':
                 success = self._execute_mel_command(command, output_callback)
@@ -225,6 +224,18 @@ class MainPresenter:
         return success
 
     @staticmethod
+    def _container_extension(container, default=''):
+        if container is None:
+            return default
+        if hasattr(container, 'effective_extension'):
+            ext = container.effective_extension()
+            return ext if ext else default
+        file_path = getattr(container, 'file_path', None)
+        if file_path:
+            return os.path.splitext(file_path)[1].lower()
+        return default
+
+    @staticmethod
     def _execute_mel_command(command, output_callback):
         if managers.context != 'maya':
             output_callback('// Error: MEL execution is only available inside Maya.')
@@ -244,10 +255,8 @@ class MainPresenter:
         Return live completions immediately; deliver static results through on_ready.
         Calls without on_ready retain the synchronous provider API.
         """
-        ext = '.py'
         edit = self.view.tab.widget(self.view.tab.currentIndex())
-        if edit and hasattr(edit, 'file_path') and edit.file_path:
-             ext = os.path.splitext(edit.file_path)[1].lower()
+        ext = self._container_extension(edit, default='.py')
 
         if ext not in PYTHON_COMPLETION_EXTENSIONS:
             return []
@@ -328,10 +337,8 @@ class MainPresenter:
         Delegates the lint request to the model (LinterProvider).
         Updates the view with the syntax errors.
         """
-        ext = '.py'
         edit = self.view.tab.widget(self.view.tab.currentIndex())
-        if edit and hasattr(edit, 'file_path') and edit.file_path:
-             ext = os.path.splitext(edit.file_path)[1].lower()
+        ext = self._container_extension(edit, default='.py')
 
         if ext != '.py':
             self.view.show_syntax_errors({})

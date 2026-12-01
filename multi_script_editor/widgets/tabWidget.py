@@ -232,8 +232,10 @@ class tabWidgetClass(QTabWidget):
     def __init__(self, parent=None):
         super(tabWidgetClass, self).__init__(parent)
         self._dedicated_output_icon_cache = {}
+        self._maya_tab_icon_cache = None
+        self._combined_tab_icon_cache = {}
         self._current_tab_colors = None
-        self.setIconSize(QSize(14, 14))
+        self.setIconSize(QSize(32, 16))
         self.apply_tab_style()
         # variables
         self.p = parent
@@ -972,7 +974,13 @@ class tabWidgetClass(QTabWidget):
             and self.p.perTabOutput_act.isChecked()
         )
         has_dedicated = bool(getattr(widget, 'has_dedicated_output', False))
-        dedicated_output_action = QAction('Dedicated Output Window', menu)
+        if global_per_tab:
+            dedicated_label = 'Dedicated Output Window (Global)'
+        elif has_dedicated:
+            dedicated_label = 'Disable Dedicated Output'
+        else:
+            dedicated_label = 'Dedicated Output Window'
+        dedicated_output_action = QAction(dedicated_label, menu)
         dedicated_output_action.setCheckable(True)
         dedicated_output_action.setShortcut('Alt+Shift+D')
         dedicated_output_action.setIcon(
@@ -996,8 +1004,8 @@ class tabWidgetClass(QTabWidget):
             )
             if hasattr(self.p, 'set_tab_dedicated_output'):
                 dedicated_output_action.triggered.connect(
-                    lambda checked=False, idx=index: (
-                        self.p.set_tab_dedicated_output(idx, checked)
+                    lambda *_args, idx=index, enabled=not has_dedicated: (
+                        self.p.set_tab_dedicated_output(idx, enabled)
                     )
                 )
         dedicated_output_action.setStatusTip(dedicated_tip)
@@ -1592,28 +1600,42 @@ class tabWidgetClass(QTabWidget):
         text = self.tabText(index)
         return text
 
-    def _next_untitled_tab_name(self):
+    def _next_untitled_tab_name(self, base_name='New Tab'):
         names = [self.tabText(index) for index in range(self.count())]
         presenter = getattr(self.p, '_presenter', None)
         session_model = getattr(presenter, 'session_model', None)
         if session_model and not getattr(self.p, '_isolated', False):
             names.extend(session_model.getSessionTabNames())
+        pattern = re.compile(r'^{0} (\d+)$'.format(re.escape(base_name)))
         numbers = [
             int(match.group(1))
             for name in names
-            for match in [re.match(r'^New Tab (\d+)$', name)]
+            for match in [pattern.match(name)]
             if match
         ]
-        return 'New Tab {0}'.format(max(numbers, default=0) + 1)
+        return '{0} {1}'.format(base_name, max(numbers, default=0) + 1)
 
-    def addNewTab(self, name='New Tab', text=None, file_path=None, make_current=True, insert_index=None, git_status=None):
+    def addNewMelTab(self, text=None, make_current=True):
+        return self.addNewTab(
+            name='New MEL Tab',
+            text=text,
+            make_current=make_current,
+            language='mel',
+        )
+
+    def addNewTab(self, name='New Tab', text=None, file_path=None, make_current=True, insert_index=None, git_status=None, language=None):
+        language = language.lower() if isinstance(language, str) and language.strip() else None
         # Ensure name is a string and handle PySide6 signal boolean parameter
         if isinstance(name, bool) or name is None:
-            name = 'New Tab'
+            name = 'New MEL Tab' if language == 'mel' else 'New Tab'
         else:
             name = str(name)
-        if name == 'New Tab':
-            name = self._next_untitled_tab_name()
+        if name == 'New Tab' and language == 'mel':
+            name = self._next_untitled_tab_name('New MEL Tab')
+        elif name == 'New Tab':
+            name = self._next_untitled_tab_name('New Tab')
+        elif name == 'New MEL Tab':
+            name = self._next_untitled_tab_name('New MEL Tab')
 
         if file_path:
             norm_file_path = os.path.normcase(os.path.abspath(file_path))
@@ -1631,6 +1653,7 @@ class tabWidgetClass(QTabWidget):
             self.desk,
             file_path=file_path,
             fallback_name=name,
+            language=language,
         )
         cont.edit.executeSignal.connect(self.execute_selected_requested.emit)
         if hasattr(self.p, 'showStatusMessage'):
@@ -1922,6 +1945,62 @@ class tabWidgetClass(QTabWidget):
         self._dedicated_output_icon_cache[cache_key] = icon
         return icon
 
+    def _maya_tab_icon(self):
+        if self._maya_tab_icon_cache is not None:
+            return self._maya_tab_icon_cache
+        icon = QIcon()
+        source = QPixmap(icons['maya'])
+        if not source.isNull():
+            size = QSize(14, 14)
+            for scale in (1, 2):
+                pixmap = source.scaled(
+                    size * scale,
+                    Qt.KeepAspectRatio,
+                    Qt.SmoothTransformation,
+                )
+                pixmap.setDevicePixelRatio(scale)
+                icon.addPixmap(pixmap)
+        self._maya_tab_icon_cache = icon
+        return icon
+
+    def _combined_tab_icon(self, show_mel, show_dedicated, colors=None):
+        if not show_mel and not show_dedicated:
+            return QIcon()
+        if show_mel and not show_dedicated:
+            return self._maya_tab_icon()
+        if show_dedicated and not show_mel:
+            return self._dedicated_output_icon(colors)
+
+        dedicated_icon = self._dedicated_output_icon(colors)
+        maya_icon = self._maya_tab_icon()
+        palette_colors = colors or self._current_tab_colors or design.defaultColors
+        raw = palette_colors.get(
+            'tab_selected_text',
+            palette_colors.get(
+                'line_num_text',
+                palette_colors.get('tab_text', (175, 175, 175)),
+            ),
+        )
+        cache_key = str(raw)
+        cached = self._combined_tab_icon_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        icon = QIcon()
+        size = QSize(31, 14)
+        for scale in (1, 2):
+            pixmap = QPixmap(size * scale)
+            pixmap.setDevicePixelRatio(scale)
+            pixmap.fill(Qt.transparent)
+            painter = QPainter(pixmap)
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.drawPixmap(0, 0, maya_icon.pixmap(QSize(14, 14)))
+            painter.drawPixmap(17, 0, dedicated_icon.pixmap(QSize(14, 14)))
+            painter.end()
+            icon.addPixmap(pixmap)
+        self._combined_tab_icon_cache[cache_key] = icon
+        return icon
+
     def update_tab_output_indicator(self, index):
         if index < 0 or index >= self.count():
             return
@@ -1932,10 +2011,8 @@ class tabWidgetClass(QTabWidget):
             dedicated = self.p.tab_uses_dedicated_output(container)
         else:
             dedicated = bool(getattr(container, 'has_dedicated_output', False))
-        if dedicated:
-            self.setTabIcon(index, self._dedicated_output_icon(self._current_tab_colors))
-        else:
-            self.setTabIcon(index, QIcon())
+        is_mel = bool(hasattr(container, 'is_mel') and container.is_mel())
+        self.setTabIcon(index, self._combined_tab_icon(is_mel, dedicated, self._current_tab_colors))
 
     def update_all_tabs_output_indicators(self):
         for i in range(self.count()):
@@ -2162,9 +2239,11 @@ class EditorTabContainer(QWidget):
         desk,
         file_path=None,
         fallback_name="Untitled",
+        language=None,
     ):
         super(EditorTabContainer, self).__init__()
         self.file_path = file_path
+        self.language = language.lower() if isinstance(language, str) and language.strip() else None
         self.has_dedicated_output = False
         self.output_widget = None
         self.setMinimumWidth(0)
@@ -2195,7 +2274,7 @@ class EditorTabContainer(QWidget):
         editor_hbox.setContentsMargins(0, 2, 0, 0)
 
         # Input widget
-        file_extension = os.path.splitext(file_path)[1] if file_path else None
+        file_extension = self.effective_extension() or None
         self.edit = inputWidget.inputClass(
             parent,
             desk,
@@ -2218,6 +2297,16 @@ class EditorTabContainer(QWidget):
         editor_hbox.addWidget(self.edit)
 
         vbox.addLayout(editor_hbox)
+
+    def effective_extension(self):
+        if self.file_path:
+            return os.path.splitext(self.file_path)[1].lower()
+        if self.language == 'mel':
+            return '.mel'
+        return ''
+
+    def is_mel(self):
+        return self.effective_extension() == '.mel'
 
     def showEvent(self, event):
         super(EditorTabContainer, self).showEvent(event)

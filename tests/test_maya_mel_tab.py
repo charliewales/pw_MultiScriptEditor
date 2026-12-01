@@ -1,0 +1,187 @@
+import sys
+import types
+from unittest.mock import MagicMock
+
+import pytest
+
+from multi_script_editor.scriptEditor import scriptEditorClass
+from multi_script_editor.vendor.Qt.QtCore import QEvent, QSize
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QWidget
+
+
+@pytest.fixture
+def isolated_editor(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    editor = scriptEditorClass(settings_dir=str(tmp_path))
+    editor.clearHistory()
+    try:
+        yield editor
+    finally:
+        for index in range(editor.tab.count()):
+            editor.tab.widget(index).edit.document().setModified(False)
+        editor.saveSession = lambda *args, **kwargs: None
+        editor.close()
+        editor.deleteLater()
+        app.processEvents()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+def _ensure_maya_mocks():
+    """Install minimal fake maya modules so _maya can be imported outside Maya."""
+    maya_mod = sys.modules.get("maya")
+    if maya_mod is None:
+        maya_mod = types.ModuleType("maya")
+        sys.modules["maya"] = maya_mod
+
+    if "maya.OpenMayaUI" not in sys.modules:
+        omui_mod = types.ModuleType("maya.OpenMayaUI")
+        omui_mod.MQtUtil = MagicMock()
+        sys.modules["maya.OpenMayaUI"] = omui_mod
+        maya_mod.OpenMayaUI = omui_mod
+
+    if not hasattr(maya_mod, "cmds"):
+        cmds_mod = MagicMock()
+        cmds_mod.resourceManager.return_value = ["pythonFamily.png", "polyCube.png"]
+        cmds_mod.tabLayout.return_value = "Custom"
+        cmds_mod.shelfLayout.return_value = 32
+        maya_mod.cmds = cmds_mod
+        sys.modules["maya.cmds"] = cmds_mod
+
+    if not hasattr(maya_mod, "mel"):
+        mel_mod = MagicMock()
+        mel_mod.eval.return_value = "ShelfLayout"
+        maya_mod.mel = mel_mod
+        sys.modules["maya.mel"] = mel_mod
+
+    return maya_mod
+
+
+class _DummyParent(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.ver = "test"
+        self.out = MagicMock()
+        self.tab = MagicMock()
+        self.tab.getCurrentText.return_value = 'polySphere -r 1;'
+
+
+def test_maya_menu_new_mel_tab_action():
+    app = QApplication.instance() or QApplication([])
+    _ensure_maya_mocks()
+    from multi_script_editor.managers import _maya
+
+    parent = _DummyParent()
+    menu = _maya.mayaMenuClass(parent)
+    assert hasattr(menu, "new_mel_tab_act")
+    assert menu.new_mel_tab_act.text() == "New MEL Tab"
+    assert menu.new_mel_tab_act.statusTip()
+    assert not menu.new_mel_tab_act.icon().isNull()
+
+    menu.new_mel_tab_act.trigger()
+    parent.tab.addNewMelTab.assert_called_once_with()
+    assert app is not None
+
+
+def test_add_new_mel_tab_naming_highlighter_and_icon(isolated_editor):
+    editor = isolated_editor
+    tab = editor.tab
+
+    edit1 = tab.addNewMelTab()
+    idx1 = tab.currentIndex()
+    cont1 = tab.widget(idx1)
+
+    assert tab.tabText(idx1) == "New MEL Tab 1"
+    assert cont1.language == "mel"
+    assert cont1.effective_extension() == ".mel"
+    assert cont1.is_mel() is True
+    assert edit1.comment_prefix == "//"
+    assert edit1.hgl.__class__.__name__ == "MelHighlighterClass"
+    assert not tab.tabIcon(idx1).isNull()
+
+    # Dedicated output composes both icons without clearing the Maya icon
+    cont1.has_dedicated_output = True
+    tab.update_tab_output_indicator(idx1)
+    combined_icon = tab.tabIcon(idx1)
+    assert not combined_icon.isNull()
+    assert combined_icon.actualSize(QSize(32, 16)).width() >= 28
+
+    # Second MEL tab increments counter
+    tab.addNewMelTab()
+    idx2 = tab.currentIndex()
+    assert tab.tabText(idx2) == "New MEL Tab 2"
+
+
+def test_mel_tab_execution_autocomplete_lint_and_status_bar(isolated_editor, monkeypatch):
+    maya_mod = _ensure_maya_mocks()
+    maya_mod.mel.eval.reset_mock()
+    maya_mod.mel.eval.return_value = "pSphere1"
+
+    from multi_script_editor import managers
+
+    monkeypatch.setattr(managers, "context", "maya")
+
+    editor = isolated_editor
+    editor._isolated = False
+    tab = editor.tab
+    tab.addNewMelTab(text='polySphere -n "pSphere1";')
+    editor._updateStatusBarInfo()
+
+    assert editor.lbl_lang.text() == "MEL"
+    assert editor.execAll_act.isEnabled() is True
+
+    # Execution routes to maya.mel.eval instead of Python ExecutionManager
+    py_run = MagicMock()
+    monkeypatch.setattr(editor._presenter.execution_manager, "run_command", py_run)
+    success = editor._presenter.handle_execute_command('polySphere -n "pSphere1";', language=None)
+    assert success is True
+    maya_mod.mel.eval.assert_called_once_with('polySphere -n "pSphere1";')
+    py_run.assert_not_called()
+
+    # Autocomplete and linter skip Python checks on untitled MEL tabs
+    assert editor._presenter.request_autocomplete("poly", 1, 4, {}, False, "maya") == []
+    editor.show_syntax_errors = MagicMock()
+    editor._presenter.request_lint("string $a = 1;")
+    editor.show_syntax_errors.assert_called_once_with({})
+
+
+def test_mel_tab_session_roundtrip(isolated_editor):
+    editor = isolated_editor
+    tab = editor.tab
+    tab.addNewMelTab(text='print "hi\\n";')
+
+    tabs_data = editor._get_tabs_data()
+    mel_entries = [t for t in tabs_data if t.get("language") == "mel"]
+    assert len(mel_entries) == 1
+    assert mel_entries[0]["name"] == "New MEL Tab 1"
+
+    editor.loadSession(tabs_data)
+    restored_mel = [
+        tab.widget(i)
+        for i in range(tab.count())
+        if hasattr(tab.widget(i), "is_mel") and tab.widget(i).is_mel()
+    ]
+    assert len(restored_mel) == 1
+    assert restored_mel[0].edit.comment_prefix == "//"
+
+
+def test_save_to_shelf_uses_mel_source_type():
+    app = QApplication.instance() or QApplication([])
+    maya_mod = _ensure_maya_mocks()
+    maya_mod.cmds.shelfButton.reset_mock()
+
+    from multi_script_editor.managers import _maya
+
+    parent = _DummyParent()
+    mel_container = MagicMock()
+    mel_container.is_mel.return_value = True
+    parent.tab.currentWidget.return_value = mel_container
+
+    dialog = _maya.saveToShelfClass(parent)
+    dialog.lineEdit.setText("MelTool")
+    dialog.createButton()
+
+    maya_mod.cmds.shelfButton.assert_called_once()
+    kwargs = maya_mod.cmds.shelfButton.call_args.kwargs
+    assert kwargs["sourceType"] == "mel"
+    assert kwargs["image1"] == "commandButton.png"
+    assert app is not None

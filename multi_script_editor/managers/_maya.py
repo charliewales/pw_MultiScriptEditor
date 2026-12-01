@@ -5,6 +5,7 @@ import maya.OpenMayaUI as omui
 
 from maya import cmds, mel
 from multi_script_editor.core.dcc_log import DCCLogMenuController
+from multi_script_editor.icons import icons
 from multi_script_editor.managers._maya_log import MAYA_LOG_LEVELS, MayaLogBridge
 from multi_script_editor.vendor.Qt.QtCompat import wrapInstance
 from multi_script_editor.vendor.Qt.QtCore import QSize, Qt
@@ -198,6 +199,16 @@ class mayaMenuClass(QMenu):
         self._log_bridge = None
         self.setTearOffEnabled(1)
         self.setWindowTitle('MSE %s Maya' % self.par.ver)
+        self.new_mel_tab_act = QAction(
+            QIcon(icons['maya']),
+            'New MEL Tab',
+            parent,
+            triggered=self.createNewMelTab,
+        )
+        self.new_mel_tab_act.setStatusTip("Create a new tab configured for Maya MEL execution")
+        self.addAction(self.new_mel_tab_act)
+        self.addSeparator()
+
         a = QAction('Save to shelf', parent, triggered=self.saveToShelfDialog)
         a.setStatusTip("Save the current script to a Maya shelf button")
         self.addAction(a)
@@ -235,6 +246,10 @@ class mayaMenuClass(QMenu):
 
     def sync_from_bridge(self, *_args):
         self._log_controller.sync_from_bridge(*_args)
+
+    def createNewMelTab(self):
+        if hasattr(self.par, 'tab') and hasattr(self.par.tab, 'addNewMelTab'):
+            self.par.tab.addNewMelTab()
 
     def saveToShelfDialog(self):
         self.dial = saveToShelfClass(self.par)
@@ -367,17 +382,26 @@ class saveToShelfClass(QDialog):
         topShelf = mel.eval('$nul = $gShelfTopLevel')
         currentShelf = cmds.tabLayout(topShelf, q=1, st=1)
 
+        current_widget = self.par.tab.currentWidget() if hasattr(self.par, 'tab') else None
+        is_mel = False
+        if current_widget is not None:
+            if hasattr(current_widget, 'is_mel') and callable(current_widget.is_mel):
+                is_mel = current_widget.is_mel() is True
+            else:
+                file_path = getattr(current_widget, 'file_path', None)
+                is_mel = bool(file_path and os.path.splitext(file_path)[1].lower() == '.mel')
+
         label = self.lineEdit.text()
         sel = self.listWidget.selectedItems()
         if sel:
             icon = sel[0].data(Qt.UserRole)
         else:
-            icon = 'pythonFamily.png'
+            icon = 'commandButton.png' if is_mel else 'pythonFamily.png'
         command = self.par.tab.getCurrentText()
         cmds.shelfButton (
             parent=currentShelf,
             command=command,
-            sourceType="python",
+            sourceType="mel" if is_mel else "python",
             label=label,
             imageOverlayLabel=label,
             image1=icon,
