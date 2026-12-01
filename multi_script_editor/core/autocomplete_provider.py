@@ -46,14 +46,19 @@ class AutocompleteProvider:
     def __init__(self):
         # Lazy load jedi to avoid heavy startup overhead if possible
         self._jedi = None
-        from multi_script_editor.core.mel_autocomplete import MelAutocompleteProvider
-        self._mel_provider = MelAutocompleteProvider()
+        self._mel_provider = None
 
     def _get_jedi(self):
         if self._jedi is None:
             import jedi
             self._jedi = jedi
         return self._jedi
+
+    def _get_mel_provider(self):
+        if self._mel_provider is None:
+            from multi_script_editor.core.mel_autocomplete import MelAutocompleteProvider
+            self._mel_provider = MelAutocompleteProvider()
+        return self._mel_provider
 
     @staticmethod
     def _completion_namespace(text, line, namespace):
@@ -1881,7 +1886,7 @@ class AutocompleteProvider:
             if call_ctx:
                 cmd_name = self._resolve_maya_command_name(call_ctx[0], namespace, context)
                 if cmd_name:
-                    flag_items = self._mel_provider.get_python_flag_completions(
+                    flag_items = self._get_mel_provider().get_python_flag_completions(
                         cmd_name,
                         prefix=call_ctx[1],
                         fuzzy=fuzzy,

@@ -293,3 +293,24 @@ def test_python_maya_cmds_and_pymel_flag_completion(monkeypatch):
     utils_names = [item.name for item in utils_items]
     assert "r=" not in utils_names
     assert "radius=" not in utils_names
+
+
+def test_mel_provider_is_lazy_loaded_only_when_needed():
+    from multi_script_editor.core.autocomplete_provider import AutocompleteProvider
+
+    provider = AutocompleteProvider()
+    assert provider._mel_provider is None
+
+    provider.get_completions(
+        "import os\nos.path.",
+        2,
+        8,
+        namespace={},
+        context="houdini",
+        runtime_only=True,
+    )
+    assert provider._mel_provider is None
+
+    mel_provider = provider._get_mel_provider()
+    assert isinstance(mel_provider, MelAutocompleteProvider)
+    assert provider._get_mel_provider() is mel_provider
