@@ -2816,20 +2816,31 @@ class scriptEditorClass(QMainWindow):
 
         path = QFileDialog.getSaveFileName(self, 'Save script as', d, FILE_DIALOG_FILTER_STRING)
         if path[0]:
+            norm_target = os.path.normcase(os.path.realpath(path[0]))
+            existing_idx = None
+            for i in range(self.tab.count()):
+                w = self.tab.widget(i)
+                w_fp = getattr(w, 'file_path', None)
+                if w_fp and os.path.normcase(os.path.realpath(w_fp)) == norm_target:
+                    existing_idx = i
+                    break
+            if existing_idx is not None and existing_idx != index and self.tab.tabNeedsSaving(existing_idx):
+                res = self.show_question_msg(
+                    'Unsaved Changes',
+                    'The open tab "%s" has unsaved changes.\n\n'
+                    'Do you want to discard them and overwrite this file?'
+                    % self.tab.tabText(existing_idx),
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if res != QMessageBox.Yes:
+                    return
             if self.trimAutoWhitespace_act.isChecked():
                 self.trimTrailingWhitespace()
             text = self.tab.getCurrentText()
             try:
                 write_file_text_atomic(path[0], text)
                 self.addRecentFile(path[0])
-                norm_target = os.path.normcase(os.path.abspath(path[0]))
-                existing_idx = None
-                for i in range(self.tab.count()):
-                    w = self.tab.widget(i)
-                    w_fp = getattr(w, 'file_path', None)
-                    if w_fp and os.path.normcase(os.path.abspath(w_fp)) == norm_target:
-                        existing_idx = i
-                        break
                 if existing_idx is not None:
                     existing_w = self.tab.widget(existing_idx)
                     if existing_idx == index:

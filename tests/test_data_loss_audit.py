@@ -2,6 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from multi_script_editor.core.file_utils import (
@@ -38,6 +39,69 @@ class DataLossAuditTests(unittest.TestCase):
             missing = Path(tmp) / 'missing.py'
             with self.assertRaises(FileNotFoundError):
                 read_file_text_with_info(str(missing), raise_on_error=True)
+
+    def test_atomic_save_preserves_relative_symlink_chain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / 'real.py'
+            link = Path(tmp) / 'link.py'
+            alias = Path(tmp) / 'alias.py'
+            target.write_text('original', encoding='utf-8')
+            try:
+                link.symlink_to(target.name)
+                alias.symlink_to(link.name)
+            except OSError as exc:
+                self.skipTest('Symbolic links unavailable: %s' % exc)
+            with self.assertRaises(UnicodeEncodeError):
+                write_file_text_atomic(str(alias), '\U0001f600', encoding='ascii')
+            self.assertEqual(target.read_text(encoding='utf-8'), 'original')
+            write_file_text_atomic(str(alias), 'replacement')
+            self.assertTrue(link.is_symlink())
+            self.assertTrue(alias.is_symlink())
+            self.assertEqual(target.read_text(encoding='utf-8'), 'replacement')
+            self.assertEqual(alias.read_text(encoding='utf-8'), 'replacement')
+
+    def test_save_as_confirms_before_replacing_dirty_target(self):
+        for deferred in (False, True):
+            for answer in (QMessageBox.No, QMessageBox.Yes):
+                with self.subTest(deferred=deferred, answer=answer), tempfile.TemporaryDirectory() as tmp:
+                    target = Path(tmp) / 'target.py'
+                    target.write_text('disk original', encoding='utf-8')
+                    tabs = tabWidgetClass()
+                    try:
+                        tabs.addNewTab('target.py', 'pending edits', file_path=str(target))
+                        target_edit = tabs.widget(0).edit
+                        target_edit.document().setModified(True)
+                        if deferred:
+                            target_edit.needs_loading_file = str(target)
+                            target_edit.needs_loading_text = 'pending edits'
+                            target_edit.needs_loading_modified = True
+                        tabs.addNewTab('source', 'replacement')
+                        host = SimpleNamespace(
+                            tab=tabs,
+                            trimAutoWhitespace_act=SimpleNamespace(isChecked=lambda: False),
+                            addRecentFile=lambda path: None,
+                            out=SimpleNamespace(showMessage=lambda message: None),
+                            show_warning_msg=lambda *args: self.fail('Unexpected save error'),
+                        )
+                        def confirm(*args):
+                            self.assertEqual(target.read_text(encoding='utf-8'), 'disk original')
+                            self.assertEqual(tabs.getTabText(0), 'pending edits')
+                            return answer
+                        host.show_question_msg = confirm
+                        with patch('multi_script_editor.scriptEditor.QFileDialog.getSaveFileName',
+                                   return_value=(str(target), '')):
+                            scriptEditorClass.saveScriptAs(host)
+                        if answer == QMessageBox.No:
+                            self.assertEqual(target.read_text(encoding='utf-8'), 'disk original')
+                            self.assertEqual(tabs.getTabText(0), 'pending edits')
+                            self.assertTrue(tabs.tabNeedsSaving(0))
+                            self.assertEqual(tabs.currentIndex(), 1)
+                        else:
+                            self.assertEqual(target.read_text(encoding='utf-8'), 'replacement')
+                            self.assertEqual(tabs.getTabText(0), 'replacement')
+                            self.assertFalse(tabs.tabNeedsSaving(0))
+                    finally:
+                        tabs.deleteLater()
 
     def test_deferred_untitled_tab_needs_saving_and_duplicates_text(self):
         tabs = tabWidgetClass()

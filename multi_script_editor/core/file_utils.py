@@ -5,7 +5,7 @@ import tempfile
 
 def write_file_text_atomic(path, text, encoding='utf-8'):
     """Write text to path atomically via a temporary file in the same directory."""
-    abs_path = os.path.abspath(path)
+    abs_path = os.path.realpath(os.path.abspath(path))
     parent_dir = os.path.dirname(abs_path)
     if parent_dir and not os.path.exists(parent_dir):
         os.makedirs(parent_dir, exist_ok=True)
