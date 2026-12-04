@@ -45,6 +45,8 @@ class MultiCursorManager:
 
     def add_cursor_at(self, cursor):
         """Adds a copy of the given cursor to the multi-cursors list."""
+        if self.is_auto_populated:
+            self.clear()
         if not self.multi_cursors:
             # If this is the first additional cursor, we must also store the main cursor's current state
             # but wait, the main cursor is added initially elsewhere or implicitly.
@@ -61,15 +63,29 @@ class MultiCursorManager:
         if not self.multi_cursors:
             self._extra_selections_cache = None
             return
-        seen = set()
-        unique_cursors = []
-        sorted_c = sorted(self.multi_cursors, key=lambda c: (c.position(), c.anchor()))
+        sorted_c = sorted(
+            self.multi_cursors,
+            key=lambda c: (c.selectionStart(), c.selectionEnd()),
+        )
+        merged_cursors = []
         for c in sorted_c:
-            key = (c.position(), c.anchor())
-            if key not in seen:
-                seen.add(key)
-                unique_cursors.append(c)
-        self.multi_cursors = unique_cursors
+            if not merged_cursors:
+                merged_cursors.append(c)
+                continue
+            prev = merged_cursors[-1]
+            prev_start, prev_end = prev.selectionStart(), prev.selectionEnd()
+            cur_start, cur_end = c.selectionStart(), c.selectionEnd()
+            # Merge overlapping selections or identical empty cursors
+            if (cur_start < prev_end) or (prev_start == prev_end == cur_start):
+                new_end = max(prev_end, cur_end)
+                merged = QTextCursor(prev)
+                merged.setPosition(prev_start)
+                if new_end > prev_start:
+                    merged.setPosition(new_end, QTextCursor.KeepAnchor)
+                merged_cursors[-1] = merged
+            else:
+                merged_cursors.append(c)
+        self.multi_cursors = merged_cursors
         self._extra_selections_cache = None
 
     def get_extra_selections(self):
@@ -160,8 +176,20 @@ class MultiCursorManager:
 
         is_edit = False
         text = event.text()
+        has_edit_modifiers = bool(
+            modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)
+        )
+        is_edit_key = (
+            not has_edit_modifiers
+            and (
+                key in (Qt.Key_Backspace, Qt.Key_Delete, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Tab)
+                or (text and text.isprintable())
+            )
+        )
+        if is_edit_key and self.editor.isReadOnly():
+            return True
 
-        sorted_cursors = sorted(self.multi_cursors, key=lambda c: c.position(), reverse=True)
+        sorted_cursors = sorted(self.multi_cursors, key=lambda c: c.selectionStart(), reverse=True)
 
         if hasattr(self.editor, '_is_auto_selecting'):
             self.editor._is_auto_selecting = True
@@ -413,6 +441,8 @@ class MultiCursorManager:
         self.editor.highlight_current_line()
 
     def add_cursor_above(self):
+        if self.is_auto_populated:
+            self.clear()
         if not self.multi_cursors:
             cursor = self.editor.textCursor()
             self.multi_cursors.append(QTextCursor(cursor))
@@ -433,6 +463,8 @@ class MultiCursorManager:
             self.editor.highlight_current_line()
 
     def add_cursor_below(self):
+        if self.is_auto_populated:
+            self.clear()
         if not self.multi_cursors:
             cursor = self.editor.textCursor()
             self.multi_cursors.append(QTextCursor(cursor))

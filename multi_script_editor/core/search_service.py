@@ -30,6 +30,10 @@ class SearchService:
         return matches
 
     def select_word(self, pattern, number, replace=None, case_sensitive=False):
+        if not pattern:
+            return number
+        if replace is not None and self.editor.isReadOnly():
+            return number
         matches = self._matches(pattern, case_sensitive)
         if not matches:
             return number
@@ -42,8 +46,12 @@ class SearchService:
         cursor.setPosition(matches[number][1], QTextCursor.KeepAnchor)
 
         if replace is not None:
-            cursor.removeSelectedText()
-            cursor.insertText(replace)
+            cursor.beginEditBlock()
+            try:
+                cursor.removeSelectedText()
+                cursor.insertText(replace)
+            finally:
+                cursor.endEditBlock()
 
         self.editor.setTextCursor(cursor)
         self.editor.centerCursor()
@@ -51,7 +59,7 @@ class SearchService:
         return number
 
     def replace_all(self, find_text, rep_text, case_sensitive=False):
-        if not find_text:
+        if not find_text or self.editor.isReadOnly():
             return
 
         document = self.editor.document()

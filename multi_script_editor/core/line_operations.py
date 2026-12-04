@@ -130,11 +130,12 @@ def transform_case(text, mode):
     raise ValueError(f'Unknown case transform mode: {mode!r}')
 
 
-def _find_separator_outside_strings(line, separator):
-    """Return index of the first separator outside string literals (and comments for '=' / ':')."""
+def _find_separator_outside_strings(line, separator, active_multiline_quote=None):
+    """Return (index, ending_multiline_quote) for the first separator outside string literals."""
     n = len(line)
     i = 0
-    quote = None
+    quote = active_multiline_quote
+    found_idx = None
     while i < n:
         ch = line[i]
         if quote is not None:
@@ -157,20 +158,24 @@ def _find_separator_outside_strings(line, separator):
             i += 1
             continue
         if ch == '#':
-            return i if separator == '#' else None
+            if separator == '#' and found_idx is None:
+                found_idx = i
+            return found_idx, None
 
-        if separator == '=' and ch == '=':
-            prev_ch = line[i - 1] if i > 0 else ''
-            next_ch = line[i + 1] if i + 1 < n else ''
-            if prev_ch not in _EQUALS_BLOCKED_PREV and next_ch not in ('=', '>'):
-                return i
-        elif separator == ':' and ch == ':':
-            next_ch = line[i + 1] if i + 1 < n else ''
-            if next_ch != '=':
-                return i
+        if found_idx is None:
+            if separator == '=' and ch == '=':
+                prev_ch = line[i - 1] if i > 0 else ''
+                next_ch = line[i + 1] if i + 1 < n else ''
+                if prev_ch not in _EQUALS_BLOCKED_PREV and next_ch not in ('=', '>'):
+                    found_idx = i
+            elif separator == ':' and ch == ':':
+                next_ch = line[i + 1] if i + 1 < n else ''
+                if next_ch != '=':
+                    found_idx = i
 
         i += 1
-    return None
+    ending_multiline = quote if quote in ("'''", '"""') else None
+    return found_idx, ending_multiline
 
 
 def align_lines(lines, separator):
@@ -180,11 +185,17 @@ def align_lines(lines, separator):
         raise ValueError(f'Unsupported separator: {separator!r}')
 
     matches = []
+    active_multiline_quote = None
     for index, line in enumerate(result):
+        if active_multiline_quote is not None:
+            _, active_multiline_quote = _find_separator_outside_strings(
+                line, separator, active_multiline_quote=active_multiline_quote
+            )
+            continue
         if separator == '#' and line.lstrip().startswith('#'):
             sep_idx = None
         else:
-            sep_idx = _find_separator_outside_strings(line, separator)
+            sep_idx, active_multiline_quote = _find_separator_outside_strings(line, separator)
 
         if sep_idx is not None:
             left = line[:sep_idx].rstrip(' \t')

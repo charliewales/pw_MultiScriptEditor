@@ -1229,6 +1229,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         )
 
         def on_selected(text):
+            if self.isReadOnly():
+                return
             cursor = self.textCursor()
             cursor.insertText(text)
             self.setTextCursor(cursor)
@@ -1360,17 +1362,19 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                 return
         # remove 4 spaces
         elif event.modifiers() == Qt.NoModifier and event.key() == Qt.Key_Backspace:
-            cursor = self.textCursor()
-            cursor.movePosition(QTextCursor.MoveOperation.StartOfLine,QTextCursor.KeepAnchor)
-            line = cursor.selectedText()
-            if line:
-                p = r"    $"
-                m = re.search(p, line)
-                if m:
-                    cursor.removeSelectedText()
-                    line = line[:-3]
-                    cursor.insertText(line)
-                    self.setTextCursor(cursor)
+            if not self.isReadOnly():
+                cursor = self.textCursor()
+                if not cursor.hasSelection():
+                    cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock, QTextCursor.KeepAnchor)
+                    line = cursor.selectedText()
+                    if line:
+                        p = r"    $"
+                        m = re.search(p, line)
+                        if m:
+                            cursor.removeSelectedText()
+                            line = line[:-3]
+                            cursor.insertText(line)
+                            self.setTextCursor(cursor)
         # execute all/selected on pressing Enter key (numpad)
         elif (
             event.key() == Qt.Key_Enter
@@ -1402,6 +1406,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             return
         # increase indent
         elif event.key() == Qt.Key_Tab:
+            if self.isReadOnly():
+                return
             if self.completer:
                 if self.completer.isVisible():
                     self._skip_autocomplete_once = True
@@ -1416,6 +1422,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                 return
         # decrease indent
         elif event.key() == Qt.Key_Backtab:
+            if self.isReadOnly():
+                return
             if self.textCursor().hasSelection():
                 self.selectBlocks()
                 self.moveSelected(False)
@@ -1465,7 +1473,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         if hasattr(self.p, 'autoCloseDelimiters_act'):
             auto_close = self.p.autoCloseDelimiters_act.isChecked()
 
-        if auto_close:
+        if auto_close and not self.isReadOnly():
             delimiters = {'(': ')', '[': ']', '{': '}', '"': '"', "'": "'"}
             if event.text() in delimiters:
                 cursor = self.textCursor()
@@ -1615,6 +1623,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.highlight_current_line()
 
     def _replace_multi_cursor_selections(self, transform):
+        if self.isReadOnly():
+            return
         manager = self.multi_cursor_manager
         if not manager.has_manual_cursors():
             return False
@@ -1686,6 +1696,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.highlight_current_line()
 
     def _move_multi_cursor_lines(self, direction):
+        if self.isReadOnly():
+            return
         manager = self.multi_cursor_manager
         if not manager.has_manual_cursors():
             return False
@@ -1892,6 +1904,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             self._line_move_history = []
 
     def move_selected_lines(self, direction):
+        if self.isReadOnly():
+            return
         start_line, end_line = self.selected_line_range()
         document = self.document()
         start_block = document.findBlockByNumber(start_line)
@@ -1942,6 +1956,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
         # Save cursor details relative to their blocks to restore position and selection correctly
         cursor = self.textCursor()
+        has_selection = cursor.hasSelection()
         anchor = cursor.anchor()
         position = cursor.position()
         before_cursor = (anchor, position)
@@ -1989,6 +2004,20 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             new_cursor.setPosition(new_anchor)
             new_cursor.setPosition(new_pos, QTextCursor.KeepAnchor)
             self.setTextCursor(new_cursor)
+        elif has_selection and direction > 0:
+            last_block = document.lastBlock()
+            if not new_pos_block.isValid() and pos_col == 0 and new_anchor_block.isValid():
+                new_anchor = new_anchor_block.position() + anchor_col
+                new_pos = last_block.position() + max(0, last_block.length() - 1)
+                new_cursor.setPosition(new_anchor)
+                new_cursor.setPosition(new_pos, QTextCursor.KeepAnchor)
+                self.setTextCursor(new_cursor)
+            elif not new_anchor_block.isValid() and anchor_col == 0 and new_pos_block.isValid():
+                new_anchor = last_block.position() + max(0, last_block.length() - 1)
+                new_pos = new_pos_block.position() + pos_col
+                new_cursor.setPosition(new_anchor)
+                new_cursor.setPosition(new_pos, QTextCursor.KeepAnchor)
+                self.setTextCursor(new_cursor)
 
         after_cursor = self.textCursor()
         self._record_line_move(
@@ -2060,6 +2089,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self._last_highlight_multi_selections = multi_selections
 
     def moveSelected(self, inc):
+        if self.isReadOnly():
+            return
         cursor = self.textCursor()
         if not cursor.hasSelection():
             return
@@ -2069,18 +2100,20 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         end = cursor.selectionEnd()
 
         cursor.setPosition(start)
-        cursor.movePosition(QTextCursor.StartOfLine)
+        cursor.movePosition(QTextCursor.StartOfBlock)
         block_start = cursor.position()
         cursor.setPosition(end, QTextCursor.KeepAnchor)
-        cursor.movePosition(QTextCursor.EndOfLine, QTextCursor.KeepAnchor)
+        cursor.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
         text = cursor.selection().toPlainText()
         new_text = self.addTabs(text) if inc else self.removeTabs(text)
 
         cursor.beginEditBlock()
-        cursor.insertText(new_text)
-        cursor.endEditBlock()
+        try:
+            cursor.insertText(new_text)
+        finally:
+            cursor.endEditBlock()
 
-        new_end = block_start + len(new_text)
+        new_end = block_start + self._utf16_len(new_text)
         if position == end:
             cursor.setPosition(block_start)
             cursor.setPosition(new_end, QTextCursor.KeepAnchor)
@@ -2092,6 +2125,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.update()
 
     def _outdent_current_line(self):
+        if self.isReadOnly():
+            return
         cursor = self.textCursor()
         block = cursor.block()
         text = block.text()
@@ -2127,6 +2162,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.update()
 
     def addQuotesSelected(self, prefer_single_quotes=False):
+        if self.isReadOnly():
+            return
         quote_char = "'" if prefer_single_quotes else '"'
         if self._replace_multi_cursor_selections(
             lambda text: (
@@ -2251,6 +2288,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         return None
 
     def fStringSelected(self, prefer_single_quotes=False):
+        if self.isReadOnly():
+            return
         quote_char = "'" if prefer_single_quotes else '"'
         if self._replace_multi_cursor_selections(
             lambda text: 'f{0}{{{1}}}{0}'.format(quote_char, text)
@@ -2284,6 +2323,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.update()
 
     def commentSelected(self):
+        if self.isReadOnly():
+            return
         if self.multi_cursor_manager.has_manual_cursors():
             self._comment_multi_cursor_lines()
             self._finish_comment_edit()
@@ -2296,10 +2337,10 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         has_selection = cursor.hasSelection()
 
         cursor.setPosition(start)
-        cursor.movePosition(QTextCursor.MoveOperation.StartOfLine)
+        cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock)
         block_start = cursor.position()
         cursor.setPosition(end,QTextCursor.KeepAnchor)
-        cursor.movePosition(QTextCursor.MoveOperation.EndOfLine,QTextCursor.KeepAnchor)
+        cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock,QTextCursor.KeepAnchor)
         text = cursor.selection().toPlainText()
 
         new_text, _offset, shifts = self.addRemoveComments(text)
@@ -2309,10 +2350,10 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         new_line_starts = [0]
         for i in range(len(lines) - 1):
             old_line_starts.append(
-                old_line_starts[-1] + len(lines[i]) + 1
+                old_line_starts[-1] + self._utf16_len(lines[i]) + 1
             )
             new_line_starts.append(
-                new_line_starts[-1] + len(new_lines[i]) + 1
+                new_line_starts[-1] + self._utf16_len(new_lines[i]) + 1
             )
 
         def map_pos(p):
@@ -2354,6 +2395,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self._finish_comment_edit()
 
     def _comment_multi_cursor_lines(self):
+        if self.isReadOnly():
+            return
         states = self._capture_multi_cursor_states()
         document = self.document()
         line_numbers = set()
@@ -2469,6 +2512,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         return result, ofs, shifts
 
     def insertText(self, comp):
+        if self.isReadOnly():
+            return
         cursor = self.textCursor()
         self.document().documentLayout().blockSignals(True)
         if comp.complete:
@@ -2479,11 +2524,13 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.update()
 
     def fixLine(self, cursor, comp):
+        if self.isReadOnly():
+            return cursor
         pos = cursor.position()
         linePos = cursor.positionInBlock()
 
-        cursor.movePosition(QTextCursor.MoveOperation.StartOfLine)
-        cursor.movePosition(QTextCursor.MoveOperation.EndOfLine,QTextCursor.KeepAnchor)
+        cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock)
+        cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.KeepAnchor)
         line = cursor.selectedText()
         cursor.removeSelectedText()
 
@@ -2558,6 +2605,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         return cursor
 
     def duplicate(self):
+        if self.isReadOnly():
+            return
         manager = self.multi_cursor_manager
         if manager.has_manual_cursors():
             groups = self._multi_cursor_line_groups()
@@ -2610,13 +2659,15 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             insertion_pos = block.position() + block.length() - 1
             cursor.setPosition(insertion_pos)
             cursor.insertText('\n'+line)
-            cursor.setPosition(insertion_pos + 1 + min(column, len(line)))
+            cursor.setPosition(insertion_pos + 1 + min(column, self._utf16_len(line)))
             self.setTextCursor(cursor)
 
         self._cancel_pending_autocomplete()
         self.highlight_current_line()
 
     def deleteLine(self):
+        if self.isReadOnly():
+            return
         manager = self.multi_cursor_manager
         if manager.has_manual_cursors():
             groups = self._multi_cursor_line_groups()
@@ -2697,9 +2748,9 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                     end -= 1
 
             cursor.setPosition(start)
-            cursor.movePosition(QTextCursor.MoveOperation.StartOfLine)
+            cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock)
             cursor.setPosition(end, QTextCursor.KeepAnchor)
-            cursor.movePosition(QTextCursor.MoveOperation.EndOfLine, QTextCursor.KeepAnchor)
+            cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.KeepAnchor)
 
             cursor.removeSelectedText()
             if cursor.atEnd() and cursor.position() > 0:
@@ -2708,8 +2759,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                 cursor.deleteChar()
         else:
             column = cursor.positionInBlock()
-            cursor.movePosition(QTextCursor.MoveOperation.StartOfLine)
-            cursor.movePosition(QTextCursor.MoveOperation.EndOfLine, QTextCursor.KeepAnchor)
+            cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock)
+            cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.KeepAnchor)
 
             cursor.removeSelectedText()
             if cursor.atEnd() and cursor.position() > 0:
@@ -2719,7 +2770,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
             block = cursor.block()
             cursor.setPosition(
-                block.position() + min(column, len(block.text()))
+                block.position() + min(column, self._utf16_len(block.text()))
             )
 
         cursor.endEditBlock()
@@ -2742,14 +2793,16 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
     def selectBlocks(self):
         self.document().documentLayout().blockSignals(True)
-        cursor = self.textCursor()
-        start, end = cursor.selectionStart(), cursor.selectionEnd()
-        cursor.setPosition(start)
-        cursor.movePosition(QTextCursor.StartOfLine)
-        cursor.setPosition(end, QTextCursor.KeepAnchor)
-        cursor.movePosition(QTextCursor.EndOfLine, QTextCursor.KeepAnchor)
-        self.setTextCursor(cursor)
-        self.document().documentLayout().blockSignals(False)
+        try:
+            cursor = self.textCursor()
+            start, end = cursor.selectionStart(), cursor.selectionEnd()
+            cursor.setPosition(start)
+            cursor.movePosition(QTextCursor.StartOfBlock)
+            cursor.setPosition(end, QTextCursor.KeepAnchor)
+            cursor.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+            self.setTextCursor(cursor)
+        finally:
+            self.document().documentLayout().blockSignals(False)
 
     def getSelection(self):
         cursor = self.textCursor()
@@ -3025,6 +3078,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             self._is_undo_redo = False
 
     def cut(self):
+        if self.isReadOnly():
+            return
         self._cancel_pending_autocomplete()
         self._suppress_autocomplete = True
         manager = self.multi_cursor_manager
@@ -3081,6 +3136,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         super(inputClass, self).copy()
 
     def paste(self):
+        if self.isReadOnly():
+            return
         self._cancel_pending_autocomplete()
         self._suppress_autocomplete = True
         manager = self.multi_cursor_manager
@@ -3132,6 +3189,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         return bool(self.textCursor().hasSelection())
 
     def _apply_line_transform(self, transform_fn, whole_document=False):
+        if self.isReadOnly():
+            return
         doc = self.document()
         cursor = self.textCursor()
         original_pos = cursor.position()
@@ -3253,6 +3312,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         )
 
     def join_lines(self):
+        if self.isReadOnly():
+            return
         doc = self.document()
         if self.multi_cursor_manager.has_manual_cursors():
             raw_groups = self._multi_cursor_line_groups()
@@ -3361,6 +3422,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         return block_pos + self._utf16_len(indent)
 
     def insert_line_above(self):
+        if self.isReadOnly():
+            return
         doc = self.document()
         if self.multi_cursor_manager.has_manual_cursors():
             line_numbers = sorted(
@@ -3397,6 +3460,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.update()
 
     def insert_line_below(self):
+        if self.isReadOnly():
+            return
         doc = self.document()
         if self.multi_cursor_manager.has_manual_cursors():
             line_numbers = sorted(
@@ -3441,6 +3506,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.update()
 
     def transform_case(self, mode):
+        if self.isReadOnly():
+            return
         if self.multi_cursor_manager.has_manual_cursors():
             if self._replace_multi_cursor_selections(
                 lambda text: line_operations.transform_case(text, mode)
@@ -3556,6 +3623,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self._cancel_pending_autocomplete()
 
     def indent_lines(self):
+        if self.isReadOnly():
+            return
         if self.multi_cursor_manager.has_manual_cursors():
             self._indent_or_unindent_multi_cursor(True)
             return
@@ -3578,6 +3647,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         self.update()
 
     def unindent_lines(self):
+        if self.isReadOnly():
+            return
         if self.multi_cursor_manager.has_manual_cursors():
             self._indent_or_unindent_multi_cursor(False)
             return
