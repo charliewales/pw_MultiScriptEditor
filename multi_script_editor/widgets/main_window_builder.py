@@ -419,6 +419,51 @@ class ScriptEditorUIBuilder:
             icon='save',
             status_tip='Save output panel contents to a file or tab',
         )
+        cls._create_menu(
+            editor,
+            'line_operations_menu',
+            'Line Operations',
+            object_name='line_operations_menu',
+            parent=editor.tools_menu,
+            icon='line_operations',
+            status_tip='Sort, clean, join, align, indent, and transform lines',
+        )
+        cls._create_menu(
+            editor,
+            'sort_lines_menu',
+            'Sort',
+            object_name='sort_lines_menu',
+            parent=editor.line_operations_menu,
+            icon='sort_lines',
+            status_tip='Sort selected lines or the entire document',
+        )
+        cls._create_menu(
+            editor,
+            'clean_lines_menu',
+            'Clean',
+            object_name='clean_lines_menu',
+            parent=editor.line_operations_menu,
+            icon='clean_lines',
+            status_tip='Remove duplicate or blank lines',
+        )
+        cls._create_menu(
+            editor,
+            'transform_case_menu',
+            'Transform Case',
+            object_name='transform_case_menu',
+            parent=editor.line_operations_menu,
+            icon='transform_case',
+            status_tip='Change letter case of selected text or current word',
+        )
+        cls._create_menu(
+            editor,
+            'align_lines_menu',
+            'Align',
+            object_name='align_lines_menu',
+            parent=editor.line_operations_menu,
+            icon='align_lines',
+            status_tip='Align lines by a separator character',
+        )
 
     @classmethod
     def _build_actions(cls, editor):
@@ -502,6 +547,46 @@ class ScriptEditorUIBuilder:
         action('moveLineUp_act', 'Move line(s) up', callback=editor.tab.move_line_up, icon='move_line_up', shortcut='Alt+Up', context=Qt.WindowShortcut, status_tip='Move the current line or selection up')
         action('moveLineDown_act', 'Move line(s) down', callback=editor.tab.move_line_down, icon='move_line_down', shortcut='Alt+Down', context=Qt.WindowShortcut, status_tip='Move the current line or selection down')
         action('selectLine_act', 'Select line(s)', callback=editor.tab.selectLine, icon='select_line', shortcut='Ctrl+L', context=Qt.WindowShortcut, status_tip='Select the current line or every line containing a cursor')
+        action('sortLinesAsc_act', 'Sort lines (A-Z)', callback=editor.sortLinesAsc, icon='sort_lines_asc', status_tip='Sort selected lines alphabetically in ascending order (case-insensitive)')
+        action('sortLinesDesc_act', 'Sort lines (Z-A)', callback=editor.sortLinesDesc, icon='sort_lines_desc', status_tip='Sort selected lines alphabetically in descending order (case-insensitive)')
+        action('sortLinesCaseAsc_act', 'Sort lines (Case-sensitive A-Z)', callback=editor.sortLinesCaseAsc, icon='sort_lines_case_asc', status_tip='Sort selected lines alphabetically in ascending order (case-sensitive)')
+        action('sortLinesCaseDesc_act', 'Sort lines (Case-sensitive Z-A)', callback=editor.sortLinesCaseDesc, icon='sort_lines_case_desc', status_tip='Sort selected lines alphabetically in descending order (case-sensitive)')
+        action('sortLinesNaturalAsc_act', 'Sort lines (Natural ascending)', callback=editor.sortLinesNaturalAsc, icon='sort_lines_natural_asc', status_tip='Sort selected lines in natural ascending order (e.g. item2 before item10)')
+        action('sortLinesNaturalDesc_act', 'Sort lines (Natural descending)', callback=editor.sortLinesNaturalDesc, icon='sort_lines_natural_desc', status_tip='Sort selected lines in natural descending order')
+        action('sortLinesLengthAsc_act', 'Sort lines by length (Shortest first)', callback=editor.sortLinesLengthAsc, icon='sort_lines_length_asc', status_tip='Sort selected lines from shortest to longest')
+        action('sortLinesLengthDesc_act', 'Sort lines by length (Longest first)', callback=editor.sortLinesLengthDesc, icon='sort_lines_length_desc', status_tip='Sort selected lines from longest to shortest')
+        action('reverseLines_act', 'Reverse lines', callback=editor.reverseLines, icon='reverse_lines', status_tip='Reverse the order of selected lines')
+        action('removeDuplicateLines_act', 'Remove duplicate lines', callback=editor.removeDuplicateLines, icon='remove_duplicate_lines', status_tip='Remove duplicate lines while preserving first occurrences')
+        action('removeEmptyLines_act', 'Remove empty lines', callback=editor.removeEmptyLines, icon='remove_empty_lines', status_tip='Remove empty or whitespace-only lines')
+        action('collapseBlankLines_act', 'Collapse blank lines', callback=editor.collapseBlankLines, icon='collapse_blank_lines', status_tip='Collapse consecutive blank lines into a single empty line')
+        action('uppercase_act', 'UPPERCASE', callback=partial(editor.tab.transformCase, 'upper'), icon='case_upper', status_tip='Convert selected text or current word to uppercase')
+        action('lowercase_act', 'lowercase', callback=partial(editor.tab.transformCase, 'lower'), icon='case_lower', status_tip='Convert selected text or current word to lowercase')
+        action('titleCase_act', 'Title Case', callback=partial(editor.tab.transformCase, 'title'), icon='case_title', status_tip='Convert selected text or current word to title case')
+        action('toggleSnakeCamel_act', 'Toggle snake_case / camelCase', callback=partial(editor.tab.transformCase, 'toggle_snake_camel'), icon='case_snake_camel', status_tip='Toggle identifiers between snake_case and camelCase')
+        action('alignEquals_act', 'Align on =', callback=editor.alignLinesEquals, icon='align_equals', status_tip='Align selected lines on the first = assignment operator')
+        action('alignColon_act', 'Align on :', callback=editor.alignLinesColon, icon='align_colon', status_tip='Align selected lines on the first : separator')
+        action('alignHash_act', 'Align on #', callback=editor.alignLinesHash, icon='align_hash', status_tip='Align trailing # comments across selected lines')
+        action('joinLines_act', 'Join lines', callback=editor.tab.joinLines, icon='join_lines', status_tip='Join selected lines or the current line with the next line')
+        action(
+            'insertLineAbove_act',
+            'Insert line above',
+            callback=editor.tab.insertLineAbove,
+            icon='insert_line_above',
+            shortcut='Alt+Shift+Up',
+            context=Qt.WindowShortcut,
+            status_tip='Insert a blank line above the current line',
+        )
+        action(
+            'insertLineBelow_act',
+            'Insert line below',
+            callback=editor.tab.insertLineBelow,
+            icon='insert_line_below',
+            shortcut='Alt+Shift+Down',
+            context=Qt.WindowShortcut,
+            status_tip='Insert a blank line below the current line',
+        )
+        action('indentLines_act', 'Indent lines', callback=editor.tab.indentLines, icon='indent_lines', status_tip='Indent the current line or selected lines')
+        action('unindentLines_act', 'Unindent lines', callback=editor.tab.unindentLines, icon='unindent_lines', status_tip='Unindent the current line or selected lines')
         action('addCursorsToLineEnds_act', 'Add cursors to line ends', callback=editor.tab.addCursorsToLineEnds, icon='add_cursors_to_line_ends', shortcut='Ctrl+Shift+I', context=Qt.WindowShortcut, status_tip='Add cursors to the end of each selected line')
         action('addCursorAbove_act', 'Add cursor above', callback=editor.tab.addCursorAbove, icon='add_cursor_above', shortcut='Ctrl+Shift+Up', context=Qt.WindowShortcut, status_tip='Add a cursor above the current line')
         action('addCursorBelow_act', 'Add cursor below', callback=editor.tab.addCursorBelow, icon='add_cursor_below', shortcut='Ctrl+Shift+Down', context=Qt.WindowShortcut, status_tip='Add a cursor below the current line')
@@ -738,6 +823,77 @@ class ScriptEditorUIBuilder:
         )
 
         cls._add_menu_items(
+            editor.sort_lines_menu,
+            (
+                editor.sortLinesAsc_act,
+                editor.sortLinesDesc_act,
+                None,
+                editor.sortLinesCaseAsc_act,
+                editor.sortLinesCaseDesc_act,
+                None,
+                editor.sortLinesNaturalAsc_act,
+                editor.sortLinesNaturalDesc_act,
+                None,
+                editor.sortLinesLengthAsc_act,
+                editor.sortLinesLengthDesc_act,
+                None,
+                editor.reverseLines_act,
+            ),
+        )
+
+        cls._add_menu_items(
+            editor.clean_lines_menu,
+            (
+                editor.removeDuplicateLines_act,
+                editor.removeEmptyLines_act,
+                editor.collapseBlankLines_act,
+            ),
+        )
+
+        cls._add_menu_items(
+            editor.transform_case_menu,
+            (
+                editor.uppercase_act,
+                editor.lowercase_act,
+                editor.titleCase_act,
+                None,
+                editor.toggleSnakeCamel_act,
+            ),
+        )
+
+        cls._add_menu_items(
+            editor.align_lines_menu,
+            (
+                editor.alignEquals_act,
+                editor.alignColon_act,
+                editor.alignHash_act,
+            ),
+        )
+
+        cls._add_menu_items(
+            editor.line_operations_menu,
+            (
+                editor.deleteLine_act,
+                editor.duplicateLine_act,
+                editor.moveLineUp_act,
+                editor.moveLineDown_act,
+                editor.selectLine_act,
+                None,
+                editor.insertLineAbove_act,
+                editor.insertLineBelow_act,
+                editor.joinLines_act,
+                None,
+                editor.indentLines_act,
+                editor.unindentLines_act,
+                None,
+                editor.align_lines_menu,
+                editor.clean_lines_menu,
+                editor.sort_lines_menu,
+                editor.transform_case_menu,
+            ),
+        )
+
+        cls._add_menu_items(
             editor.tools_menu,
             (
                 editor.undo_act,
@@ -752,15 +908,11 @@ class ScriptEditorUIBuilder:
                 editor.comment_cat,
                 editor.f_string_act,
                 None,
-                editor.deleteLine_act,
-                editor.duplicateLine_act,
-                editor.moveLineUp_act,
-                editor.moveLineDown_act,
-                editor.selectLine_act,
-                None,
                 editor.addCursorsToLineEnds_act,
                 editor.addCursorAbove_act,
                 editor.addCursorBelow_act,
+                None,
+                editor.line_operations_menu,
                 None,
                 editor.nextSelection_act,
                 editor.previousSelection_act,

@@ -2040,11 +2040,17 @@ class scriptEditorClass(QMainWindow):
                 if sequence in contextual
             ]
             action.setProperty('activeContextualShortcuts', active_contextual)
-            action.setShortcuts([
+            non_contextual = [
                 QKeySequence(sequence)
                 for sequence in normalized
                 if sequence not in contextual
-            ])
+            ]
+            action.setShortcuts(non_contextual)
+            if non_contextual and action.shortcutContext() != Qt.WidgetShortcut:
+                if action.shortcutContext() in (Qt.WindowShortcut, Qt.ApplicationShortcut):
+                    action.setShortcutContext(Qt.WidgetWithChildrenShortcut)
+                if action not in self.actions():
+                    self.addAction(action)
 
             tip = action.statusTip()
             if tip:
@@ -2378,6 +2384,98 @@ class scriptEditorClass(QMainWindow):
         i = self.tab.currentIndex()
         if i >= 0:
             self.tab.widget(i).edit.duplicate()
+
+    def _run_multiline_line_operation(self, operation_label, editor_method_name, **kwargs):
+        edit = self.tab.current()
+        if edit is None:
+            return
+        if edit.has_line_selection():
+            getattr(edit, editor_method_name)(whole_document=False, **kwargs)
+            return
+
+        response = self.show_question_msg(
+            'Multi Script Editor',
+            f'No text is selected.\nDo you want to apply "{operation_label}" to the entire document?',
+            buttons=QMessageBox.Yes | QMessageBox.No,
+            defaultButton=QMessageBox.No,
+        )
+        if response == QMessageBox.Yes:
+            getattr(edit, editor_method_name)(whole_document=True, **kwargs)
+
+    def sortLinesAsc(self):
+        self._run_multiline_line_operation('Sort lines (A-Z)', 'sort_lines', reverse=False)
+
+    def sortLinesDesc(self):
+        self._run_multiline_line_operation('Sort lines (Z-A)', 'sort_lines', reverse=True)
+
+    def sortLinesCaseAsc(self):
+        self._run_multiline_line_operation(
+            'Sort lines (Case-sensitive A-Z)',
+            'sort_lines',
+            reverse=False,
+            case_sensitive=True,
+        )
+
+    def sortLinesCaseDesc(self):
+        self._run_multiline_line_operation(
+            'Sort lines (Case-sensitive Z-A)',
+            'sort_lines',
+            reverse=True,
+            case_sensitive=True,
+        )
+
+    def sortLinesNaturalAsc(self):
+        self._run_multiline_line_operation(
+            'Sort lines (Natural ascending)',
+            'sort_lines',
+            reverse=False,
+            natural=True,
+        )
+
+    def sortLinesNaturalDesc(self):
+        self._run_multiline_line_operation(
+            'Sort lines (Natural descending)',
+            'sort_lines',
+            reverse=True,
+            natural=True,
+        )
+
+    def sortLinesLengthAsc(self):
+        self._run_multiline_line_operation(
+            'Sort lines by length (Shortest first)',
+            'sort_lines',
+            reverse=False,
+            by_length=True,
+        )
+
+    def sortLinesLengthDesc(self):
+        self._run_multiline_line_operation(
+            'Sort lines by length (Longest first)',
+            'sort_lines',
+            reverse=True,
+            by_length=True,
+        )
+
+    def reverseLines(self):
+        self._run_multiline_line_operation('Reverse lines', 'reverse_lines')
+
+    def removeDuplicateLines(self):
+        self._run_multiline_line_operation('Remove duplicate lines', 'remove_duplicate_lines')
+
+    def removeEmptyLines(self):
+        self._run_multiline_line_operation('Remove empty lines', 'remove_empty_lines')
+
+    def collapseBlankLines(self):
+        self._run_multiline_line_operation('Collapse blank lines', 'collapse_blank_lines')
+
+    def alignLinesEquals(self):
+        self._run_multiline_line_operation('Align on =', 'align_lines', separator='=')
+
+    def alignLinesColon(self):
+        self._run_multiline_line_operation('Align on :', 'align_lines', separator=':')
+
+    def alignLinesHash(self):
+        self._run_multiline_line_operation('Align on #', 'align_lines', separator='#')
 
     def get_word_help(self):
         i = self.tab.currentIndex()

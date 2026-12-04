@@ -2249,6 +2249,36 @@ class tabWidgetClass(QTabWidget):
     def addCursorBelow(self):
         self.current().add_cursor_below()
 
+    def joinLines(self):
+        current = self.current()
+        if current is not None:
+            current.join_lines()
+
+    def insertLineAbove(self):
+        current = self.current()
+        if current is not None:
+            current.insert_line_above()
+
+    def insertLineBelow(self):
+        current = self.current()
+        if current is not None:
+            current.insert_line_below()
+
+    def transformCase(self, mode):
+        current = self.current()
+        if current is not None:
+            current.transform_case(mode)
+
+    def indentLines(self):
+        current = self.current()
+        if current is not None:
+            current.indent_lines()
+
+    def unindentLines(self):
+        current = self.current()
+        if current is not None:
+            current.unindent_lines()
+
 
 
     def yes_no_question(self, question, default_button=QMessageBox.Yes):

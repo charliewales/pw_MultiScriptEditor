@@ -6,6 +6,7 @@ import webbrowser
 from bisect import bisect_right
 
 from multi_script_editor import managers
+from multi_script_editor.core import line_operations
 from multi_script_editor.core.base_text_widget import BaseTextWidgetMixin, configure_tab_stops, resolve_font_family
 from multi_script_editor.core.language_registry import COMPLETION_EXTENSIONS, PYTHON_COMPLETION_EXTENSIONS, get_language_spec
 from multi_script_editor.core.mel_autocomplete import MelAutocompleteProvider
@@ -3122,3 +3123,459 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             self._finish_multi_cursor_edit()
             return
         super(inputClass, self).paste()
+
+    @staticmethod
+    def _utf16_len(text):
+        return len(text.encode('utf-16-le')) // 2
+
+    def has_line_selection(self):
+        return bool(self.textCursor().hasSelection())
+
+    def _apply_line_transform(self, transform_fn, whole_document=False):
+        doc = self.document()
+        cursor = self.textCursor()
+        original_pos = cursor.position()
+
+        edit_cursor = QTextCursor(doc)
+        if whole_document:
+            if self.multi_cursor_manager.has_manual_cursors():
+                self.multi_cursor_manager.clear()
+            edit_cursor.movePosition(QTextCursor.Start)
+            edit_cursor.movePosition(QTextCursor.End, QTextCursor.KeepAnchor)
+            block_start = 0
+        else:
+            if not cursor.hasSelection():
+                return False
+            start = cursor.selectionStart()
+            end = cursor.selectionEnd()
+            if end > start and end == doc.findBlock(end).position():
+                end -= 1
+            edit_cursor.setPosition(start)
+            edit_cursor.movePosition(QTextCursor.StartOfBlock)
+            block_start = edit_cursor.position()
+            edit_cursor.setPosition(end, QTextCursor.KeepAnchor)
+            edit_cursor.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+
+        text = edit_cursor.selection().toPlainText()
+        new_lines = transform_fn(text.split('\n'))
+        if not new_lines and not whole_document:
+            end_block = doc.findBlock(edit_cursor.selectionEnd())
+            if end_block.next().isValid():
+                edit_cursor.movePosition(QTextCursor.Right, QTextCursor.KeepAnchor)
+            elif block_start > 0:
+                new_end = edit_cursor.selectionEnd()
+                edit_cursor.setPosition(block_start - 1)
+                edit_cursor.setPosition(new_end, QTextCursor.KeepAnchor)
+                block_start = block_start - 1
+            edit_cursor.beginEditBlock()
+            edit_cursor.removeSelectedText()
+            edit_cursor.endEditBlock()
+            edit_cursor.setPosition(min(block_start, max(0, doc.characterCount() - 1)))
+            self.setTextCursor(edit_cursor)
+            self._cancel_pending_autocomplete()
+            self.update()
+            return True
+
+        new_text = '\n'.join(new_lines)
+        if new_text == text:
+            return False
+
+        edit_cursor.beginEditBlock()
+        edit_cursor.insertText(new_text)
+        end_after_insert = edit_cursor.position()
+        edit_cursor.endEditBlock()
+
+        if whole_document:
+            max_pos = max(0, doc.characterCount() - 1)
+            restore_cursor = QTextCursor(doc)
+            restore_cursor.setPosition(min(original_pos, max_pos))
+            self.setTextCursor(restore_cursor)
+        else:
+            edit_cursor.setPosition(block_start)
+            edit_cursor.setPosition(end_after_insert, QTextCursor.KeepAnchor)
+            self.setTextCursor(edit_cursor)
+
+        self._cancel_pending_autocomplete()
+        self.update()
+        return True
+
+    def sort_lines(
+        self,
+        reverse=False,
+        case_sensitive=False,
+        natural=False,
+        by_length=False,
+        whole_document=False,
+    ):
+        return self._apply_line_transform(
+            lambda lines: line_operations.sort_lines(
+                lines,
+                reverse=reverse,
+                case_sensitive=case_sensitive,
+                natural=natural,
+                by_length=by_length,
+            ),
+            whole_document=whole_document,
+        )
+
+    def reverse_lines(self, whole_document=False):
+        return self._apply_line_transform(
+            line_operations.reverse_lines,
+            whole_document=whole_document,
+        )
+
+    def remove_duplicate_lines(self, whole_document=False):
+        return self._apply_line_transform(
+            line_operations.remove_duplicate_lines,
+            whole_document=whole_document,
+        )
+
+    def remove_empty_lines(self, whole_document=False):
+        return self._apply_line_transform(
+            line_operations.remove_empty_lines,
+            whole_document=whole_document,
+        )
+
+    def collapse_blank_lines(self, whole_document=False):
+        return self._apply_line_transform(
+            line_operations.collapse_blank_lines,
+            whole_document=whole_document,
+        )
+
+    def align_lines(self, separator, whole_document=False):
+        return self._apply_line_transform(
+            lambda lines: line_operations.align_lines(lines, separator),
+            whole_document=whole_document,
+        )
+
+    def join_lines(self):
+        doc = self.document()
+        if self.multi_cursor_manager.has_manual_cursors():
+            raw_groups = self._multi_cursor_line_groups()
+            if not raw_groups:
+                return False
+            expanded = []
+            last_line = doc.blockCount() - 1
+            for start_line, end_line in raw_groups:
+                if start_line == end_line and start_line < last_line:
+                    end_line = start_line + 1
+                if expanded and start_line <= expanded[-1][1]:
+                    expanded[-1] = (expanded[-1][0], max(expanded[-1][1], end_line))
+                else:
+                    expanded.append((start_line, end_line))
+
+            edit_cursor = QTextCursor(doc)
+            edit_cursor.beginEditBlock()
+            new_cursors = []
+            try:
+                for start_line, end_line in reversed(expanded):
+                    if start_line == end_line:
+                        continue
+                    start_block = doc.findBlockByNumber(start_line)
+                    end_block = doc.findBlockByNumber(end_line)
+                    if not start_block.isValid() or not end_block.isValid():
+                        continue
+                    join_col = self._utf16_len(start_block.text().rstrip())
+                    range_cursor = QTextCursor(doc)
+                    range_cursor.setPosition(start_block.position())
+                    range_cursor.setPosition(end_block.position(), QTextCursor.KeepAnchor)
+                    range_cursor.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+                    joined = line_operations.join_lines(
+                        range_cursor.selection().toPlainText().split('\n')
+                    )
+                    range_cursor.insertText(joined)
+                    pos_cursor = QTextCursor(doc)
+                    pos_cursor.setPosition(
+                        start_block.position() + min(join_col, self._utf16_len(joined))
+                    )
+                    new_cursors.append(pos_cursor)
+            finally:
+                edit_cursor.endEditBlock()
+            if new_cursors:
+                self.multi_cursor_manager.multi_cursors = list(reversed(new_cursors))
+                self.multi_cursor_manager.deduplicate_and_sort_cursors()
+                self._finish_multi_cursor_edit()
+            return bool(new_cursors)
+
+        cursor = self.textCursor()
+        if cursor.hasSelection():
+            start_block = doc.findBlock(cursor.selectionStart()).blockNumber()
+            end = cursor.selectionEnd()
+            if end > cursor.selectionStart() and end == doc.findBlock(end).position():
+                end -= 1
+            end_block = doc.findBlock(end).blockNumber()
+            if end_block > start_block:
+                return self._apply_line_transform(
+                    lambda lines: [line_operations.join_lines(lines)],
+                    whole_document=False,
+                )
+
+        block = cursor.block()
+        next_block = block.next()
+        if not next_block.isValid():
+            return False
+
+        join_col = self._utf16_len(block.text().rstrip())
+        joined = line_operations.join_lines([block.text(), next_block.text()])
+        edit_cursor = QTextCursor(doc)
+        edit_cursor.setPosition(block.position())
+        edit_cursor.setPosition(next_block.position(), QTextCursor.KeepAnchor)
+        edit_cursor.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+        edit_cursor.beginEditBlock()
+        edit_cursor.insertText(joined)
+        edit_cursor.endEditBlock()
+
+        edit_cursor.setPosition(block.position() + min(join_col, self._utf16_len(joined)))
+        self.setTextCursor(edit_cursor)
+        self._cancel_pending_autocomplete()
+        self.update()
+        return True
+
+    def _insert_blank_line_above_block(self, doc, block):
+        block_text = block.text()
+        indent = block_text[:len(block_text) - len(block_text.lstrip(' \t'))]
+        block_pos = block.position()
+        saved_state = self._capture_block_state(block)
+
+        edit_cursor = QTextCursor(doc)
+        edit_cursor.setPosition(block_pos)
+        edit_cursor.insertText(indent + '\n')
+
+        new_blank_block = doc.findBlock(block_pos)
+        new_blank_block.setUserData(None)
+        shifted_block = new_blank_block.next()
+        if shifted_block.isValid():
+            self._restore_block_states(shifted_block.blockNumber(), [saved_state])
+        return block_pos + self._utf16_len(indent)
+
+    def insert_line_above(self):
+        doc = self.document()
+        if self.multi_cursor_manager.has_manual_cursors():
+            line_numbers = sorted(
+                {doc.findBlock(c.position()).blockNumber() for c in self.multi_cursor_manager.multi_cursors}
+            )
+            edit_cursor = QTextCursor(doc)
+            edit_cursor.beginEditBlock()
+            new_positions = []
+            try:
+                for line_num in reversed(line_numbers):
+                    block = doc.findBlockByNumber(line_num)
+                    if block.isValid():
+                        new_positions.append(self._insert_blank_line_above_block(doc, block))
+            finally:
+                edit_cursor.endEditBlock()
+            new_cursors = []
+            for idx, pos in enumerate(reversed(new_positions)):
+                c = QTextCursor(doc)
+                c.setPosition(pos)
+                new_cursors.append(c)
+            if new_cursors:
+                self.multi_cursor_manager.multi_cursors = new_cursors
+                self.multi_cursor_manager.deduplicate_and_sort_cursors()
+                self._finish_multi_cursor_edit()
+            return
+
+        block = self.textCursor().block()
+        edit_cursor = QTextCursor(doc)
+        edit_cursor.beginEditBlock()
+        target_pos = self._insert_blank_line_above_block(doc, block)
+        edit_cursor.endEditBlock()
+
+        edit_cursor.setPosition(target_pos)
+        self.setTextCursor(edit_cursor)
+        self._cancel_pending_autocomplete()
+        self.update()
+
+    def insert_line_below(self):
+        doc = self.document()
+        if self.multi_cursor_manager.has_manual_cursors():
+            line_numbers = sorted(
+                {doc.findBlock(c.position()).blockNumber() for c in self.multi_cursor_manager.multi_cursors}
+            )
+            edit_cursor = QTextCursor(doc)
+            edit_cursor.beginEditBlock()
+            new_positions = []
+            try:
+                for line_num in reversed(line_numbers):
+                    block = doc.findBlockByNumber(line_num)
+                    if not block.isValid():
+                        continue
+                    block_text = block.text()
+                    indent = block_text[:len(block_text) - len(block_text.lstrip(' \t'))]
+                    c = QTextCursor(doc)
+                    c.setPosition(block.position())
+                    c.movePosition(QTextCursor.EndOfBlock)
+                    c.insertText('\n' + indent)
+                    new_positions.append(c.position())
+            finally:
+                edit_cursor.endEditBlock()
+            new_cursors = []
+            for pos in reversed(new_positions):
+                c = QTextCursor(doc)
+                c.setPosition(pos)
+                new_cursors.append(c)
+            if new_cursors:
+                self.multi_cursor_manager.multi_cursors = new_cursors
+                self.multi_cursor_manager.deduplicate_and_sort_cursors()
+                self._finish_multi_cursor_edit()
+            return
+
+        block = self.textCursor().block()
+        block_text = block.text()
+        indent = block_text[:len(block_text) - len(block_text.lstrip(' \t'))]
+
+        edit_cursor = QTextCursor(doc)
+        edit_cursor.setPosition(block.position())
+        edit_cursor.movePosition(QTextCursor.EndOfBlock)
+        edit_cursor.beginEditBlock()
+        edit_cursor.insertText('\n' + indent)
+        edit_cursor.endEditBlock()
+
+        self.setTextCursor(edit_cursor)
+        self._cancel_pending_autocomplete()
+        self.update()
+
+    def transform_case(self, mode):
+        if self.multi_cursor_manager.has_manual_cursors():
+            if self._replace_multi_cursor_selections(
+                lambda text: line_operations.transform_case(text, mode)
+            ):
+                return
+            doc = self.document()
+            cursors = list(self.multi_cursor_manager.multi_cursors)
+            edit_cursor = QTextCursor(doc)
+            edit_cursor.beginEditBlock()
+            updated = []
+            try:
+                for mc in reversed(cursors):
+                    work = QTextCursor(mc)
+                    if not work.hasSelection():
+                        orig_pos = work.position()
+                        work.select(QTextCursor.WordUnderCursor)
+                        word_start = work.selectionStart()
+                        rel_offset = max(0, orig_pos - word_start)
+                        text = work.selection().toPlainText()
+                        transformed = line_operations.transform_case(text, mode)
+                        if text and transformed != text:
+                            work.insertText(transformed)
+                        res = QTextCursor(doc)
+                        res.setPosition(word_start + min(rel_offset, self._utf16_len(transformed)))
+                        updated.append(res)
+                    else:
+                        start = work.selectionStart()
+                        text = work.selection().toPlainText()
+                        transformed = line_operations.transform_case(text, mode)
+                        if transformed != text:
+                            work.insertText(transformed)
+                        end_after = work.position()
+                        res = QTextCursor(doc)
+                        res.setPosition(start)
+                        res.setPosition(end_after, QTextCursor.KeepAnchor)
+                        updated.append(res)
+            finally:
+                edit_cursor.endEditBlock()
+            if updated:
+                self.multi_cursor_manager.multi_cursors = list(reversed(updated))
+                self.multi_cursor_manager.deduplicate_and_sort_cursors()
+                self._finish_multi_cursor_edit()
+            return
+
+        cursor = self.textCursor()
+        if cursor.hasSelection():
+            selected = cursor.selection().toPlainText()
+            transformed = line_operations.transform_case(selected, mode)
+            if transformed == selected:
+                return
+            start = cursor.selectionStart()
+            cursor.beginEditBlock()
+            cursor.insertText(transformed)
+            end_after = cursor.position()
+            cursor.endEditBlock()
+            cursor.setPosition(start)
+            cursor.setPosition(end_after, QTextCursor.KeepAnchor)
+            self.setTextCursor(cursor)
+            self._cancel_pending_autocomplete()
+            self.update()
+            return
+
+        original_pos = cursor.position()
+        word_cursor = QTextCursor(cursor)
+        word_cursor.select(QTextCursor.WordUnderCursor)
+        word_text = word_cursor.selection().toPlainText()
+        if not word_text:
+            return
+        transformed = line_operations.transform_case(word_text, mode)
+        if transformed == word_text:
+            return
+        word_start = word_cursor.selectionStart()
+        rel_offset = max(0, original_pos - word_start)
+        word_cursor.beginEditBlock()
+        word_cursor.insertText(transformed)
+        word_cursor.endEditBlock()
+
+        restore_cursor = QTextCursor(self.document())
+        restore_cursor.setPosition(word_start + min(rel_offset, self._utf16_len(transformed)))
+        self.setTextCursor(restore_cursor)
+        self._cancel_pending_autocomplete()
+        self.update()
+
+    def _indent_or_unindent_multi_cursor(self, indent):
+        doc = self.document()
+        states = self._capture_multi_cursor_states()
+        line_numbers = self._multi_cursor_line_numbers()
+        deltas = {}
+        edit_cursor = QTextCursor(doc)
+        edit_cursor.beginEditBlock()
+        try:
+            for line_num in reversed(line_numbers):
+                block = doc.findBlockByNumber(line_num)
+                if not block.isValid():
+                    continue
+                old_text = block.text()
+                new_text = self.addTabs(old_text) if indent else self.removeTabs(old_text)
+                if new_text == old_text:
+                    continue
+                c = QTextCursor(block)
+                c.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+                c.insertText(new_text)
+                deltas[line_num] = self._utf16_len(new_text) - self._utf16_len(old_text)
+        finally:
+            edit_cursor.endEditBlock()
+
+        def _transform(line, col):
+            delta = deltas.get(line, 0)
+            return line, max(0, col + delta)
+
+        self._restore_multi_cursor_states(states, _transform)
+        self._cancel_pending_autocomplete()
+
+    def indent_lines(self):
+        if self.multi_cursor_manager.has_manual_cursors():
+            self._indent_or_unindent_multi_cursor(True)
+            return
+        cursor = self.textCursor()
+        if cursor.hasSelection():
+            self.moveSelected(True)
+            return
+
+        block = cursor.block()
+        column = cursor.positionInBlock()
+        indent_str = ' ' * indentLen
+        edit_cursor = QTextCursor(block)
+        edit_cursor.beginEditBlock()
+        edit_cursor.insertText(indent_str)
+        edit_cursor.endEditBlock()
+
+        edit_cursor.setPosition(block.position() + column + indentLen)
+        self.setTextCursor(edit_cursor)
+        self._cancel_pending_autocomplete()
+        self.update()
+
+    def unindent_lines(self):
+        if self.multi_cursor_manager.has_manual_cursors():
+            self._indent_or_unindent_multi_cursor(False)
+            return
+        if self.textCursor().hasSelection():
+            self.moveSelected(False)
+            return
+        self._outdent_current_line()
