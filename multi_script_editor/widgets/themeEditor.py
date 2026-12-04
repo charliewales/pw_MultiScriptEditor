@@ -34,6 +34,7 @@ from multi_script_editor.vendor.Qt.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from multi_script_editor.widgets.message_box_utils import enable_message_box_keyboard_navigation
 from multi_script_editor.widgets.tabWidget import tabWidgetClass
 
 from .pythonSyntax import design
@@ -1024,6 +1025,7 @@ class themeEditorClass(QDialog):
             save_btn = msg_box.addButton("Save", QMessageBox.AcceptRole)
             discard_btn = msg_box.addButton("Discard", QMessageBox.DestructiveRole)
             msg_box.addButton("Cancel", QMessageBox.RejectRole)
+            enable_message_box_keyboard_navigation(msg_box, default_button=save_btn)
             msg_box.exec_()
 
             if msg_box.clickedButton() == save_btn:
@@ -1060,6 +1062,7 @@ class themeEditorClass(QDialog):
         button = yes_button if default_button == QMessageBox.Yes else no_button
         msg_box.setDefaultButton(button)
         button.setFocus()
+        enable_message_box_keyboard_navigation(msg_box, default_button=button)
         msg_box.exec_()
         return msg_box.clickedButton() == yes_button
 

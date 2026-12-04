@@ -40,6 +40,7 @@ from multi_script_editor.icons import icons
 from multi_script_editor.widgets import inputWidget, numBarWidget
 from multi_script_editor.widgets.breadcrumbsWidget import BreadcrumbBar
 from multi_script_editor.widgets.git_dialogs import GitCommitDialog, GitHistoryDialog
+from multi_script_editor.widgets.message_box_utils import enable_message_box_keyboard_navigation
 from multi_script_editor.widgets.pythonSyntax import design
 
 
@@ -332,6 +333,9 @@ class tabWidgetClass(QTabWidget):
         self.tabBarClicked.connect(self._schedule_editor_focus_after_tab_click)
         self.tabBarDoubleClicked.connect(self.on_tab_bar_double_clicked)
         self._app_event_filter_installed = False
+        self._pending_close_tab_timer = QTimer(self)
+        self._pending_close_tab_timer.setSingleShot(True)
+        self._pending_close_tab_timer.timeout.connect(self._run_deferred_close_current_tab)
         if parent is None or not getattr(parent, '_startup_in_progress', False):
             self._install_app_event_filter()
 
@@ -356,6 +360,7 @@ class tabWidgetClass(QTabWidget):
         super(tabWidgetClass, self).showEvent(event)
 
     def closeEvent(self, event):
+        self._pending_close_tab_timer.stop()
         self._remove_app_event_filter()
         super(tabWidgetClass, self).closeEvent(event)
 
@@ -418,7 +423,14 @@ class tabWidgetClass(QTabWidget):
             if event.type() == QEvent.ShortcutOverride:
                 event.accept()
                 return True
-            self.close_current_tab()
+            if event.isAutoRepeat():
+                event.accept()
+                return True
+            if self._ctrl_pressed:
+                self._ctrl_pressed = False
+                self.show_tab_numbers(False)
+            if not self._pending_close_tab_timer.isActive():
+                self._pending_close_tab_timer.start(0)
             event.accept()
             return True
 
@@ -741,6 +753,14 @@ class tabWidgetClass(QTabWidget):
                         lint_timer.start(0)
                     elif hasattr(edit, 'runLinter'):
                         edit.runLinter()
+
+    def _run_deferred_close_current_tab(self):
+        root = self._editor_root_widget()
+        if not self.isVisible() or not root.isVisible():
+            return
+        if QApplication.activeModalWidget() is not None:
+            return
+        self.close_current_tab()
 
     def close_current_tab(self):
         index = self.currentIndex()
@@ -1151,6 +1171,10 @@ class tabWidgetClass(QTabWidget):
             msg_box.button(QMessageBox.No).setFocus()
             fallback_font = getattr(self.p, 'current_outline_font', self.font())
             self._apply_parent_theme_font(msg_box, fallback_font)
+            enable_message_box_keyboard_navigation(
+                msg_box,
+                default_button=msg_box.button(QMessageBox.No),
+            )
             reply = msg_box.exec_()
 
         if reply == QMessageBox.Yes:
@@ -1314,6 +1338,10 @@ class tabWidgetClass(QTabWidget):
         msg_box.setDefaultButton(QMessageBox.No)
         msg_box.button(QMessageBox.No).setFocus()
         self._apply_parent_theme_font(msg_box)
+        enable_message_box_keyboard_navigation(
+            msg_box,
+            default_button=msg_box.button(QMessageBox.No),
+        )
 
         reply = msg_box.exec_()
 
@@ -2234,6 +2262,7 @@ class tabWidgetClass(QTabWidget):
         msg_box.setDefaultButton(button)
         button.setFocus()
         self._apply_parent_theme_font(msg_box)
+        enable_message_box_keyboard_navigation(msg_box, default_button=button)
         msg_box.exec_()
         return msg_box.clickedButton() == yes_button
 

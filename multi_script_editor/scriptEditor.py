@@ -78,6 +78,7 @@ from multi_script_editor.widgets.commandPaletteWidget import (
 from multi_script_editor.widgets.diff_dialog import CompareWidget
 from multi_script_editor.widgets.gitPopupWidget import GitPopupWidget
 from multi_script_editor.widgets.main_window_builder import ScriptEditorUIBuilder
+from multi_script_editor.widgets.message_box_utils import enable_message_box_keyboard_navigation
 from multi_script_editor.widgets.pythonSyntax import design
 from multi_script_editor.core.git_manager import GitManager
 from multi_script_editor.core.language_registry import (
@@ -922,6 +923,10 @@ class scriptEditorClass(QMainWindow):
                     msg_box.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
                     msg_box.setDefaultButton(QMessageBox.Cancel)
                     self._apply_dialog_font(msg_box, self.menubar.font())
+                    enable_message_box_keyboard_navigation(
+                        msg_box,
+                        default_button=msg_box.button(QMessageBox.Cancel),
+                    )
                     reply = msg_box.exec() if hasattr(msg_box, 'exec') else msg_box.exec_()
                     if reply != QMessageBox.Ok:
                         return
@@ -1156,6 +1161,10 @@ class scriptEditorClass(QMainWindow):
                         msg_box.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
                         msg_box.setDefaultButton(QMessageBox.Ok)
                         self._apply_dialog_font(msg_box, self.menubar.font())
+                        enable_message_box_keyboard_navigation(
+                            msg_box,
+                            default_button=msg_box.button(QMessageBox.Ok),
+                        )
                         reply = msg_box.exec() if hasattr(msg_box, 'exec') else msg_box.exec_()
                         if reply != QMessageBox.Ok:
                             return
@@ -1196,6 +1205,10 @@ class scriptEditorClass(QMainWindow):
                                 warn_box.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
                                 warn_box.setDefaultButton(QMessageBox.Cancel)
                                 self._apply_dialog_font(warn_box, self.menubar.font())
+                                enable_message_box_keyboard_navigation(
+                                    warn_box,
+                                    default_button=warn_box.button(QMessageBox.Cancel),
+                                )
                                 reply = warn_box.exec() if hasattr(warn_box, 'exec') else warn_box.exec_()
                                 if reply != QMessageBox.Ok:
                                     return
@@ -1240,6 +1253,10 @@ class scriptEditorClass(QMainWindow):
                             warn_box.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
                             warn_box.setDefaultButton(QMessageBox.Cancel)
                             self._apply_dialog_font(warn_box, self.menubar.font())
+                            enable_message_box_keyboard_navigation(
+                                warn_box,
+                                default_button=warn_box.button(QMessageBox.Cancel),
+                            )
                             reply = warn_box.exec() if hasattr(warn_box, 'exec') else warn_box.exec_()
                             if reply != QMessageBox.Ok:
                                 return
@@ -1888,10 +1905,12 @@ class scriptEditorClass(QMainWindow):
         msg_box.setIcon(QMessageBox.Question)
         msg_box.setStandardButtons(buttons)
         if isinstance(defaultButton, QPushButton):
+            target_btn = defaultButton
             msg_box.setDefaultButton(defaultButton)
             defaultButton.setFocus()
         else:
             btn = msg_box.button(defaultButton)
+            target_btn = btn
             if btn:
                 msg_box.setDefaultButton(btn)
                 btn.setFocus()
@@ -1899,6 +1918,7 @@ class scriptEditorClass(QMainWindow):
                 msg_box.setDefaultButton(defaultButton)
 
         self._apply_dialog_font(msg_box)
+        enable_message_box_keyboard_navigation(msg_box, default_button=target_btn)
 
         if hasattr(msg_box, "exec"):
             return msg_box.exec()

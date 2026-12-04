@@ -21,6 +21,7 @@ from multi_script_editor.vendor.Qt.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from multi_script_editor.widgets.message_box_utils import enable_message_box_keyboard_navigation
 
 
 class shortcutsClass(QDialog):
@@ -526,6 +527,7 @@ class shortcutsClass(QDialog):
         reassign_button = message.addButton('Reassign', QMessageBox.AcceptRole)
         message.addButton('Cancel', QMessageBox.RejectRole)
         self._apply_parent_theme(message)
+        enable_message_box_keyboard_navigation(message, default_button=reassign_button)
         self._exec(message)
         return message.clickedButton() is reassign_button
 
@@ -635,6 +637,7 @@ class shortcutsClass(QDialog):
         yes_button = message.addButton(QMessageBox.Yes)
         message.addButton(QMessageBox.Cancel)
         self._apply_parent_theme(message)
+        enable_message_box_keyboard_navigation(message, default_button=yes_button)
         self._exec(message)
         return message.clickedButton() is yes_button
 

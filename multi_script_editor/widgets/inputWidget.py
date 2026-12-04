@@ -27,6 +27,7 @@ from multi_script_editor.widgets import completeWidget
 from multi_script_editor.widgets.bookmarkWidget import BookmarkWidget
 from multi_script_editor.widgets.clipboardWidget import ClipboardManager, ClipboardWidget
 from multi_script_editor.widgets.markdown_preview import MarkdownPreviewEdit
+from multi_script_editor.widgets.message_box_utils import enable_message_box_keyboard_navigation
 from multi_script_editor.widgets.pythonSyntax import design, extraSyntaxes, syntaxHighLighter
 
 addEndBracket = True
@@ -1042,6 +1043,10 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             for btn in msg_box.buttons():
                 btn.setFont(self.p.theme_font)
 
+        enable_message_box_keyboard_navigation(
+            msg_box,
+            default_button=msg_box.button(QMessageBox.No),
+        )
         reply = msg_box.exec_()
         if reply != QMessageBox.Yes:
             return

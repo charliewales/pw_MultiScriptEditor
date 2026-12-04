@@ -31,6 +31,7 @@ from multi_script_editor.vendor.Qt.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from multi_script_editor.widgets.message_box_utils import enable_message_box_keyboard_navigation
 
 DIRECTORY_COLOR = "#e5c07b"
 
@@ -1189,6 +1190,7 @@ class ExplorerWidget(QWidget):
         else:
             msg_box.setDefaultButton(default_button)
         self._apply_dialog_font(msg_box)
+        enable_message_box_keyboard_navigation(msg_box, default_button=button)
         return self._exec_dialog(msg_box)
 
     def _show_warning_dialog(self, title, text):
@@ -1197,6 +1199,7 @@ class ExplorerWidget(QWidget):
         msg_box.setText(text)
         msg_box.setIcon(QMessageBox.Warning)
         self._apply_dialog_font(msg_box)
+        enable_message_box_keyboard_navigation(msg_box, default_button=button)
         return self._exec_dialog(msg_box)
 
     def _create_new_file(self, target_dir):

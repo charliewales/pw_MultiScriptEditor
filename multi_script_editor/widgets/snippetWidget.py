@@ -1,5 +1,6 @@
 from multi_script_editor.vendor.Qt.QtCore import Qt, Signal
 from multi_script_editor.vendor.Qt.QtWidgets import QListWidgetItem, QMessageBox
+from multi_script_editor.widgets.message_box_utils import enable_message_box_keyboard_navigation
 from multi_script_editor.widgets.searchPopupWidget import (
     SearchPopupWidget,
     resize_popup_for_text,
@@ -70,6 +71,10 @@ class SnippetWidget(SearchPopupWidget):
                     msg_box.setDefaultButton(QMessageBox.No)
                     msg_box.button(QMessageBox.No).setFocus()
                     self._apply_dialog_font(msg_box)
+                    enable_message_box_keyboard_navigation(
+                        msg_box,
+                        default_button=msg_box.button(QMessageBox.No),
+                    )
                     reply = msg_box.exec_()
                     if reply == QMessageBox.No:
                         return
