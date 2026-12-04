@@ -18,6 +18,7 @@ from multi_script_editor.vendor.Qt.QtWidgets import (
     QMessageBox,
     QVBoxLayout,
 )
+from multi_script_editor.widgets.explorerWidget import ExplorerWidget
 from multi_script_editor.widgets.message_box_utils import (
     enable_message_box_keyboard_navigation,
 )
@@ -285,6 +286,27 @@ class MessageBoxNavigationTests(unittest.TestCase):
             tabs.deleteLater()
             self.app.processEvents()
 
+    def test_explorer_show_warning_dialog_enables_keyboard_navigation(self):
+        explorer = ExplorerWidget()
+        try:
+            captured = {}
+
+            def fake_exec(msg_box):
+                captured['msg_box'] = msg_box
+                return QMessageBox.Ok
+
+            with patch.object(explorer, '_exec_dialog', side_effect=fake_exec):
+                result = explorer._show_warning_dialog('Error', 'Boom')
+
+            self.assertEqual(result, QMessageBox.Ok)
+            msg_box = captured['msg_box']
+            self.assertEqual(msg_box.defaultButton(), msg_box.button(QMessageBox.Ok))
+            self.assertIsNotNone(getattr(msg_box, '_keyboard_nav_filter', None))
+        finally:
+            explorer.close()
+            explorer.deleteLater()
+            self.app.processEvents()
+
     def test_ctrl_w_close_and_delete_later_does_not_open_dialog_or_crash(self):
         tabs = tabWidgetClass(parent=None)
         tabs.addNewTab()
@@ -333,6 +355,27 @@ class MessageBoxNavigationTests(unittest.TestCase):
         finally:
             tabs.close()
             tabs.deleteLater()
+            self.app.processEvents()
+
+    def test_explorer_show_warning_dialog_enables_keyboard_navigation(self):
+        explorer = ExplorerWidget()
+        try:
+            captured = {}
+
+            def fake_exec(msg_box):
+                captured['msg_box'] = msg_box
+                return QMessageBox.Ok
+
+            with patch.object(explorer, '_exec_dialog', side_effect=fake_exec):
+                result = explorer._show_warning_dialog('Error', 'Boom')
+
+            self.assertEqual(result, QMessageBox.Ok)
+            msg_box = captured['msg_box']
+            self.assertEqual(msg_box.defaultButton(), msg_box.button(QMessageBox.Ok))
+            self.assertIsNotNone(getattr(msg_box, '_keyboard_nav_filter', None))
+        finally:
+            explorer.close()
+            explorer.deleteLater()
             self.app.processEvents()
 
 

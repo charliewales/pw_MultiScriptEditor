@@ -1198,8 +1198,13 @@ class ExplorerWidget(QWidget):
         msg_box.setWindowTitle(title)
         msg_box.setText(text)
         msg_box.setIcon(QMessageBox.Warning)
+        msg_box.setStandardButtons(QMessageBox.Ok)
+        ok_button = msg_box.button(QMessageBox.Ok)
+        if ok_button:
+            msg_box.setDefaultButton(ok_button)
+            ok_button.setFocus()
         self._apply_dialog_font(msg_box)
-        enable_message_box_keyboard_navigation(msg_box, default_button=button)
+        enable_message_box_keyboard_navigation(msg_box, default_button=ok_button)
         return self._exec_dialog(msg_box)
 
     def _create_new_file(self, target_dir):
