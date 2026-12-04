@@ -747,7 +747,7 @@ class FileBrowserTree(ExplorerTreeView):
             if delete_path:
                 delete_action = QAction("Delete", menu)
                 delete_action.setStatusTip(
-                    "Move this file or folder to trash"
+                    "Permanently delete this file or folder"
                 )
                 delete_action.setIcon(
                     QIcon(icons.get("delete_file", ""))
@@ -1207,11 +1207,31 @@ class ExplorerWidget(QWidget):
         enable_message_box_keyboard_navigation(msg_box, default_button=ok_button)
         return self._exec_dialog(msg_box)
 
+    def _find_tab_widget(self):
+        editor = getattr(self, '_editor', None) or getattr(self, 'editor', None)
+        if editor and hasattr(editor, 'tab'):
+            return editor.tab
+        parent = self.parentWidget() if hasattr(self, 'parentWidget') else None
+        while parent is not None:
+            if hasattr(parent, 'tab'):
+                return parent.tab
+            parent = parent.parentWidget()
+        return None
+
     def _create_new_file(self, target_dir):
         filename, ok = self._get_input_text("New File", "Enter file name:")
         if ok and filename.strip():
-            filepath = os.path.join(target_dir, filename.strip())
-            if not os.path.exists(filepath):
+            name = filename.strip()
+            if (
+                name in ('.', '..')
+                or '/' in name
+                or '\\' in name
+                or os.path.basename(name) != name
+            ):
+                self._show_warning_dialog("Error", "Invalid file name: path separators are not allowed.")
+                return
+            filepath = os.path.join(target_dir, name)
+            if not os.path.lexists(filepath):
                 try:
                     with open(filepath, "w", encoding="utf-8") as f:
                         f.write("")
@@ -1235,9 +1255,49 @@ class ExplorerWidget(QWidget):
         old_name = os.path.basename(old_path)
         new_name, ok = self._get_input_text("Rename", "Enter new name:", text=old_name)
         if ok and new_name.strip() and new_name.strip() != old_name:
-            new_path = os.path.join(os.path.dirname(old_path), new_name.strip())
+            cleaned = new_name.strip()
+            if (
+                cleaned in ('.', '..')
+                or '/' in cleaned
+                or '\\' in cleaned
+                or os.path.basename(cleaned) != cleaned
+            ):
+                self._show_warning_dialog("Error", "Invalid name: path separators are not allowed.")
+                return
+            new_path = os.path.join(os.path.dirname(old_path), cleaned)
+            if (
+                os.path.normcase(os.path.abspath(old_path))
+                != os.path.normcase(os.path.abspath(new_path))
+                and os.path.lexists(new_path)
+            ):
+                self._show_warning_dialog("Error", f"Target already exists: {new_path}")
+                return
             try:
+                norm_old = os.path.normcase(os.path.abspath(old_path))
                 os.rename(old_path, new_path)
+                tab_widget = self._find_tab_widget()
+                if tab_widget:
+                    for i in range(tab_widget.count()):
+                        w = tab_widget.widget(i)
+                        fp = getattr(w, 'file_path', None)
+                        if not fp:
+                            continue
+                        norm_fp = os.path.normcase(os.path.abspath(fp))
+                        updated_fp = None
+                        if norm_fp == norm_old:
+                            updated_fp = new_path
+                        elif norm_fp.startswith(norm_old + os.sep):
+                            rel = os.path.relpath(fp, old_path)
+                            updated_fp = os.path.join(new_path, rel)
+                        if updated_fp:
+                            w.file_path = updated_fp
+                            if hasattr(w, 'edit') and w.edit:
+                                if hasattr(w.edit, 'needs_loading_file'):
+                                    w.edit.needs_loading_file = updated_fp
+                                if hasattr(w.edit, '_shared_state_path'):
+                                    w.edit._shared_state_path = updated_fp
+                            tab_widget.setTabText(i, os.path.basename(updated_fp))
+                            tab_widget.setTabToolTip(i, os.path.normpath(updated_fp))
                 self.refresh_tree()
             except Exception as e:
                 self._show_warning_dialog("Error", f"Failed to rename: {e}")

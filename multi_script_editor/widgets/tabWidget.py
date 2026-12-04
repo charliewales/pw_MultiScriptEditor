@@ -33,7 +33,11 @@ from multi_script_editor.vendor.Qt.QtWidgets import (
     QWidget,
     QFileDialog,
 )
-from multi_script_editor.core.file_utils import read_file_text
+from multi_script_editor.core.file_utils import (
+    read_file_text,
+    read_file_text_with_info,
+    write_file_text_atomic,
+)
 from multi_script_editor.core.git_manager import GitManager
 from multi_script_editor.core.diff_manager import DiffManager
 from multi_script_editor.icons import icons
@@ -665,7 +669,12 @@ class tabWidgetClass(QTabWidget):
                         getattr(edit, 'needs_loading_modified', False)
                     )
                     if file_path and os.path.exists(file_path) and not modified:
-                        text = read_file_text(file_path)
+                        text, used_replacement = read_file_text_with_info(file_path)
+                        container._encoding_lossy = used_replacement
+                        try:
+                            container._loaded_mtime = os.path.getmtime(file_path)
+                        except OSError:
+                            pass
                         if not text:
                             text = getattr(edit, 'needs_loading_text', "") or ""
                     else:
@@ -778,6 +787,8 @@ class tabWidgetClass(QTabWidget):
             if hasattr(widget.edit, 'needs_loading_modified'):
                 return bool(widget.edit.needs_loading_modified)
             return widget.edit.document().isModified()
+        if isinstance(getattr(widget.edit, 'needs_loading_text', None), str):
+            return bool(widget.edit.needs_loading_text.strip())
         return bool(self.getCurrentText(i).strip())
 
     def closeTab(self, i):
@@ -1180,16 +1191,7 @@ class tabWidgetClass(QTabWidget):
         if reply == QMessageBox.Yes:
             success, msg = GitManager.discard_changes(file_path)
             if success:
-                try:
-                    with open(file_path, 'r', encoding='utf-8', errors='replace') as f:
-                        text = f.read()
-                    w = self.widget(index)
-                    if hasattr(w, 'edit') and w.edit:
-                        w.edit.setText(text)
-                        w.edit.document().setModified(False)
-                except Exception:
-                    pass
-                self.reloadFile()
+                self.reloadFile(index, confirm=False)
                 self.update_tab_git_status(index)
                 if hasattr(self.p, 'updateStatusBarInfo'):
                     self.p.updateStatusBarInfo()
@@ -1364,7 +1366,7 @@ class tabWidgetClass(QTabWidget):
                 self._apply_parent_theme_font(err_box)
                 err_box.exec_()
 
-    def reloadFile(self, index=None):
+    def reloadFile(self, index=None, confirm=True):
         if index is None or isinstance(index, bool):
             index = self.currentIndex()
         if index < 0:
@@ -1375,6 +1377,16 @@ class tabWidgetClass(QTabWidget):
         edit = getattr(widget, 'edit', None)
         if not file_path or not edit or not os.path.exists(file_path):
             return
+
+        if confirm and (
+            edit.document().isModified()
+            or getattr(edit, 'needs_loading_modified', False)
+        ):
+            if not self.yes_no_question(
+                'Discard unsaved changes and reload file?\n' + os.path.basename(file_path),
+                QMessageBox.No,
+            ):
+                return
 
         cursor = edit.textCursor()
         line = getattr(
@@ -1393,7 +1405,21 @@ class tabWidgetClass(QTabWidget):
             edit.verticalScrollBar().value(),
         )
         scroll_h = edit.horizontalScrollBar().value()
-        text = read_file_text(file_path)
+        try:
+            text, used_replacement = read_file_text_with_info(file_path, raise_on_error=True)
+        except OSError as e:
+            err_msg = 'Error reloading file: %s (%s)' % (os.path.normpath(file_path), str(e))
+            if hasattr(self.p, 'out'):
+                self.p.out.showMessage(err_msg)
+            elif hasattr(self.p, 'showStatusMessage'):
+                self.p.showStatusMessage(err_msg)
+            return
+
+        widget._encoding_lossy = used_replacement
+        try:
+            widget._loaded_mtime = os.path.getmtime(file_path)
+        except OSError:
+            widget._loaded_mtime = None
 
         if hasattr(edit, 'addText'):
             edit.addText(text)
@@ -1491,8 +1517,7 @@ class tabWidgetClass(QTabWidget):
                 counter += 1
 
             try:
-                with open(new_path, 'w') as f:
-                    f.write(text or '')
+                write_file_text_atomic(new_path, text or '')
                 new_tab_name = os.path.basename(new_path)
                 self.addNewTab(new_tab_name, text, file_path=new_path, insert_index=target_index)
                 if hasattr(self.p, 'addRecentFile'):
@@ -1528,6 +1553,20 @@ class tabWidgetClass(QTabWidget):
                 if new_text and idx >= 0:
                     old_path = getattr(widget, 'file_path', None)
                     if old_path:
+                        if (
+                            new_text in ('.', '..')
+                            or '/' in new_text
+                            or '\\' in new_text
+                            or os.path.basename(new_text) != new_text
+                        ):
+                            err_msg = 'Invalid file name: path separators are not allowed.'
+                            if hasattr(self.p, 'out'):
+                                self.p.out.showMessage(err_msg)
+                            elif hasattr(self.p, 'showStatusMessage'):
+                                self.p.showStatusMessage(err_msg)
+                            edit.hide()
+                            edit.deleteLater()
+                            return
                         dir_name = os.path.dirname(old_path)
                         _, old_ext = os.path.splitext(os.path.basename(old_path))
                         new_base, new_ext = os.path.splitext(new_text)
@@ -1540,6 +1579,19 @@ class tabWidgetClass(QTabWidget):
                         norm_new_path = os.path.normpath(new_path)
 
                         if os.path.normpath(old_path) != norm_new_path:
+                            if (
+                                os.path.normcase(os.path.abspath(old_path))
+                                != os.path.normcase(os.path.abspath(new_path))
+                                and os.path.lexists(new_path)
+                            ):
+                                err_msg = 'Cannot rename: target file already exists: %s' % norm_new_path
+                                if hasattr(self.p, 'out'):
+                                    self.p.out.showMessage(err_msg)
+                                elif hasattr(self.p, 'showStatusMessage'):
+                                    self.p.showStatusMessage(err_msg)
+                                edit.hide()
+                                edit.deleteLater()
+                                return
                             if os.path.exists(old_path):
                                 try:
                                     os.rename(old_path, new_path)
@@ -1725,6 +1777,10 @@ class tabWidgetClass(QTabWidget):
             self._selected_close_button = btn
 
         if file_path:
+            try:
+                cont._loaded_mtime = os.path.getmtime(file_path)
+            except OSError:
+                cont._loaded_mtime = None
             self.setTabToolTip(new_index, os.path.normpath(file_path))
             self.update_tab_git_status(new_index, git_status)
         self.update_tab_output_indicator(new_index)
@@ -1769,6 +1825,21 @@ class tabWidgetClass(QTabWidget):
 
     def getTabText(self, i):
         edit = self.widget(i).edit
+        needs_loading_modified = bool(getattr(edit, 'needs_loading_modified', False))
+        needs_loading_file = getattr(edit, 'needs_loading_file', None)
+        needs_loading_text = getattr(edit, 'needs_loading_text', None)
+        if (
+            not needs_loading_modified
+            and isinstance(needs_loading_file, str)
+            and os.path.exists(needs_loading_file)
+        ):
+            return read_file_text(needs_loading_file)
+        if isinstance(needs_loading_text, str):
+            return needs_loading_text
+        if isinstance(needs_loading_file, str):
+            if os.path.exists(needs_loading_file):
+                return read_file_text(needs_loading_file)
+            return ''
         document_text = getattr(edit, '_document_text', None)
         if callable(document_text):
             return document_text()
@@ -2200,7 +2271,15 @@ class tabWidgetClass(QTabWidget):
 
     def replace(self, parts, case_sensitive=False):
         find, rep = parts
-        self.lastSearch = [find, 0, case_sensitive]
+        if not find:
+            return
+        if (
+            not hasattr(self, 'lastSearch')
+            or len(self.lastSearch) < 3
+            or self.lastSearch[0] != find
+            or self.lastSearch[2] != case_sensitive
+        ):
+            self.lastSearch = [find, 0, case_sensitive]
         self.lastSearch[1] = self.current().selectWord(find, self.lastSearch[1], rep, case_sensitive=case_sensitive)
         self.current().selectWord(find, self.lastSearch[1], case_sensitive=case_sensitive)
 

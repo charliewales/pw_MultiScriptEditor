@@ -388,6 +388,7 @@ class TabWidgetTests(unittest.TestCase):
             cursor.setPosition(block.position() + 2)
             container.edit.setTextCursor(cursor)
             container.edit.document().setModified(True)
+            tabs.yes_no_question = lambda *args, **kwargs: True
 
             tabs.reloadFile(0)
 

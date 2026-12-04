@@ -1,4 +1,5 @@
 import os
+import shutil
 from copy import deepcopy
 from uuid import uuid4
 
@@ -81,6 +82,11 @@ class SessionModel(object):
             try:
                 return read_json(path)
             except Exception:
+                if not self.read_only:
+                    try:
+                        shutil.copy2(path, path + '.corrupt')
+                    except OSError:
+                        pass
                 return fallback
         return fallback
 
@@ -182,7 +188,24 @@ class SessionModel(object):
         for tab in local:
             session_id = tab['session_id']
             if session_id not in base_by_id or tab != base_by_id[session_id]:
-                merged[session_id] = tab
+                remote_tab = merged.get(session_id)
+                base_tab = base_by_id.get(session_id)
+                if (
+                    remote_tab is not None
+                    and base_tab is not None
+                    and not base_tab.get('modified')
+                    and not base_tab.get('text')
+                    and (remote_tab.get('modified') or remote_tab.get('text'))
+                    and not tab.get('modified')
+                    and not tab.get('text')
+                ):
+                    merged_tab = dict(remote_tab)
+                    for meta_key in ('active', 'line', 'column', 'scroll_v', 'folds', 'bookmarks'):
+                        if meta_key in tab:
+                            merged_tab[meta_key] = tab[meta_key]
+                    merged[session_id] = merged_tab
+                else:
+                    merged[session_id] = tab
         ordered = [merged[tab['session_id']] for tab in local if tab['session_id'] in merged]
         ordered.extend(
             merged[tab['session_id']]
@@ -200,7 +223,8 @@ class SessionModel(object):
         if self.read_only:
             raise OSError('Session model is read-only')
         path = self.getBackupPath()
-        return self._write_json(path, data)
+        with locked_json(path):
+            return self._write_json(path, data)
 
     def readBackup(self):
         return self._read_json(self.getBackupPath())
@@ -212,11 +236,12 @@ class SessionModel(object):
         if self.read_only:
             raise OSError('Session model is read-only')
         path = self.getBackupPath()
-        if os.path.exists(path):
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+        with locked_json(path):
+            if os.path.exists(path):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
 
     # NAMED SESSIONS METHODS
     def getSessionsFolder(self):
@@ -238,14 +263,29 @@ class SessionModel(object):
             )
         return []
 
+    @staticmethod
+    def _validate_session_name(name):
+        cleaned = str(name or '').strip()
+        if (
+            not cleaned
+            or cleaned in ('.', '..')
+            or '/' in cleaned
+            or '\\' in cleaned
+            or os.path.basename(cleaned) != cleaned
+        ):
+            raise ValueError('Invalid session name.')
+        return cleaned
+
     def writeNamedSession(self, name, data):
         if self.read_only:
             raise OSError('Session model is read-only')
+        name = self._validate_session_name(name)
         folder = self.getSessionsFolder()
         path = os.path.join(folder, "{0}.json".format(name))
         return self._write_json(path, data)
 
     def readNamedSession(self, name):
+        name = self._validate_session_name(name)
         folder = self.getSessionsFolder()
         path = os.path.join(folder, "{0}.json".format(name))
         return self._read_json(path)
@@ -253,6 +293,7 @@ class SessionModel(object):
     def deleteNamedSession(self, name):
         if self.read_only:
             raise OSError('Session model is read-only')
+        name = self._validate_session_name(name)
         folder = self.getSessionsFolder()
         path = os.path.join(folder, "{0}.json".format(name))
         if os.path.exists(path):

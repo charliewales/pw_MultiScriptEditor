@@ -1,4 +1,5 @@
 import json
+from multi_script_editor.core.json_store import locked_json, write_json
 import os
 import re
 
@@ -98,14 +99,12 @@ class ShortcutProfilesModel:
         if not os.path.isdir(self.folder):
             os.makedirs(self.folder)
         path = self._profile_path(name)
-        temporary_path = path + '.tmp'
         data = {
             'name': name,
             'shortcuts': shortcuts,
         }
-        with open(temporary_path, 'w', encoding='utf-8') as stream:
-            json.dump(data, stream, indent=4, ensure_ascii=False)
-        os.replace(temporary_path, path)
+        with locked_json(path):
+            write_json(path, data)
 
     def delete_profile(self, name):
         path = self._profile_path(name)

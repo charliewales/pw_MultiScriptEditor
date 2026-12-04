@@ -22,7 +22,11 @@ from multi_script_editor import __version__, managers
 import multi_script_editor.vendor.Qt
 from multi_script_editor import vendor
 from multi_script_editor.core.execution_manager import ExecutionManager
-from multi_script_editor.core.file_utils import read_file_text, read_file_text_with_info
+from multi_script_editor.core.file_utils import (
+    read_file_text,
+    read_file_text_with_info,
+    write_file_text_atomic,
+)
 from multi_script_editor.core.json_store import read_json
 from multi_script_editor.core.outline_parser import OutlineParser
 from multi_script_editor.core.shortcut_model import ShortcutProfilesModel
@@ -1172,8 +1176,7 @@ class scriptEditorClass(QMainWindow):
                             parent_dir = os.path.dirname(target_path)
                             if parent_dir:
                                 os.makedirs(parent_dir, exist_ok=True)
-                            with open(target_path, 'w', encoding='utf-8') as handle:
-                                handle.write(current_file_text)
+                            write_file_text_atomic(target_path, current_file_text)
                             loaded_file_path = target_path
                             loaded_file_text = current_file_text
                             loaded_file_lossy = False
@@ -1213,8 +1216,7 @@ class scriptEditorClass(QMainWindow):
                                 if reply != QMessageBox.Ok:
                                     return
                             try:
-                                with open(target_path, 'w', encoding='utf-8') as handle:
-                                    handle.write(current_file_text)
+                                write_file_text_atomic(target_path, current_file_text)
                                 loaded_file_text = current_file_text
                                 loaded_file_lossy = False
                                 file_buffer_dirty = False
@@ -1261,8 +1263,7 @@ class scriptEditorClass(QMainWindow):
                             if reply != QMessageBox.Ok:
                                 return
                             try:
-                                with open(target_path, 'w', encoding='utf-8') as handle:
-                                    handle.write(current_file_text)
+                                write_file_text_atomic(target_path, current_file_text)
                                 loaded_file_path = target_path
                                 loaded_file_text = current_file_text
                                 loaded_file_lossy = False
@@ -1380,15 +1381,22 @@ class scriptEditorClass(QMainWindow):
 
             edit = getattr(widget, 'edit', None)
             if edit and hasattr(edit, 'needs_loading_file'):
+                if getattr(edit, 'needs_loading_modified', False) and file_path:
+                    unsaved_tabs.append((i, file_path))
                 continue
 
-            if file_path and os.path.exists(file_path):
-                text = self.tab.getTabText(i)
-                file_text = read_file_text(file_path)
-
-                if file_text is not None:
-                    if text.replace('\r\n', '\n') != file_text.replace('\r\n', '\n'):
+            if file_path:
+                is_dirty = bool(
+                    edit and (
+                        getattr(edit, 'needs_loading_modified', False)
+                        or edit.document().isModified()
+                    )
+                )
+                if not os.path.exists(file_path):
+                    if is_dirty:
                         unsaved_tabs.append((i, file_path))
+                elif is_dirty:
+                    unsaved_tabs.append((i, file_path))
 
         if unsaved_tabs:
             msg = "The following files have unsaved changes:\n\n"
@@ -1407,10 +1415,22 @@ class scriptEditorClass(QMainWindow):
                 for i, file_path in unsaved_tabs:
                     text = self.tab.getTabText(i)
                     try:
-                        with open(file_path, 'w') as f:
-                            f.write(text)
+                        write_file_text_atomic(file_path, text)
+                        w = self.tab.widget(i)
+                        if w is not None:
+                            w._loaded_mtime = os.path.getmtime(file_path)
+                            w._encoding_lossy = False
+                            if hasattr(w, 'edit') and w.edit:
+                                w.edit.document().setModified(False)
+                                if hasattr(w.edit, 'needs_loading_modified'):
+                                    w.edit.needs_loading_modified = False
+                                if hasattr(w.edit, 'needs_loading_text'):
+                                    w.edit.needs_loading_text = text
                     except Exception as e:
-                        self.out.showMessage('Error saving file: %s (%s)' % (file_path, str(e)))
+                        err_msg = 'Error saving file: %s (%s)' % (file_path, str(e))
+                        self.out.showMessage(err_msg)
+                        self.show_warning_msg('Save Error', err_msg)
+                        return False
                 return True
             elif res == QMessageBox.Discard:
                 return True
@@ -1449,12 +1469,22 @@ class scriptEditorClass(QMainWindow):
             return
         if not hasattr(self, '_presenter'):
             return
-        self._session_shutdown_saved = True
-
-        self.saveSession()
-        self.saveSettings()
-        if hasattr(self, '_presenter'):
-            self._presenter.remove_backup()
+        session_saved = False
+        try:
+            self.saveSession()
+            session_saved = True
+        except Exception as e:
+            if hasattr(self, 'out'):
+                self.out.showMessage('Error saving session on quit: %s' % str(e))
+        try:
+            self.saveSettings()
+        except Exception as e:
+            if hasattr(self, 'out'):
+                self.out.showMessage('Error saving settings on quit: %s' % str(e))
+        if session_saved:
+            self._session_shutdown_saved = True
+            if hasattr(self, '_presenter'):
+                self._presenter.remove_backup()
 
     def _schedule_session_autosave(self, *args):
         if getattr(self, '_isolated', False):
@@ -1925,6 +1955,20 @@ class scriptEditorClass(QMainWindow):
         else:
             return msg_box.exec_()
 
+    def show_warning_msg(self, title, text):
+        msg_box = QMessageBox(self)
+        msg_box.setWindowTitle(title)
+        msg_box.setText(text)
+        msg_box.setIcon(QMessageBox.Warning)
+        msg_box.setStandardButtons(QMessageBox.Ok)
+        ok_btn = msg_box.button(QMessageBox.Ok)
+        if ok_btn:
+            msg_box.setDefaultButton(ok_btn)
+            ok_btn.setFocus()
+        self._apply_dialog_font(msg_box)
+        enable_message_box_keyboard_navigation(msg_box, default_button=ok_btn)
+        return msg_box.exec_()
+
     def show_syntax_errors(self, errors):
         # Pass the errors to the active tab's input widget (for highlighting line numbers if needed)
         w = self.tab.currentWidget()
@@ -2327,9 +2371,22 @@ class scriptEditorClass(QMainWindow):
             self.out.showMessage('>>> Session saved: %s' % path.replace('\\', '/'))
 
     def closeAllTabsWithConfirm(self):
+        dirty_names = [
+            self.tab.tabText(i)
+            for i in range(self.tab.count())
+            if self.tab.tabNeedsSaving(i)
+        ]
+        if dirty_names:
+            listing = "\n".join("- %s" % name for name in dirty_names)
+            msg = (
+                "The following tabs have unsaved changes that will be lost:\n\n"
+                "%s\n\nAre you sure you want to close all tabs?" % listing
+            )
+        else:
+            msg = "Are you sure you want to close all tabs?"
         res = self.show_question_msg(
             "Close All Tabs",
-            "Are you sure you want to close all tabs?",
+            msg,
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -2750,10 +2807,6 @@ class scriptEditorClass(QMainWindow):
         if index < 0:
             return
         cont = self.tab.widget(index)
-        if self.trimAutoWhitespace_act.isChecked():
-            self.trimTrailingWhitespace()
-
-        text = self.tab.getCurrentText()
 
         d = os.getenv('HOME')
         if not d:
@@ -2763,14 +2816,47 @@ class scriptEditorClass(QMainWindow):
 
         path = QFileDialog.getSaveFileName(self, 'Save script as', d, FILE_DIALOG_FILTER_STRING)
         if path[0]:
+            if self.trimAutoWhitespace_act.isChecked():
+                self.trimTrailingWhitespace()
+            text = self.tab.getCurrentText()
             try:
-                with open(path[0], 'w') as f:
-                    f.write(text)
+                write_file_text_atomic(path[0], text)
                 self.addRecentFile(path[0])
-                self.tab.addNewTab(os.path.basename(path[0]), text, file_path=path[0])
+                norm_target = os.path.normcase(os.path.abspath(path[0]))
+                existing_idx = None
+                for i in range(self.tab.count()):
+                    w = self.tab.widget(i)
+                    w_fp = getattr(w, 'file_path', None)
+                    if w_fp and os.path.normcase(os.path.abspath(w_fp)) == norm_target:
+                        existing_idx = i
+                        break
+                if existing_idx is not None:
+                    existing_w = self.tab.widget(existing_idx)
+                    if existing_idx == index:
+                        if hasattr(existing_w, 'edit') and existing_w.edit:
+                            existing_w.edit.document().setModified(False)
+                            existing_w.edit.save_file_state()
+                    else:
+                        if hasattr(existing_w, 'edit') and existing_w.edit:
+                            for attr in (
+                                'needs_loading_file',
+                                'needs_loading_text',
+                                'needs_loading_modified',
+                            ):
+                                if hasattr(existing_w.edit, attr):
+                                    delattr(existing_w.edit, attr)
+                            existing_w.edit.setPlainText(text)
+                            existing_w.edit.document().setModified(False)
+                        self.tab.setCurrentIndex(existing_idx)
+                    existing_w._loaded_mtime = os.path.getmtime(path[0])
+                    existing_w._encoding_lossy = False
+                else:
+                    self.tab.addNewTab(os.path.basename(path[0]), text, file_path=path[0])
                 self.out.showMessage('Saved to: %s' % os.path.normpath(path[0]))
             except Exception as e:
-                self.out.showMessage('Error saving file: %s (%s)' % (os.path.normpath(path[0]), str(e)))
+                err_msg = 'Error saving file: %s (%s)' % (os.path.normpath(path[0]), str(e))
+                self.out.showMessage(err_msg)
+                self.show_warning_msg('Save Error', err_msg)
 
 
     def saveScript(self):
@@ -2785,16 +2871,45 @@ class scriptEditorClass(QMainWindow):
 
         # Check if the tab already has an associated file path
         if hasattr(cont, 'file_path') and cont.file_path and os.path.exists(os.path.dirname(cont.file_path)):
+            if getattr(cont, '_encoding_lossy', False):
+                res = self.show_question_msg(
+                    'Encoding Warning',
+                    'This file was opened with unsupported characters replaced. '
+                    'Saving it now as UTF-8 may overwrite original characters.\n\nDo you want to continue?',
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if res != QMessageBox.Yes:
+                    return
+            loaded_mtime = getattr(cont, '_loaded_mtime', None)
+            if loaded_mtime is not None and os.path.exists(cont.file_path):
+                try:
+                    disk_mtime = os.path.getmtime(cont.file_path)
+                    if abs(disk_mtime - loaded_mtime) > 1e-6:
+                        res = self.show_question_msg(
+                            'File Modified Externally',
+                            'The file "%s" has been modified outside the editor.\n\nDo you want to overwrite it?'
+                            % os.path.basename(cont.file_path),
+                            QMessageBox.Yes | QMessageBox.No,
+                            QMessageBox.No,
+                        )
+                        if res != QMessageBox.Yes:
+                            return
+                except OSError:
+                    pass
             try:
-                with open(cont.file_path, 'w') as f:
-                    f.write(text)
+                write_file_text_atomic(cont.file_path, text)
+                cont._loaded_mtime = os.path.getmtime(cont.file_path)
+                cont._encoding_lossy = False
                 self.out.showMessage('Saved to: %s' % os.path.normpath(cont.file_path))
                 cont.edit.document().setModified(False)
                 cont.edit.save_file_state()
                 self.tab.update_tab_git_status(index)
                 self.updateStatusBarInfo()
             except Exception as e:
-                self.out.showMessage('Error saving file: %s (%s)' % (os.path.normpath(cont.file_path), str(e)))
+                err_msg = 'Error saving file: %s (%s)' % (os.path.normpath(cont.file_path), str(e))
+                self.out.showMessage(err_msg)
+                self.show_warning_msg('Save Error', err_msg)
             return
 
         # Otherwise do Save As
@@ -2804,8 +2919,9 @@ class scriptEditorClass(QMainWindow):
         path = QFileDialog.getSaveFileName(self, 'Save script', d, FILE_DIALOG_FILTER_STRING)
         if path[0]:
             try:
-                with open(path[0], 'w') as f:
-                    f.write(text)
+                write_file_text_atomic(path[0], text)
+                cont._loaded_mtime = os.path.getmtime(path[0])
+                cont._encoding_lossy = False
                 self.addRecentFile(path[0])
                 if hasattr(cont, 'file_path'):
                     cont.file_path = path[0]
@@ -2823,8 +2939,10 @@ class scriptEditorClass(QMainWindow):
                 cont.edit.save_file_state()
                 if hasattr(cont, 'edit') and hasattr(cont.edit, 'applyHightLighter'):
                     cont.edit.applyHightLighter(self._current_settings.get('theme', 'Multi Script Editor'))
-            except Exception:
-                self.out.showMessage('Error save file; %s' % os.path.normpath(path[0]))
+            except Exception as e:
+                err_msg = 'Error saving file: %s (%s)' % (os.path.normpath(path[0]), str(e))
+                self.out.showMessage(err_msg)
+                self.show_warning_msg('Save Error', err_msg)
 
     def openDiffDialog(self):
         idx = self.tab.currentIndex()
@@ -2932,8 +3050,11 @@ class scriptEditorClass(QMainWindow):
 
     def loadScript(self, file_path=None):
         if file_path and isinstance(file_path, str) and os.path.exists(file_path):
-            text = read_file_text(file_path)
+            text, used_replacement = read_file_text_with_info(file_path)
             self.tab.addNewTab(os.path.basename(file_path), text, file_path=file_path)
+            current_w = self.tab.currentWidget()
+            if current_w is not None:
+                current_w._encoding_lossy = used_replacement
             self.addRecentFile(file_path)
             return
 
@@ -2943,8 +3064,11 @@ class scriptEditorClass(QMainWindow):
         path = QFileDialog.getOpenFileName(self, 'Open script', d, FILE_DIALOG_FILTER_STRING)
         if path[0]:
             if os.path.exists(path[0]):
-                text = read_file_text(path[0])
+                text, used_replacement = read_file_text_with_info(path[0])
                 self.tab.addNewTab(os.path.basename(path[0]), text, file_path=path[0])
+                current_w = self.tab.currentWidget()
+                if current_w is not None:
+                    current_w._encoding_lossy = used_replacement
                 self.addRecentFile(path[0])
 
     def addRecentFile(self, path):
@@ -3005,10 +3129,13 @@ class scriptEditorClass(QMainWindow):
 
     def openRecentFile(self, path):
         if os.path.exists(path):
-            text = read_file_text(path)
+            text, used_replacement = read_file_text_with_info(path)
             curr_idx = self.tab.currentIndex()
             insert_idx = curr_idx + 1 if curr_idx >= 0 else None
             self.tab.addNewTab(os.path.basename(path), text, file_path=path, insert_index=insert_idx)
+            current_w = self.tab.currentWidget()
+            if current_w is not None:
+                current_w._encoding_lossy = used_replacement
             self.addRecentFile(path)
         else:
             reply = self.show_question_msg(
@@ -3020,23 +3147,50 @@ class scriptEditorClass(QMainWindow):
             if reply == QMessageBox.Yes:
                 self.removeRecentFile(path, prompt=False)
 
+    def _replace_document_text_preserving_undo(self, edit, new_text):
+        document = edit.document()
+        cursor = edit.textCursor()
+        old_pos = cursor.position()
+        edit_cursor = QTextCursor(document)
+        edit_cursor.beginEditBlock()
+        try:
+            edit_cursor.select(QTextCursor.Document)
+            edit_cursor.insertText(new_text)
+        finally:
+            edit_cursor.endEditBlock()
+        restored = edit.textCursor()
+        restored.setPosition(min(old_pos, max(0, document.characterCount() - 1)))
+        edit.setTextCursor(restored)
+
     def tabsToSpaces(self):
+        edit = self.tab.current() if hasattr(self.tab, 'current') else None
+        if edit and hasattr(edit, 'isReadOnly') and edit.isReadOnly():
+            return
         current_text = self.tab.getCurrentText()
         converted_text = current_text.replace('\t', '    ')
         if converted_text == current_text:
             return
-        self.tab.setCurrentText(converted_text)
-        current_index = self.tab.currentIndex()
-        self.tab.widget(current_index).edit.document().setModified(True)
+        if edit and hasattr(edit, 'textCursor') and hasattr(edit, 'setTextCursor'):
+            self._replace_document_text_preserving_undo(edit, converted_text)
+        else:
+            self.tab.setCurrentText(converted_text)
+            current_index = self.tab.currentIndex()
+            self.tab.widget(current_index).edit.document().setModified(True)
 
     def spacesToTabs(self):
+        edit = self.tab.current() if hasattr(self.tab, 'current') else None
+        if edit and hasattr(edit, 'isReadOnly') and edit.isReadOnly():
+            return
         current_text = self.tab.getCurrentText()
         converted_text = current_text.replace('    ', '\t')
         if converted_text == current_text:
             return
-        self.tab.setCurrentText(converted_text)
-        current_index = self.tab.currentIndex()
-        self.tab.widget(current_index).edit.document().setModified(True)
+        if edit and hasattr(edit, 'textCursor') and hasattr(edit, 'setTextCursor'):
+            self._replace_document_text_preserving_undo(edit, converted_text)
+        else:
+            self.tab.setCurrentText(converted_text)
+            current_index = self.tab.currentIndex()
+            self.tab.widget(current_index).edit.document().setModified(True)
 
     def trimTrailingWhitespace(self):
         index = self.tab.currentIndex()
@@ -3047,6 +3201,8 @@ class scriptEditorClass(QMainWindow):
             return
 
         edit = cont.edit
+        if edit.isReadOnly():
+            return
         cursor = edit.textCursor()
         cursor.beginEditBlock()
         changed = False
@@ -3808,12 +3964,15 @@ class scriptEditorClass(QMainWindow):
         if file_path:
             text = self.out.toPlainText()
             try:
-                with open(file_path, 'w', encoding='utf-8') as f:
-                    f.write(text)
+                write_file_text_atomic(file_path, text)
             except Exception as e:
-                self.messageSignal.emit(f"Failed to save output: {str(e)}")
+                err_msg = f"Failed to save output: {str(e)}"
+                self.out.showMessage(err_msg)
+                self.showStatusMessage(err_msg)
             else:
-                self.messageSignal.emit(f"Output saved to {file_path}")
+                ok_msg = f"Output saved to {file_path}"
+                self.out.showMessage(ok_msg)
+                self.showStatusMessage(ok_msg)
 
     def saveOutputToTab(self):
         current_time = time.strftime("%H:%M:%S")
@@ -4152,6 +4311,14 @@ class scriptEditorClass(QMainWindow):
         if self._presenter.backup_exists():
             sessions = self._presenter.get_backup_tabs()
             if sessions:
+                res = self.show_question_msg(
+                    "Restore Crash Backup",
+                    "Restoring the crash backup will replace all current tabs. Do you want to proceed?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if res != QMessageBox.Yes:
+                    return
                 self.loadSession(sessions)
                 self.out.showMessage("Crash backup restored successfully.")
             else:

@@ -1,4 +1,5 @@
 import json
+from multi_script_editor.core.file_utils import write_file_text_atomic
 import os
 
 from multi_script_editor.core.settings_model import SettingsModel, ThemesModel
@@ -899,8 +900,7 @@ class themeEditorClass(QDialog):
         if path:
             colors = self.getCurrentColors()
             try:
-                with open(path, 'w') as f:
-                    json.dump(colors, f, indent=4)
+                write_file_text_atomic(path, json.dumps(colors, indent=4, ensure_ascii=False))
             except Exception as e:
                 msg_box = QMessageBox(self)
                 msg_box.setIcon(QMessageBox.Critical)

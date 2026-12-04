@@ -903,12 +903,12 @@ class StartupScriptTests(unittest.TestCase):
 
                 observed = {}
                 exec_attr = 'exec' if hasattr(QMessageBox, 'exec') else 'exec_'
-                real_open = builtins.open
+                real_replace = os.replace
 
-                def guarded_open(file, mode='r', *args, **kwargs):
-                    if os.path.abspath(os.fspath(file)) == os.path.abspath(str(script_file)) and 'w' in mode:
+                def guarded_replace(src, dst, *args, **kwargs):
+                    if os.path.abspath(os.fspath(dst)) == os.path.abspath(str(script_file)):
                         raise PermissionError('Permission denied')
-                    return real_open(file, mode, *args, **kwargs)
+                    return real_replace(src, dst, *args, **kwargs)
 
                 def fake_msg_exec(msg_box):
                     observed.setdefault('warnings', []).append(
@@ -939,7 +939,7 @@ class StartupScriptTests(unittest.TestCase):
                     )
                     cancel_btn.click()
 
-                with patch('builtins.open', side_effect=guarded_open), patch.object(
+                with patch('multi_script_editor.core.file_utils.os.replace', side_effect=guarded_replace), patch.object(
                     QMessageBox, exec_attr, new=fake_msg_exec
                 ):
                     QTimer.singleShot(0, interact)
