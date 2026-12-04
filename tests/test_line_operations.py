@@ -297,6 +297,103 @@ class InputWidgetLineOperationsTests(unittest.TestCase):
         editor.unindent_lines()
         self.assertEqual(editor.toPlainText(), 'helloWorld')
 
+    def test_join_lines_non_first_line_and_multicursor_regressions(self):
+        editor = self._make_editor('line0\nline1\n    c\n  d')
+        doc = editor.document()
+        cursor = editor.textCursor()
+        cursor.setPosition(doc.findBlockByNumber(2).position() + 1)
+        editor.setTextCursor(cursor)
+        self.assertTrue(editor.join_lines())
+        self.assertEqual(editor.toPlainText(), 'line0\nline1\n    c d')
+        self.assertEqual(editor.textCursor().blockNumber(), 2)
+        self.assertEqual(editor.textCursor().positionInBlock(), 5)
+
+        editor.setPlainText('    a\n  b\n    c\n  d')
+        doc = editor.document()
+        c1 = QTextCursor(doc)
+        c1.setPosition(doc.findBlockByNumber(0).position() + 1)
+        c2 = QTextCursor(doc)
+        c2.setPosition(doc.findBlockByNumber(2).position() + 1)
+        editor.multi_cursor_manager.multi_cursors = [c1, c2]
+        self.assertTrue(editor.join_lines())
+        self.assertEqual(editor.toPlainText(), '    a b\n    c d')
+        positions = [
+            (c.blockNumber(), c.positionInBlock())
+            for c in editor.multi_cursor_manager.multi_cursors
+        ]
+        self.assertEqual(positions, [(0, 5), (1, 5)])
+
+        editor.setPlainText('a\nb\nc')
+        doc = editor.document()
+        c1 = QTextCursor(doc)
+        c1.setPosition(doc.findBlockByNumber(0).position())
+        c2 = QTextCursor(doc)
+        c2.setPosition(doc.findBlockByNumber(2).position())
+        editor.multi_cursor_manager.multi_cursors = [c1, c2]
+        self.assertTrue(editor.join_lines())
+        self.assertEqual(editor.toPlainText(), 'a b\nc')
+        positions = [
+            (c.blockNumber(), c.positionInBlock())
+            for c in editor.multi_cursor_manager.multi_cursors
+        ]
+        self.assertEqual(positions, [(0, 1), (1, 0)])
+
+    def test_insert_line_above_and_below_multicursor_positions(self):
+        editor = self._make_editor('    hello\n    world')
+        doc = editor.document()
+        c1 = QTextCursor(doc)
+        c1.setPosition(doc.findBlockByNumber(0).position() + 4)
+        c2 = QTextCursor(doc)
+        c2.setPosition(doc.findBlockByNumber(1).position() + 4)
+        editor.multi_cursor_manager.multi_cursors = [c1, c2]
+        editor.insert_line_above()
+        self.assertEqual(editor.toPlainText(), '    \n    hello\n    \n    world')
+        self.assertEqual(
+            [(c.blockNumber(), c.positionInBlock()) for c in editor.multi_cursor_manager.multi_cursors],
+            [(0, 4), (2, 4)],
+        )
+
+        editor.setPlainText('    hello\n    world')
+        doc = editor.document()
+        c1 = QTextCursor(doc)
+        c1.setPosition(doc.findBlockByNumber(0).position() + 4)
+        c2 = QTextCursor(doc)
+        c2.setPosition(doc.findBlockByNumber(1).position() + 4)
+        editor.multi_cursor_manager.multi_cursors = [c1, c2]
+        editor.insert_line_below()
+        self.assertEqual(editor.toPlainText(), '    hello\n    \n    world\n    ')
+        self.assertEqual(
+            [(c.blockNumber(), c.positionInBlock()) for c in editor.multi_cursor_manager.multi_cursors],
+            [(1, 4), (3, 4)],
+        )
+
+    def test_line_transform_clears_stale_multicursors_and_mixed_case_preserves_backward_selection(self):
+        editor = self._make_editor('z\na\nkeep\ny\nb')
+        doc = editor.document()
+        c1 = QTextCursor(doc)
+        c1.setPosition(0)
+        c1.setPosition(3, QTextCursor.KeepAnchor)
+        c2 = QTextCursor(doc)
+        c2.setPosition(9)
+        c2.setPosition(12, QTextCursor.KeepAnchor)
+        editor.setTextCursor(c1)
+        editor.multi_cursor_manager.multi_cursors = [c1, c2]
+        self.assertTrue(editor.sort_lines(whole_document=False))
+        self.assertFalse(editor.multi_cursor_manager.has_manual_cursors())
+
+        editor.setPlainText('HELLO\nworld')
+        doc = editor.document()
+        c1 = QTextCursor(doc)
+        c1.setPosition(5)
+        c1.setPosition(0, QTextCursor.KeepAnchor)
+        c2 = QTextCursor(doc)
+        c2.setPosition(doc.findBlockByNumber(1).position() + 2)
+        editor.multi_cursor_manager.multi_cursors = [c1, c2]
+        editor.transform_case('upper')
+        self.assertEqual(editor.toPlainText(), 'HELLO\nWORLD')
+        first = editor.multi_cursor_manager.multi_cursors[0]
+        self.assertEqual((first.selectionStart(), first.selectionEnd()), (0, 5))
+
 
 class ScriptEditorLineOperationsIntegrationTests(unittest.TestCase):
     @classmethod

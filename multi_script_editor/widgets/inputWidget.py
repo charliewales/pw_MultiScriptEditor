@@ -3167,6 +3167,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                 edit_cursor.setPosition(block_start - 1)
                 edit_cursor.setPosition(new_end, QTextCursor.KeepAnchor)
                 block_start = block_start - 1
+            if not whole_document and self.multi_cursor_manager.has_manual_cursors():
+                self.multi_cursor_manager.clear()
             edit_cursor.beginEditBlock()
             edit_cursor.removeSelectedText()
             edit_cursor.endEditBlock()
@@ -3180,6 +3182,8 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         if new_text == text:
             return False
 
+        if not whole_document and self.multi_cursor_manager.has_manual_cursors():
+            self.multi_cursor_manager.clear()
         edit_cursor.beginEditBlock()
         edit_cursor.insertText(new_text)
         end_after_insert = edit_cursor.position()
@@ -3264,38 +3268,45 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                 else:
                     expanded.append((start_line, end_line))
 
+            existing_cursors = list(self.multi_cursor_manager.multi_cursors)
             edit_cursor = QTextCursor(doc)
             edit_cursor.beginEditBlock()
             new_cursors = []
+            changed = False
             try:
                 for start_line, end_line in reversed(expanded):
                     if start_line == end_line:
+                        for mc in reversed(existing_cursors):
+                            if doc.findBlock(mc.position()).blockNumber() == start_line:
+                                new_cursors.append(QTextCursor(mc))
                         continue
                     start_block = doc.findBlockByNumber(start_line)
                     end_block = doc.findBlockByNumber(end_line)
                     if not start_block.isValid() or not end_block.isValid():
                         continue
+                    start_pos = start_block.position()
                     join_col = self._utf16_len(start_block.text().rstrip())
                     range_cursor = QTextCursor(doc)
-                    range_cursor.setPosition(start_block.position())
+                    range_cursor.setPosition(start_pos)
                     range_cursor.setPosition(end_block.position(), QTextCursor.KeepAnchor)
                     range_cursor.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
                     joined = line_operations.join_lines(
                         range_cursor.selection().toPlainText().split('\n')
                     )
                     range_cursor.insertText(joined)
+                    changed = True
                     pos_cursor = QTextCursor(doc)
                     pos_cursor.setPosition(
-                        start_block.position() + min(join_col, self._utf16_len(joined))
+                        start_pos + min(join_col, self._utf16_len(joined))
                     )
                     new_cursors.append(pos_cursor)
             finally:
                 edit_cursor.endEditBlock()
-            if new_cursors:
+            if changed:
                 self.multi_cursor_manager.multi_cursors = list(reversed(new_cursors))
                 self.multi_cursor_manager.deduplicate_and_sort_cursors()
                 self._finish_multi_cursor_edit()
-            return bool(new_cursors)
+            return changed
 
         cursor = self.textCursor()
         if cursor.hasSelection():
@@ -3315,17 +3326,18 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
         if not next_block.isValid():
             return False
 
+        block_pos = block.position()
         join_col = self._utf16_len(block.text().rstrip())
         joined = line_operations.join_lines([block.text(), next_block.text()])
         edit_cursor = QTextCursor(doc)
-        edit_cursor.setPosition(block.position())
+        edit_cursor.setPosition(block_pos)
         edit_cursor.setPosition(next_block.position(), QTextCursor.KeepAnchor)
         edit_cursor.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
         edit_cursor.beginEditBlock()
         edit_cursor.insertText(joined)
         edit_cursor.endEditBlock()
 
-        edit_cursor.setPosition(block.position() + min(join_col, self._utf16_len(joined)))
+        edit_cursor.setPosition(block_pos + min(join_col, self._utf16_len(joined)))
         self.setTextCursor(edit_cursor)
         self._cancel_pending_autocomplete()
         self.update()
@@ -3356,21 +3368,19 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             )
             edit_cursor = QTextCursor(doc)
             edit_cursor.beginEditBlock()
-            new_positions = []
+            new_cursors = []
             try:
                 for line_num in reversed(line_numbers):
                     block = doc.findBlockByNumber(line_num)
                     if block.isValid():
-                        new_positions.append(self._insert_blank_line_above_block(doc, block))
+                        target_pos = self._insert_blank_line_above_block(doc, block)
+                        c = QTextCursor(doc)
+                        c.setPosition(target_pos)
+                        new_cursors.append(c)
             finally:
                 edit_cursor.endEditBlock()
-            new_cursors = []
-            for idx, pos in enumerate(reversed(new_positions)):
-                c = QTextCursor(doc)
-                c.setPosition(pos)
-                new_cursors.append(c)
             if new_cursors:
-                self.multi_cursor_manager.multi_cursors = new_cursors
+                self.multi_cursor_manager.multi_cursors = list(reversed(new_cursors))
                 self.multi_cursor_manager.deduplicate_and_sort_cursors()
                 self._finish_multi_cursor_edit()
             return
@@ -3394,7 +3404,7 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             )
             edit_cursor = QTextCursor(doc)
             edit_cursor.beginEditBlock()
-            new_positions = []
+            new_cursors = []
             try:
                 for line_num in reversed(line_numbers):
                     block = doc.findBlockByNumber(line_num)
@@ -3406,16 +3416,11 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                     c.setPosition(block.position())
                     c.movePosition(QTextCursor.EndOfBlock)
                     c.insertText('\n' + indent)
-                    new_positions.append(c.position())
+                    new_cursors.append(c)
             finally:
                 edit_cursor.endEditBlock()
-            new_cursors = []
-            for pos in reversed(new_positions):
-                c = QTextCursor(doc)
-                c.setPosition(pos)
-                new_cursors.append(c)
             if new_cursors:
-                self.multi_cursor_manager.multi_cursors = new_cursors
+                self.multi_cursor_manager.multi_cursors = list(reversed(new_cursors))
                 self.multi_cursor_manager.deduplicate_and_sort_cursors()
                 self._finish_multi_cursor_edit()
             return
@@ -3463,11 +3468,12 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
                         updated.append(res)
                     else:
                         start = work.selectionStart()
+                        end_after = work.selectionEnd()
                         text = work.selection().toPlainText()
                         transformed = line_operations.transform_case(text, mode)
                         if transformed != text:
                             work.insertText(transformed)
-                        end_after = work.position()
+                            end_after = work.position()
                         res = QTextCursor(doc)
                         res.setPosition(start)
                         res.setPosition(end_after, QTextCursor.KeepAnchor)
