@@ -2038,7 +2038,10 @@ class AutocompleteProvider:
             current_line_text = text.split('\n')[line - 1] if text else ''
             # We don't have exact cursor offset here easily, but managers used it roughly
             # The original code passed `line` string to contextCompleters.
-            comp, extra = managers.contextCompleters[context](current_line_text, namespace)
+            try:
+                comp, extra = managers.contextCompleters[context](current_line_text, namespace)
+            except ImportError:
+                comp, extra = None, None
             if comp or extra:
                 context_completer = True
                 for name, complete, end_char in (comp or []) + (extra or []):

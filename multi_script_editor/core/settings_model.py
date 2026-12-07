@@ -379,7 +379,7 @@ class SettingsModel:
 
     def _fallback_data(self):
         if self.fallback_settings is not None:
-            return self.fallback_settings.copy()
+            return deepcopy(self.fallback_settings)
         return self.get_defaults()
 
     def _read_json_at(self, path, fallback=_USE_DEFAULT_FALLBACK):

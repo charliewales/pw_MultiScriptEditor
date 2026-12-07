@@ -1461,13 +1461,14 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             self.setFocus()
         # go to completer
         elif event.key() == Qt.Key_Down or event.key() == Qt.Key_Up:
-            if self.completer.isVisible():
+            if getattr(self, 'completer', None) and self.completer.isVisible():
                 self.completer.activateCompleter(event.key())
                 self.completer.setFocus()
                 return
         # just close completer
         elif not event.modifiers() == Qt.NoModifier and not event.modifiers() == Qt.ShiftModifier:
-            self.completer.updateCompleteList()
+            if getattr(self, 'completer', None):
+                self.completer.updateCompleteList()
 
         auto_close = True
         if hasattr(self.p, 'autoCloseDelimiters_act'):

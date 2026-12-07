@@ -317,14 +317,19 @@ class BreadcrumbTreePopup(QFrame):
             if node_type == "symbol"
             else self.file_tree.filter_edit
         )
-        filter_height = active_filter.sizeHint().height() + 2
+        filter_height = max(active_filter.height(), active_filter.sizeHint().height()) + 4
+        margins = self._layout.contentsMargins()
         maximum_height = min(600, max(240, int(available.height() * 0.7)))
         height = min(
             maximum_height,
             content_rows * row_height
             + filter_height
+            + max(0, self._layout.spacing())
+            + margins.top()
+            + margins.bottom()
             + self.frameWidth() * 2
-            + 6,
+            + active_tree.frameWidth() * 2
+            + 18,
         )
         width = min(
             max(220, active_tree.sizeHintForColumn(0) + 42),
