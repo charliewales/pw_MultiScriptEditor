@@ -12,15 +12,25 @@ from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QWidget
 
 @pytest.fixture(autouse=True)
 def _restore_maya_sys_modules():
-    """Restore sys.modules['maya*'] entries after each test in this module."""
-    saved = {k: v for k, v in sys.modules.items() if k == "maya" or k.startswith("maya.")}
+    """Restore sys.modules['maya*'] and managers._maya entries after each test."""
+    saved = {
+        k: v
+        for k, v in sys.modules.items()
+        if k == "maya" or k.startswith("maya.") or k == "multi_script_editor.managers._maya"
+    }
+    had_attr = hasattr(managers, "_maya")
+    saved_attr = getattr(managers, "_maya", None)
     try:
         yield
     finally:
         for k in list(sys.modules):
-            if k == "maya" or k.startswith("maya."):
+            if k == "maya" or k.startswith("maya.") or k == "multi_script_editor.managers._maya":
                 sys.modules.pop(k, None)
         sys.modules.update(saved)
+        if had_attr:
+            setattr(managers, "_maya", saved_attr)
+        elif hasattr(managers, "_maya"):
+            delattr(managers, "_maya")
 
 
 @pytest.fixture
@@ -70,6 +80,9 @@ def _ensure_maya_mocks():
         maya_mod.mel = mel_mod
         sys.modules["maya.mel"] = mel_mod
 
+    sys.modules.pop("multi_script_editor.managers._maya", None)
+    if hasattr(managers, "_maya"):
+        delattr(managers, "_maya")
     return maya_mod
 
 
@@ -171,9 +184,9 @@ def test_mel_tab_execution_autocomplete_lint_and_status_bar(isolated_editor, mon
     py_run.assert_not_called()
 
     out_lines = [line for line in editor.out.toPlainText().splitlines() if line.strip()]
-    assert out_lines[0].startswith("// #1 · New MEL Tab 1 · Start ")
+    assert out_lines[0].startswith("// #1 · MEL 1 · Start ")
     assert out_lines[1] == "// Result: pSphere1"
-    assert out_lines[2].startswith("// #1 · New MEL Tab 1 · Elapsed ")
+    assert out_lines[2].startswith("// #1 · MEL 1 · Elapsed ")
 
     # MEL result/error formatting helpers
     assert editor._presenter._format_mel_result(["pSphere1", "polySphere1"]) == "// Result: pSphere1 polySphere1"

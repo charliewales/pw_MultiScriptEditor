@@ -1,7 +1,10 @@
 import os
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -22,8 +25,34 @@ class MainWindowShortcutTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def setUp(self):
+        self._settings_dir = tempfile.TemporaryDirectory()
+        self._editors = []
+
+    def tearDown(self):
+        for editor in self._editors:
+            editor.saveSession = lambda *args, **kwargs: None
+            editor.saveSettings = lambda *args, **kwargs: None
+            editor.close()
+            editor.deleteLater()
+        self.app.processEvents()
+        self._settings_dir.cleanup()
+
+    def _create_editor(self):
+        editor = scriptEditorClass(settings_dir=self._settings_dir.name)
+        editor.saveSession = lambda *args, **kwargs: None
+        editor.saveSettings = lambda *args, **kwargs: None
+        self._editors.append(editor)
+        return editor
+
+    def _pump(self, ms):
+        end = time.perf_counter() + (ms / 1000.0)
+        while time.perf_counter() < end:
+            self.app.processEvents()
+            time.sleep(0.01)
+
     def test_visible_commands_do_not_duplicate_qaction_shortcuts(self):
-        editor = scriptEditorClass()
+        editor = self._create_editor()
         window_action_names = (
             'add_quotes_act',
             'f_string_act',
@@ -57,7 +86,7 @@ class MainWindowShortcutTests(unittest.TestCase):
         for name in window_action_names:
             self.assertEqual(
                 getattr(editor, name).shortcutContext(),
-                Qt.WindowShortcut,
+                Qt.WidgetWithChildrenShortcut,
             )
         self.assertEqual(
             {item.toString() for item in editor.execSel_act.shortcuts()},
@@ -82,7 +111,7 @@ class MainWindowShortcutTests(unittest.TestCase):
         self.app.processEvents()
 
     def test_line_actions_work_with_editor_focus(self):
-        editor = scriptEditorClass()
+        editor = self._create_editor()
         editor.show()
         self.app.processEvents()
         edit = editor.tab.currentWidget().edit
@@ -92,7 +121,7 @@ class MainWindowShortcutTests(unittest.TestCase):
         edit.setFocus()
 
         QTest.keyClick(edit, Qt.Key_D, Qt.ControlModifier | Qt.ShiftModifier)
-        QTest.qWait(250)
+        self._pump(250)
         self.app.processEvents()
         self.assertEqual(
             edit.toPlainText(),
@@ -116,7 +145,7 @@ class MainWindowShortcutTests(unittest.TestCase):
         self.app.processEvents()
 
     def test_edit_actions_apply_to_ctrl_l_multi_line_selections(self):
-        editor = scriptEditorClass()
+        editor = self._create_editor()
         editor.show()
         self.app.processEvents()
         edit = editor.tab.currentWidget().edit
@@ -161,7 +190,7 @@ class MainWindowShortcutTests(unittest.TestCase):
         self.app.processEvents()
 
     def test_context_menu_copy_uses_manual_multi_cursor_selections(self):
-        editor = scriptEditorClass()
+        editor = self._create_editor()
         editor.show()
         self.app.processEvents()
         edit = editor.tab.currentWidget().edit
@@ -200,7 +229,7 @@ class MainWindowShortcutTests(unittest.TestCase):
         self.app.processEvents()
 
     def test_execute_selected_shortcuts_are_handled_by_action(self):
-        editor = scriptEditorClass()
+        editor = self._create_editor()
         editor.show()
         self.app.processEvents()
         edit = editor.tab.currentWidget().edit
@@ -223,7 +252,7 @@ class MainWindowShortcutTests(unittest.TestCase):
         self.app.processEvents()
 
     def test_execute_line_shortcut_uses_full_wrapped_text_block(self):
-        editor = scriptEditorClass()
+        editor = self._create_editor()
         editor.resize(260, 180)
         editor.show()
         self.app.processEvents()
@@ -251,26 +280,22 @@ class MainWindowShortcutTests(unittest.TestCase):
         self.app.processEvents()
 
     def test_ctrl_tab_is_handled_by_global_shortcut(self):
-        editor = scriptEditorClass()
+        editor = self._create_editor()
         editor.show()
         self.app.processEvents()
         edit = editor.tab.currentWidget().edit
         edit.setFocus()
-        activations = []
-        editor._open_tabs_sc.activated.connect(
-            lambda: activations.append(True)
-        )
+        with patch.object(editor, 'showOpenTabs') as show_open_tabs:
+            QTest.keyClick(edit, Qt.Key_Tab, Qt.ControlModifier)
+            self.app.processEvents()
 
-        QTest.keyClick(edit, Qt.Key_Tab, Qt.ControlModifier)
-        self.app.processEvents()
-
-        self.assertEqual(activations, [True])
+        show_open_tabs.assert_called_once_with()
         editor.saveSession = lambda *args, **kwargs: None
         editor.deleteLater()
         self.app.processEvents()
 
     def test_page_shortcuts_cycle_tabs_from_editor(self):
-        editor = scriptEditorClass()
+        editor = self._create_editor()
         editor.tab.addNewTab('Second', 'two')
         editor.tab.setCurrentIndex(0)
         editor.show()
@@ -292,7 +317,7 @@ class MainWindowShortcutTests(unittest.TestCase):
         self.app.processEvents()
 
     def test_programmatic_edit_actions_keep_autocomplete_hidden(self):
-        editor = scriptEditorClass()
+        editor = self._create_editor()
         editor.show()
         self.app.processEvents()
         edit = editor.tab.currentWidget().edit
@@ -325,7 +350,7 @@ class MainWindowShortcutTests(unittest.TestCase):
             edit.setTextCursor(cursor)
 
         def assert_hidden(name):
-            QTest.qWait(250)
+            self._pump(250)
             self.app.processEvents()
             if edit.completer.isVisible():
                 visible_after.append(name)

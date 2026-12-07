@@ -29,6 +29,9 @@ class ClipboardAutocompleteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             window = scriptEditorClass(settings_dir=folder)
             window.show()
+            window.activateWindow()
+            if hasattr(app, 'setActiveWindow'):
+                app.setActiveWindow(window)
             edit = window.tab.current()
             window.autocomplete_act.setChecked(True)
             window.highlightAllOccurrences_act.setChecked(False)
@@ -96,19 +99,24 @@ class ClipboardAutocompleteTests(unittest.TestCase):
                             request.assert_not_called()
                             self.assertFalse(edit.completer.isVisible())
                             edit.multi_cursor_manager.clear()
+                            if operation == 'comment':
+                                edit.commentSelected()
                             cursor = edit.textCursor()
                             cursor.clearSelection()
+                            cursor.movePosition(QTextCursor.End)
                             edit.setTextCursor(cursor)
                             QTest.keyClicks(edit, 'a')
                             wait_for_events()
                             request.assert_called_once()
                 for text in ('i', '.', '_', 'ime'):
                     with self.subTest(typing=text):
+                        edit._cancel_pending_autocomplete()
                         edit.multi_cursor_manager.clear()
                         edit.setPlainText('pr')
                         cursor = edit.textCursor()
                         cursor.movePosition(QTextCursor.End)
                         edit.setTextCursor(cursor)
+                        window.activateWindow()
                         edit.setFocus()
                         items = [CompletionItem('print', 'nt', 'function', prefix_length=3)]
                         with patch.object(window._presenter, 'request_autocomplete', return_value=items) as request:
@@ -149,6 +157,7 @@ class ClipboardAutocompleteTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as folder:
                 window = scriptEditorClass(settings_dir=folder)
                 window.show()
+                window.activateWindow()
                 edit = window.tab.current()
                 window.autocomplete_act.setChecked(True)
                 wait_for_events()
@@ -164,6 +173,8 @@ class ClipboardAutocompleteTests(unittest.TestCase):
                             edit.setTextCursor(cursor)
                             edit._suppress_autocomplete = False
                             app.clipboard().setText('nt')
+                            window.activateWindow()
+                            edit.setFocus()
                             edit.completer.updateCompleteList([
                                 CompletionItem('print', 'nt', 'function')])
                             app.processEvents()

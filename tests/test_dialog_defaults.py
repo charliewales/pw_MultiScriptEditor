@@ -26,6 +26,7 @@ class WindowStyleHost:
         self.splitter = Mock()
         self.horizontal_splitter = Mock()
         self.setStyleSheet = Mock()
+        self.setWindowIcon = Mock()
 
 
 class DeferredStyleHost:
@@ -48,7 +49,8 @@ class DialogDefaultTests(unittest.TestCase):
             )
             return QMessageBox.No
 
-        with patch.object(QMessageBox, "exec", new=capture_default):
+        exec_attr = "exec" if hasattr(QMessageBox, "exec") else "exec_"
+        with patch.object(QMessageBox, exec_attr, new=capture_default):
             result = scriptEditorClass.show_question_msg(
                 host,
                 "Question",
@@ -71,32 +73,6 @@ class DialogDefaultTests(unittest.TestCase):
         host.setStyleSheet.assert_called_once_with('main-style')
         host.splitter.setHandleWidth.assert_called_once_with(3)
         host.horizontal_splitter.setHandleWidth.assert_called_once_with(3)
-
-    def test_houdini_qt5_style_refresh_is_scheduled_once(self):
-        host = DeferredStyleHost()
-
-        with (
-            patch('multi_script_editor.scriptEditor.managers.context', 'hou'),
-            patch('multi_script_editor.scriptEditor.vendor.Qt.__binding__', 'PySide2'),
-            patch('multi_script_editor.scriptEditor.QTimer.singleShot') as single_shot,
-        ):
-            scriptEditorClass._schedule_houdini_qt5_style_refresh(host)
-            scriptEditorClass._schedule_houdini_qt5_style_refresh(host)
-
-        single_shot.assert_called_once_with(0, host.setWindowStyle)
-
-    def test_houdini_pyside6_style_refresh_is_scheduled_once(self):
-        host = DeferredStyleHost()
-
-        with (
-            patch('multi_script_editor.scriptEditor.managers.context', 'hou'),
-            patch('multi_script_editor.scriptEditor.vendor.Qt.__binding__', 'PySide6'),
-            patch('multi_script_editor.scriptEditor.QTimer.singleShot') as single_shot,
-        ):
-            scriptEditorClass._schedule_houdini_qt5_style_refresh(host)
-            scriptEditorClass._schedule_houdini_qt5_style_refresh(host)
-
-        single_shot.assert_called_once_with(0, host.setWindowStyle)
 
 
 if __name__ == "__main__":

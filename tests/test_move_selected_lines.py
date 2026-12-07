@@ -32,6 +32,7 @@ class MoveLinesEditor(inputClass):
         self.to_plain_text_calls = 0
         self._line_move_history = []
         self.p = type('DummyParent', (), {})()
+        self.completer = None
         self.multi_cursor_manager = MultiCursorManager(self)
         self.document().undoAvailable.connect(
             self._on_undo_availability_changed

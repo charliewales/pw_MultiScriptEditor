@@ -47,6 +47,7 @@ class _DummyParent(QWidget):
 def test_save_to_shelf_defers_icon_loading(monkeypatch):
     app = QApplication.instance() or QApplication([])
     maya_mod = _ensure_maya_mocks()
+    maya_mod.cmds.resourceManager.return_value = ["pythonFamily.png", "polyCube.png"]
     maya_mod.cmds.resourceManager.reset_mock()
     maya_mod.cmds.shelfButton.reset_mock()
 

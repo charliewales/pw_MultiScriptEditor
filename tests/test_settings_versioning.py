@@ -341,6 +341,7 @@ class VersionScopedSettingsAndSessionTests(unittest.TestCase):
                     data = SettingsModel().read_settings()
                     self.assertEqual(data.get('theme'), 'LegacyHomeMaya')
 
+    @unittest.skipUnless(os.name == 'nt', 'Windows-only USERPROFILE vs Documents HOME test')
     def test_windows_documents_home_is_ignored_in_favor_of_user_profile(self):
         with tempfile.TemporaryDirectory() as tmp:
             profile = Path(tmp) / 'user'

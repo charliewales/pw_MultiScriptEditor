@@ -379,7 +379,9 @@ class StartupScriptTests(unittest.TestCase):
                     observed['inline_section_visible'] = dialog._startup_script_inline_section.isVisible()
                     observed['file_section_visible'] = dialog._startup_script_file_section.isVisible()
 
-                    dialog.resize(760, 610)
+                    target_height = max(610, dialog.minimumSizeHint().height() + 20)
+                    observed['target_size'] = [760, target_height]
+                    dialog.resize(760, target_height)
                     self.app.processEvents()
                     save_btn = next(
                         btn for btn in dialog.findChildren(QPushButton)
@@ -398,7 +400,7 @@ class StartupScriptTests(unittest.TestCase):
                 self.assertTrue(observed['inline_enabled'])
                 self.assertTrue(observed['inline_section_visible'])
                 self.assertTrue(observed['file_section_visible'])
-                self.assertEqual(editor._current_settings['startup_script_dialog_size'], [760, 610])
+                self.assertEqual(editor._current_settings['startup_script_dialog_size'], observed['target_size'])
                 self.assertEqual(editor._current_settings['startup_script_mode'], 'inline_and_file')
 
                 self._cleanup_editor(editor)
@@ -430,7 +432,9 @@ class StartupScriptTests(unittest.TestCase):
                     restored['browse_enabled'] = browse_btn.isEnabled()
                     restored['inline_enabled'] = dialog._startup_script_editor.isEnabled()
 
-                    dialog.resize(820, 640)
+                    cancel_height = max(640, dialog.minimumSizeHint().height() + 20)
+                    restored['cancel_size'] = [820, cancel_height]
+                    dialog.resize(820, cancel_height)
                     self.app.processEvents()
                     cancel_btn = next(
                         btn for btn in dialog.findChildren(QPushButton)
@@ -442,14 +446,14 @@ class StartupScriptTests(unittest.TestCase):
                 reloaded.configureStartupScript()
                 self.app.processEvents()
 
-                self.assertEqual(restored['size'], [760, 610])
+                self.assertEqual(restored['size'], observed['target_size'])
                 self.assertEqual(restored['mode'], 'inline_and_file')
                 self.assertTrue(restored['file_enabled'])
                 self.assertTrue(restored['browse_enabled'])
                 self.assertTrue(restored['inline_enabled'])
 
                 saved = SettingsModel(settings_dir=folder).read_settings_from_disk()
-                self.assertEqual(saved['startup_script_dialog_size'], [820, 640])
+                self.assertEqual(saved['startup_script_dialog_size'], restored['cancel_size'])
                 self.assertEqual(saved['startup_script_mode'], 'inline_and_file')
             finally:
                 self._cleanup_editor(editor)

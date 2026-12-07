@@ -13,7 +13,6 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = PROJECT_ROOT / 'multi_script_editor'
 sys.path.insert(0, str(PROJECT_ROOT))
 
-sys.modules['PySide2'] = None
 from multi_script_editor import managers  # noqa: E402
 from multi_script_editor.core.language_registry import (  # noqa: E402
     is_extension_executable,
@@ -25,7 +24,6 @@ from multi_script_editor.scriptEditor import (  # noqa: E402
     _STATUS_UPDATE_DOCUMENT,
     scriptEditorClass,
 )
-sys.modules.pop('PySide2', None)
 
 
 class StubTimer:
@@ -126,7 +124,7 @@ class SessionTabs:
         pass
 
     def addNewTab(self, *_args, **_kwargs):
-        editor = SimpleNamespace()
+        editor = SimpleNamespace(restore_file_state=Mock())
         self.editors.append(editor)
         if self.current_index < 0:
             self.current_index = 0
@@ -145,6 +143,12 @@ class SessionTabs:
 
     def count(self):
         return len(self.editors)
+
+    def widget(self, index):
+        return SimpleNamespace(edit=self.editors[index])
+
+    def update_all_tabs_output_indicators(self):
+        pass
 
 
 class StatusBarUpdateTests(unittest.TestCase):
@@ -378,6 +382,8 @@ class StatusBarUpdateTests(unittest.TestCase):
         host = SimpleNamespace(
             tab=tabs,
             out=SimpleNamespace(showMessage=Mock()),
+            _on_tab_changed_sync_explorer=Mock(),
+            _sync_active_output_for_current_tab=Mock(),
         )
         sessions = [
             {'name': 'first'},
@@ -393,6 +399,8 @@ class StatusBarUpdateTests(unittest.TestCase):
         host = SimpleNamespace(
             tab=tabs,
             out=SimpleNamespace(showMessage=Mock()),
+            _on_tab_changed_sync_explorer=Mock(),
+            _sync_active_output_for_current_tab=Mock(),
         )
         sessions = [
             {'name': 'first', 'active': True},
@@ -422,7 +430,6 @@ class StatusBarUpdateTests(unittest.TestCase):
         self.assertEqual(
             calls,
             [
-                'unload_plugins',
                 'saveSession',
                 'saveSettings',
                 'remove_backup',
@@ -529,6 +536,7 @@ class StatusBarUpdateTests(unittest.TestCase):
             ),
             get_bookmarks=Mock(return_value='2,5'),
             get_folded_blocks=Mock(return_value='1,4'),
+            save_file_state=Mock(),
         )
         container = SimpleNamespace(edit=editor, file_path='example.py')
         tab_widget = SimpleNamespace(
@@ -544,10 +552,11 @@ class StatusBarUpdateTests(unittest.TestCase):
 
         tabs = scriptEditorClass._get_tabs_data(host, save_full_text=False)
 
-        self.assertEqual(tabs[0]['bookmarks'], '2,5')
-        self.assertEqual(tabs[0]['folds'], '1,4')
+        self.assertNotIn('bookmarks', tabs[0])
+        self.assertNotIn('folds', tabs[0])
         editor.get_bookmarks.assert_called_once_with()
         editor.get_folded_blocks.assert_called_once_with()
+        editor.save_file_state.assert_called_once_with()
 
     def test_session_data_ignores_stale_deferred_editor_state(self):
         document = SimpleNamespace(isModified=Mock(return_value=False))
@@ -567,6 +576,7 @@ class StatusBarUpdateTests(unittest.TestCase):
             verticalScrollBar=Mock(return_value=scrollbar),
             get_bookmarks=Mock(return_value='78,86'),
             get_folded_blocks=Mock(return_value='5,9'),
+            save_file_state=Mock(),
         )
         container = SimpleNamespace(edit=editor, file_path='example.py')
         tab_widget = SimpleNamespace(
@@ -582,13 +592,14 @@ class StatusBarUpdateTests(unittest.TestCase):
 
         tabs = scriptEditorClass._get_tabs_data(host, save_full_text=False)
 
-        self.assertEqual(tabs[0]['bookmarks'], '78,86')
-        self.assertEqual(tabs[0]['folds'], '5,9')
+        self.assertNotIn('bookmarks', tabs[0])
+        self.assertNotIn('folds', tabs[0])
         self.assertEqual(tabs[0]['line'], 8)
         self.assertEqual(tabs[0]['column'], 4)
         self.assertEqual(tabs[0]['scroll_v'], 23)
         editor.get_bookmarks.assert_called_once_with()
         editor.get_folded_blocks.assert_called_once_with()
+        editor.save_file_state.assert_called_once_with()
         scrollbar.value.assert_called_once_with()
 
     def test_autosave_skips_identical_backup_state(self):

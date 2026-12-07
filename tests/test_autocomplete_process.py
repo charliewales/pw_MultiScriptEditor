@@ -491,12 +491,15 @@ class AutocompleteProcessTests(unittest.TestCase):
             self.assertLess(max(samples), 20)
 
     def test_executable_accepts_maya_python_and_rejects_store_alias(self):
-        with patch.object(sys, 'executable', r'C:\maya\bin\mayapy.exe'), \
+        mayapy_path = r'C:\maya\bin\mayapy.exe' if os.name == 'nt' else '/opt/maya/bin/mayapy'
+        maya_exe = r'C:\maya\bin\maya.exe' if os.name == 'nt' else '/opt/maya/bin/maya'
+        maya_prefix = r'C:\maya' if os.name == 'nt' else '/opt/maya'
+        with patch.object(sys, 'executable', mayapy_path), \
                 patch('multi_script_editor.core.autocomplete_process.os.path.isfile', return_value=True):
-            self.assertEqual(AutocompleteProcess._executable(), r'C:\maya\bin\mayapy.exe')
+            self.assertEqual(AutocompleteProcess._executable(), mayapy_path)
 
-        with patch.object(sys, 'executable', r'C:\maya\bin\maya.exe'), \
-                patch.object(sys, 'base_prefix', r'C:\maya'), \
+        with patch.object(sys, 'executable', maya_exe), \
+                patch.object(sys, 'base_prefix', maya_prefix), \
                 patch('multi_script_editor.core.autocomplete_process.shutil.which',
                       return_value=r'C:\WindowsApps\python.exe'), \
                 patch('multi_script_editor.core.autocomplete_process.os.path.isfile', return_value=False):

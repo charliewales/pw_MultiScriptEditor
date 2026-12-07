@@ -26,7 +26,23 @@ class DccAdapterAutocompleteTests(unittest.TestCase):
 
     def _import_adapter(self, name, modules):
         module_name = "multi_script_editor.managers." + name
-        sys.modules.pop(module_name, None)
+        previous_module = sys.modules.pop(module_name, None)
+        had_attr = hasattr(managers, name)
+        previous_attr = getattr(managers, name, None)
+        if had_attr:
+            delattr(managers, name)
+
+        def restore_module():
+            if previous_module is None:
+                sys.modules.pop(module_name, None)
+            else:
+                sys.modules[module_name] = previous_module
+            if had_attr:
+                setattr(managers, name, previous_attr)
+            elif hasattr(managers, name):
+                delattr(managers, name)
+
+        self.addCleanup(restore_module)
         script_editor = ModuleType("multi_script_editor.scriptEditor")
         modules = dict(modules)
         modules["multi_script_editor.scriptEditor"] = script_editor

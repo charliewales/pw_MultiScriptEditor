@@ -15,13 +15,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from multi_script_editor import managers, scriptEditor
 from multi_script_editor.core.settings_model import SettingsModel
 from multi_script_editor.icons import icons
-from multi_script_editor.vendor.Qt.QtGui import QIcon, QPixmap
+from multi_script_editor.vendor.Qt.QtGui import QColor, QIcon, QPixmap  # noqa: E402
 from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QWidget
 
 
 def _make_solid_icon(color_name):
     pixmap = QPixmap(16, 16)
-    pixmap.fill(color_name)
+    pixmap.fill(QColor(color_name))
     return QIcon(pixmap)
 
 

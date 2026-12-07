@@ -59,32 +59,32 @@ class ShortcutManagerTests(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self):
-        self.settings_dir = None
+        self.settings_dir = tempfile.TemporaryDirectory()
+        self.original_settings_folder = SettingsModel._get_user_pref_folder
+        settings_dir = self.settings_dir.name
+        SettingsModel._get_user_pref_folder = lambda _model: settings_dir
         if self._testMethodName == 'test_dialog_sizes_are_saved_and_restored':
-            current_settings = SettingsModel().read_settings_from_disk().copy()
+            current_settings = SettingsModel.get_defaults()
             current_settings.pop('shortcut_manager_size', None)
             current_settings.pop('theme_editor_size', None)
-            self.settings_dir = tempfile.TemporaryDirectory()
-            self.original_settings_folder = SettingsModel._get_user_pref_folder
-            settings_dir = self.settings_dir.name
-            SettingsModel._get_user_pref_folder = lambda _model: settings_dir
             SettingsModel._cached_settings = current_settings
             ThemesModel._cached_settings = None
-        self.editor = scriptEditorClass()
+        self.editor = scriptEditorClass(settings_dir=settings_dir)
         self.editor._current_settings.pop('shortcut_manager_size', None)
         self.editor._current_settings.pop('theme_editor_size', None)
-        if self.settings_dir is None:
+        if self._testMethodName != 'test_dialog_sizes_are_saved_and_restored':
             self.editor._presenter.settings_model.write_settings = lambda _settings: None
 
     def tearDown(self):
         self.editor.saveSession = lambda *args, **kwargs: None
+        self.editor.saveSettings = lambda *args, **kwargs: None
+        self.editor.close()
         self.editor.deleteLater()
         self.app.processEvents()
         SettingsModel._cached_settings = None
-        if self.settings_dir is not None:
-            ThemesModel._cached_settings = None
-            SettingsModel._get_user_pref_folder = self.original_settings_folder
-            self.settings_dir.cleanup()
+        ThemesModel._cached_settings = None
+        SettingsModel._get_user_pref_folder = self.original_settings_folder
+        self.settings_dir.cleanup()
 
     def test_manager_is_last_options_action_and_defaults_are_preserved(self):
         options_actions = [

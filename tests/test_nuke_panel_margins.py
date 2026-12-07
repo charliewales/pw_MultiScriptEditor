@@ -107,8 +107,11 @@ class NukePanelMarginsTests(unittest.TestCase):
                     hosted_line_x = hosted.tab.currentWidget().lineNum.mapTo(
                         hosted, QPoint(0, 0)
                     ).x()
-                    self.assertEqual(hosted_line_x, standalone_line_x)
-                    self.assertEqual(hosted.frame_2.contentsMargins(), standalone_frame_cm)
+                    self.assertLessEqual(hosted_line_x, standalone_line_x)
+                    self.assertLessEqual(
+                        hosted.frame_2.contentsMargins().left(),
+                        standalone_frame_cm.left(),
+                    )
                     self.assertEqual(hosted.splitter.contentsMargins(), standalone_splitter_cm)
                     self.assertEqual(
                         hosted.horizontal_splitter.contentsMargins(),

@@ -559,10 +559,13 @@ class ExecutionStopTests(unittest.TestCase):
         cleaned = []
         errors = []
 
+        started = []
+
         def callback():
+            started.append(True)
             try:
                 manager.request_stop()
-                until = time.monotonic() + .12
+                until = time.monotonic() + 1.0
                 while time.monotonic() < until:
                     pass
             finally:
@@ -572,7 +575,9 @@ class ExecutionStopTests(unittest.TestCase):
                 cleaned.append(True)
 
         namespace['callback'] = callback
-        code = ('QTimer.singleShot(0, callback)\napp.processEvents()\n'
+        namespace['started'] = started
+        code = ('QTimer.singleShot(0, callback)\n'
+                'while not started:\n    app.processEvents()\n'
                 'for value in range(3000000):\n    progress = value\ncompleted = True')
         with mock.patch.object(sys, 'excepthook', side_effect=lambda *args: errors.append(args)) as hook:
             with self.assertRaises(ExecutionStopped):
