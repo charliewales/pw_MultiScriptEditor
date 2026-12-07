@@ -38,6 +38,10 @@ from multi_script_editor.widgets.inputWidget import inputClass  # noqa: E402
 
 
 class ReloadEditor(QPlainTextEdit):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.restore_file_state = Mock()
+
     def addText(self, text):
         self.setPlainText(text)
 
@@ -67,6 +71,12 @@ class TabWidgetTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        exception_hook = patch('sys.excepthook')
+        unhandled_exception = exception_hook.start()
+        self.addCleanup(exception_hook.stop)
+        self.addCleanup(unhandled_exception.assert_not_called)
 
     def test_corner_buttons_use_toolbar_button_styling(self):
         tabs = tabWidgetClass()
@@ -208,6 +218,7 @@ class TabWidgetTests(unittest.TestCase):
         tabs = tabWidgetClass()
         container = QWidget()
         container.edit = QPlainTextEdit(container)
+        container.edit.restore_file_state = Mock()
         container.edit.setPlainText("unsaved")
         tabs.addTab(container, "New Tab")
         tabs.yes_no_question = Mock(return_value=False)
@@ -529,6 +540,7 @@ class TabWidgetTests(unittest.TestCase):
         for index in range(12):
             container = QWidget()
             container.edit = QPlainTextEdit(container)
+            container.edit.restore_file_state = Mock()
             container.edit.completer = type(
                 "CompleterStub",
                 (),
@@ -652,6 +664,7 @@ class TabWidgetTests(unittest.TestCase):
         for name in ("one.py", "two.py"):
             container = QWidget()
             container.edit = QPlainTextEdit(container)
+            container.edit.restore_file_state = Mock()
             tabs.addTab(container, name)
             containers.append(container)
         tabs.blockSignals(False)
@@ -688,6 +701,7 @@ class TabWidgetTests(unittest.TestCase):
         for name in ("one.py", "two.py"):
             container = QWidget()
             container.edit = QPlainTextEdit(container)
+            container.edit.restore_file_state = Mock()
             tabs.addTab(container, name)
             containers.append(container)
         tabs.blockSignals(False)
@@ -716,6 +730,7 @@ class TabWidgetTests(unittest.TestCase):
         tabs = tabWidgetClass()
         container = QWidget()
         container.edit = QPlainTextEdit(container)
+        container.edit.restore_file_state = Mock()
         tabs.addTab(container, 'Original')
         tabs.resize(500, 300)
         tabs.show()
@@ -746,6 +761,7 @@ class TabWidgetTests(unittest.TestCase):
         for name in ('First', 'Second'):
             container = QWidget()
             container.edit = QPlainTextEdit(container)
+            container.edit.restore_file_state = Mock()
             tabs.addTab(container, name)
         tabs.resize(500, 300)
         tabs.show()
