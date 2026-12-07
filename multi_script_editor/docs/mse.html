@@ -508,18 +508,18 @@
                 <h2>Key Features</h2>
                 <ul class="rtd-list">
                     <li><strong>Workspace Preservation:</strong> Restores tab order, file paths, unsaved text, modified state, cursor and scroll positions, bookmarks, folding state, dedicated output flags, splitter sizes, and visible panels. Saved unmodified files share bookmarks and folds per file path across sessions and instances.</li>
-                    <li><strong>Python Execution:</strong> Executes selected text or the word under the cursor, the current line, or the complete document in the standalone or active DCC namespace. Includes a toolbar Stop button with live active-execution counter and low-overhead monitoring, nested execution pause/resume tracking, source/command echo toggles, and automatic disabling for non-Python files.</li>
+                    <li><strong>Python Execution:</strong> Executes selected text or the word under the cursor, the current line, or the complete document in the standalone or active DCC namespace (plus MEL execution inside Maya). Includes a toolbar Stop button with live active-execution counter and low-overhead monitoring, nested execution pause/resume tracking, source/command echo toggles, and automatic disabling for non-executable formats.</li>
                     <li><strong>Startup Script:</strong> Automatically runs Python from a file, saved inline code, or both (<code>Inline code + File</code>) silently when the editor opens, with editable inline and file editors in the configuration dialog and access to the restored workspace and editor namespace.</li>
-                    <li><strong>Completion and Validation:</strong> Live runtime completion combined with static Jedi/Parso analysis in an isolated persistent background process, dictionary key completion (<code>.get()</code>, bracket subscripts, object attributes, and f-strings), fuzzy matching, lazy docstring tooltips, live syntax checking, and completion from the active DCC runtime, including Blender's <code>bpy</code>.</li>
+                    <li><strong>Completion and Validation:</strong> Live runtime completion combined with static Jedi/Parso analysis in an isolated persistent background process, dictionary key completion (<code>.get()</code>, bracket subscripts, object attributes, and f-strings), MEL autocompletion (commands, flags, and <code>$</code> variables), Maya <code>cmds</code>/<code>pymel</code> Python flag completion, DCC docstring kwarg completions (Houdini, Nuke, Blender), visibility-based Python sorting, fuzzy matching, lazy docstring tooltips, live syntax checking, and completion from the active DCC runtime, including Blender's <code>bpy</code>.</li>
                     <li><strong>File Explorer:</strong> Direct path navigation, supported-file filtering, directory favorites, tab synchronization, multi-selection, file/folder operations, and external comparison.</li>
                     <li><strong>Outline and Breadcrumbs:</strong> Searchable symbols, cursor following, alphabetical or source ordering, directory navigation, active scope tracking, and keyboard-operated popups.</li>
-                    <li><strong>Quick Navigation:</strong> Command Palette (including Theme Editor and Git actions), recent files, open tabs, go to line, go to symbol, bookmark finder, and searchable snippets.</li>
-                    <li><strong>Editing Tools:</strong> Multi-cursor editing, occurrence selection, line movement, folding, bookmarks, smart Home behavior, delimiter pairing, language-aware comment toggling, quote/f-string helpers, and whitespace conversion.</li>
+                    <li><strong>Quick Navigation:</strong> Command Palette (including Theme Editor, Git actions, and <code>Maya: Show Maya output</code> / <code>Nuke: Show Nuke output</code>), recent files, open tabs, go to line, go to symbol, bookmark finder, and searchable snippets.</li>
+                    <li><strong>Editing Tools:</strong> Multi-cursor editing, occurrence selection, the <strong>Line Operations</strong> submenu (insert, join, indent/unindent, align, clean, sort, and transform case), folding, bookmarks, smart Home behavior, delimiter pairing, language-aware comment toggling, quote/f-string helpers, and whitespace conversion.</li>
                     <li><strong>Git and Diff:</strong> Optional status badges, branch information, diff, stage, unstage, commit, history, discard, repository-relative paths, and external file/folder comparison.</li>
-                    <li><strong>Output Workflow:</strong> Hybrid shared and per-tab dedicated output windows (global or per-tab toggle), execution timestamps with adaptive elapsed formatting, execution navigation bar with start/end toggle and Run-menu query navigation, searchable output, occurrence highlighting, selection-to-tab, full-output-to-tab, save-to-file, clearing, wrapping, and configurable placement.</li>
+                    <li><strong>Output Workflow:</strong> Hybrid shared and per-tab dedicated output windows (global or per-tab toggle), live Maya and Nuke DCC log capture with priority filters, initial history flush, and broadcasting to all active output windows, execution timestamps with adaptive elapsed formatting, execution navigation bar with start/end toggle and Run-menu query navigation, searchable output, occurrence highlighting, selection-to-tab, full-output-to-tab, save-to-file, clearing, wrapping, and configurable placement.</li>
                     <li><strong>Sessions, Snippets, and Clipboard:</strong> Automatic and named sessions, recoverable backups, shared per-file bookmarks and folds, importable snippets, protected defaults, and persistent clipboard history.</li>
-                    <li><strong>Supported Files:</strong> Python, Bash, Batch, PowerShell, CSS, CSV, HTML, INI, JavaScript, JSON, Log, Markdown, reStructuredText, Plain Text, TOML, USD, XML, and YAML.</li>
-                    <li><strong>Themes and Layout:</strong> Custom syntax/UI themes, typography controls, Compact mode (<code>F11</code>), standalone High DPI scaling, theme-matched Windows native title bar, menus and toolbar toggles, status tips, configurable sidebars, and output orientation.</li>
+                    <li><strong>Supported Files:</strong> Python, MEL (<code>.mel</code>), Bash, Batch, PowerShell, CSS, CSV, HTML, INI, JavaScript, JSON, Log, Markdown, reStructuredText, Plain Text, TOML, USD, XML, and YAML.</li>
+                    <li><strong>Themes and Layout:</strong> Custom syntax/UI themes shared across all DCCs (<code>~/.config/mse/</code>), typography controls, Compact mode (<code>F11</code>), High DPI scaling in standalone and Blender, native host DCC window icons, theme-matched Windows native title bar, menus and toolbar toggles, status tips, configurable sidebars, and output orientation.</li>
                     <li><strong>Shortcut Profiles:</strong> Searchable assignments, multiple shortcuts per action, conflict reassignment, custom profiles, and configurable contextual Numpad Enter execution.</li>
                 </ul>
             </section>
@@ -625,16 +625,16 @@
                         <div class="action-desc">Converts selected text into a Python f-string literal.</div>
                     </div>
                     <div class="action-card">
-                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/delete_line.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/duplicate_line.png" alt="" aria-hidden="true">Delete line(s) / Duplicate line(s)</span><kbd>CTRL + D</kbd> / <kbd>CTRL + SHIFT + D</kbd></div>
-                        <div class="action-desc">Deletes or duplicates current lines immediately.</div>
-                    </div>
-                    <div class="action-card">
-                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/move_line_up.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/move_line_down.png" alt="" aria-hidden="true">Move line(s) up / Move line(s) down</span><kbd>ALT + UP</kbd> / <kbd>ALT + DOWN</kbd></div>
-                        <div class="action-desc">Shifts selected lines up or down within the script.</div>
-                    </div>
-                    <div class="action-card">
-                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/select_line.png" alt="" aria-hidden="true">Select line(s)</span><kbd>CTRL + L</kbd></div>
-                        <div class="action-desc">Selects the current line or every line containing a cursor.</div>
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/line_operations.png" alt="" aria-hidden="true">Line Operations</span></div>
+                        <div class="action-desc">Submenu under <strong>Edit &raquo; Line Operations</strong> with line manipulation actions and four nested submenus (all indexed in the Command Palette):
+                            <ul class="feature-list-box">
+                                <li><strong>Direct actions:</strong> <strong>Delete line(s)</strong> (<kbd>CTRL + D</kbd>), <strong>Duplicate line(s)</strong> (<kbd>CTRL + SHIFT + D</kbd>), <strong>Move line(s) up</strong> (<kbd>ALT + UP</kbd>), <strong>Move line(s) down</strong> (<kbd>ALT + DOWN</kbd>), <strong>Select line(s)</strong> (<kbd>CTRL + L</kbd>), <strong>Insert line above</strong> (<kbd>ALT + SHIFT + UP</kbd>), <strong>Insert line below</strong> (<kbd>ALT + SHIFT + DOWN</kbd>), <strong>Join lines</strong>, <strong>Indent lines</strong>, and <strong>Unindent lines</strong>.</li>
+                                <li><strong>Align:</strong> <strong>Align on =</strong>, <strong>Align on :</strong>, and <strong>Align on #</strong> (prompts to apply to the entire document when nothing is selected).</li>
+                                <li><strong>Clean:</strong> <strong>Remove duplicate lines</strong>, <strong>Remove empty lines</strong>, and <strong>Collapse blank lines</strong> (prompts for whole document when nothing is selected).</li>
+                                <li><strong>Sort:</strong> <strong>Sort lines (A-Z)</strong>, <strong>Sort lines (Z-A)</strong>, <strong>Sort lines (Case-sensitive A-Z)</strong>, <strong>Sort lines (Case-sensitive Z-A)</strong>, <strong>Sort lines (Natural ascending)</strong>, <strong>Sort lines (Natural descending)</strong>, <strong>Sort lines by length (Shortest first)</strong>, <strong>Sort lines by length (Longest first)</strong>, and <strong>Reverse lines</strong> (prompts for whole document when nothing is selected).</li>
+                                <li><strong>Transform Case:</strong> <strong>UPPERCASE</strong>, <strong>lowercase</strong>, <strong>Title Case</strong>, and <strong>Toggle snake_case / camelCase</strong> (operates on selection, multi-cursor selections/words, or word under cursor).</li>
+                            </ul>
+                        </div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/add_cursors_to_line_ends.png" alt="" aria-hidden="true">Add cursors to line ends</span><kbd>CTRL + SHIFT + I</kbd></div>
@@ -767,7 +767,7 @@
                 <h3 id="run">Run</h3>
                 <div class="admonition warning">
                     <div class="admonition-title">Warning</div>
-                    <p><strong>Execute selected</strong>, <strong>Execute line</strong>, and <strong>Execute all</strong> are automatically disabled when editing non-Python formats. Untitled tabs use Python. Inspection helpers such as <code>dir()</code> and <code>help()</code> evaluate Python expressions in the same namespace.</p>
+                    <p><strong>Execute selected</strong>, <strong>Execute line</strong>, and <strong>Execute all</strong> are automatically disabled for non-executable formats. Python tabs (including untitled tabs) run in all modes, and <strong>MEL</strong> tabs (<code>.mel</code> files or <strong>New MEL Tab</strong>) execute inside <strong>Maya</strong>. Inspection helpers such as <code>dir()</code> and <code>help()</code> evaluate expressions in the active language/namespace.</p>
                 </div>
 
                 <div class="action-grid">
@@ -781,7 +781,7 @@
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/exec_sel.png" alt="" aria-hidden="true">dir() / help() / print() / type()</span><kbd>ALT + D</kbd> / <kbd>ALT + H</kbd> / <kbd>ALT + E</kbd> / <kbd>ALT + T</kbd></div>
-                        <div class="action-desc">Wraps the selected object/word with Python helper inspection functions and executes it immediately in the active output window. These queries are excluded from execution timing history, while the output navigation toggle button jumps between the start and end of the latest query result (<code>help()</code> automatically scrolls to the start of its output).</div>
+                        <div class="action-desc">Wraps the selected object/word with Python helper inspection functions and executes it immediately in the active output window. In MEL tabs inside Maya, <strong>help()</strong> (<kbd>ALT + H</kbd>) runs <code>help &lt;expr&gt;;</code> and <strong>print()</strong> (<kbd>ALT + E</kbd>) runs <code>print(&lt;expr&gt;);</code> (including <code>$</code> variable names under the cursor). These queries are excluded from execution timing history, while the output navigation toggle button jumps between the start and end of the latest query result (<code>help()</code> automatically scrolls to the start of its output).</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Echo executed code</span></div>
@@ -873,7 +873,7 @@
                 <div class="action-grid">
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/shortcut.png" alt="" aria-hidden="true">Command palette...</span><kbd>CTRL + SHIFT + P</kbd></div>
-                        <div class="action-desc">Searches actions across Bookmarks, Edit, Options, Run, Snippets, and View, plus <strong>Theme: Theme Editor...</strong> and Git actions when version control is enabled. Displays shortcuts and remembers the five most recent commands executed from the palette or menu bar.</div>
+                        <div class="action-desc">Searches actions across Bookmarks, Edit (including <strong>Line Operations</strong>), Options, Run, Snippets, and View, plus <strong>Theme: Theme Editor...</strong>, <strong>Maya: Show Maya output</strong> / <strong>Nuke: Show Nuke output</strong> (in Maya or Nuke), and Git actions when version control is enabled. Displays shortcuts and remembers the five most recent commands executed from the palette or menu bar.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Always on top</span></div>
@@ -881,7 +881,7 @@
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">High DPI scaling</span></div>
-                        <div class="action-desc">Enables High DPI scaling in standalone mode (disabled by default; takes effect on the next restart).</div>
+                        <div class="action-desc">Enables High DPI scaling in standalone mode and Blender (disabled by default; takes effect on the next restart).</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/explorer_panel.png" alt="" aria-hidden="true">Explorer</span><kbd>CTRL + ALT + E</kbd></div>
@@ -1042,6 +1042,14 @@
                         <div class="action-header"><span class="action-title">Results and errors</span></div>
                         <div class="action-desc">Printed text, non-None expression results, and Python error tracebacks appear in the tab's active output window. Qt events continue processing during Python execution so output streams live and long-running Python scripts can be stopped from the toolbar; blocking C/native calls still wait until control returns to Python.</div>
                     </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/maya_color.png" alt="" aria-hidden="true">MEL execution in Maya</span></div>
+                        <div class="action-desc"><code>.mel</code> files and untitled MEL tabs (<strong>Maya &raquo; New MEL Tab</strong>) execute via <code>maya.mel.eval</code>, format results as <code>// Result:</code> and errors as <code>// Error:</code> with MEL syntax highlighting and <code>//</code> execution banners, automatically print bare <code>$variable</code> lines (<code>$myVar</code> &rarr; <code>print($myVar);</code>), capture explicit MEL <code>print</code> output independently of log filters, and support <strong>Run &raquo; help()</strong> and <strong>Run &raquo; print()</strong>.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">Live DCC Output Log (Maya &amp; Nuke)</span></div>
+                        <div class="action-desc">Enabled by default with all priority levels active. Flushes existing DCC session history once at startup and broadcasts incoming log lines to all active output windows (shared and per-tab dedicated). Configure via <strong>Maya &raquo; Maya Output Log</strong> (<code>Show Maya output</code>, <code>Echo all commands (Maya)</code>, presets <code>Show all</code> / <code>Warnings &amp; errors only</code> / <code>Errors only</code>, and levels <code>Commands / History</code>, <code>Results</code>, <code>Info &amp; Display</code>, <code>Warnings</code>, <code>Errors</code>, <code>Stack traces</code>) or <strong>Nuke &raquo; Nuke Output Log</strong> (<code>Show Nuke output</code>, <code>Echo all commands (Nuke)</code>, same presets, and levels <code>Nuke Script Editor</code>, <code>Python Output (stdout)</code>, <code>Errors &amp; Warnings (stderr)</code>), or toggle quickly from the Command Palette.</div>
+                    </div>
                 </div>
             </section>
 
@@ -1060,6 +1068,14 @@
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Smart trigger filtering</span></div>
                         <div class="action-desc">Automatic typing triggers are bounded to the current line and suppressed during cursor navigation, structural edits, and clipboard operations so popups do not interrupt editing. Press <kbd>CTRL + SPACE</kbd> at any time to invoke suggestions manually.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/maya_color.png" alt="" aria-hidden="true">MEL autocompletion</span></div>
+                        <div class="action-desc">In MEL tabs, completion triggers on <code>$</code> variables (script-local plus Maya <code>env</code>), <code>-</code> flags (parsed from <code>cmds.help</code> for the active command), local <code>proc</code> definitions, MEL keywords/builtins, and Maya commands with lazy docstrings. Accepting a command, flag, or keyword automatically appends a trailing space; completion is suppressed inside <code>//</code> comments, strings, and numeric literals.</div>
+                    </div>
+                    <div class="action-card">
+                        <div class="action-header"><span class="action-title">DCC flags, kwargs &amp; visibility sorting</span></div>
+                        <div class="action-desc">Suggests <code>flag=</code> keyword arguments inside Python calls to <code>maya.cmds</code> and <code>pymel.core</code>, extracts <code>param=</code> kwargs from docstrings / <code>inspect.signature</code> (excluding positional-only parameters) in Houdini, Nuke, and Blender, and sorts Python completions by visibility (public names first, then <code>_private</code>, then <code>__dunder__</code>).</div>
                     </div>
                 </div>
             </section>
@@ -1096,7 +1112,7 @@
                 <div class="action-grid">
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/add_tab.png" alt="" aria-hidden="true"><img class="action-icon" src="../icons/close_tab.png" alt="" aria-hidden="true">New / Close tab</span><kbd>CTRL + T</kbd> / <kbd>CTRL + W</kbd></div>
-                        <div class="action-desc">Creates a new empty tab or closes the active tab. New tabs are named <strong>New Tab 1</strong>, <strong>New Tab 2</strong>, and so on, taking existing open and saved-session tab numbers into account. At least one editor tab is always kept open.</div>
+                        <div class="action-desc">Creates a new empty tab or closes the active tab. New Python tabs are named <strong>New Tab 1</strong>, <strong>New Tab 2</strong>, and so on, taking existing open and saved-session tab numbers into account. In Maya, <strong>Maya &raquo; New MEL Tab</strong> opens an untitled MEL tab (<strong>MEL 1</strong>, <strong>MEL 2</strong>, ...) with a colored Maya tab icon (combined side-by-side with the console icon when Dedicated Output is active), and duplicating or saving sessions preserves the tab's MEL language. At least one editor tab is always kept open.</div>
                     </div>
                     <div class="action-card">
                         <div class="action-header"><span class="action-title">Switch tabs</span><kbd>CTRL + TAB</kbd></div>
@@ -1232,7 +1248,7 @@
             <!-- Host Integration Section -->
             <section id="host-integrations">
                 <h2>Host Integrations</h2>
-                <p><code>multi_script_editor.show()</code> detects Blender, Houdini, Maya, or Nuke and executes Python in that application's live namespace. Standalone mode uses its own persistent namespace. Host completion is sourced from the live DCC modules rather than bundled copies.</p>
+                <p><code>multi_script_editor.show()</code> detects Blender, Houdini, Maya, or Nuke and executes Python (and MEL in Maya) in that application's live namespace. Standalone mode uses its own persistent namespace. Host completion is sourced from the live DCC modules rather than bundled copies. Embedded DCC windows inherit the host application's native window icon and scope editor shortcuts to the focused editor (claiming <kbd>CTRL + TAB</kbd> and <kbd>CTRL + W</kbd> via <code>ShortcutOverride</code>) so host DCC shortcuts remain unaffected.</p>
 
                 <h3 id="compact-embedding">Embed a compact editor in another Qt application</h3>
                 <p>Use <code>create_editor_instance(parent=..., compact=True)</code> to embed the code editor and line-number gutter in a dialog or another layout. Create widgets on the GUI thread. The host and MSE must use the same Qt binding; when necessary, set <code>QT_PREFERRED_BINDING</code> to <code>PySide2</code> or <code>PySide6</code> before importing MSE.</p>
@@ -1266,9 +1282,9 @@ if owns_app:
 
                 <h3>Blender</h3>
                 <ul class="rtd-list">
-                    <li><code>multi_script_editor.showBlender()</code> launches or reuses a single editor window and automatically imports <code>bpy</code> into the execution namespace.</li>
+                    <li><code>multi_script_editor.show()</code> / <code>multi_script_editor.showBlender()</code> launches or reuses a single editor window and automatically imports <code>bpy</code> into the execution namespace.</li>
                     <li>Qt events are processed through a persistent <code>bpy.app.timers</code> callback, keeping Blender responsive without starting a nested Qt event loop.</li>
-                    <li>Preferences are stored under Blender's user <code>CONFIG</code> directory.</li>
+                    <li>Uses native window parenting on Windows (<code>GWLP_HWNDPARENT</code>) and Linux X11 (<code>XSetTransientForHint</code>), inherits Blender's native window icon, and respects <strong>View &raquo; High DPI scaling</strong>.</li>
                 </ul>
 
                 <h3>Houdini</h3>
@@ -1280,9 +1296,11 @@ if owns_app:
 
                 <h3>Maya</h3>
                 <ul class="rtd-list">
-                    <li>Completes Maya node types for <code>cmds.createNode</code>/<code>pm.createNode</code> and scene nodes for <code>PyNode</code>.</li>
+                    <li>Completes Maya node types for <code>cmds.createNode</code>/<code>pm.createNode</code>, scene nodes for <code>PyNode</code>, and <code>flag=</code> kwargs in Python calls to <code>maya.cmds</code> and <code>pymel.core</code>.</li>
+                    <li>Full MEL support via <strong>Maya &raquo; New MEL Tab</strong> (<code>MEL #</code>), MEL syntax highlighting, MEL execution (including bare <code>$variable</code> printing and <strong>Run &raquo; help()</strong> / <strong>print()</strong>), and MEL autocomplete.</li>
+                    <li>Live log capture via <strong>Maya &raquo; Maya Output Log</strong> with priority filters and <code>Echo all commands (Maya)</code>.</li>
                     <li>Alt-modified node drops generate PyMEL <code>PyNode</code> expressions when PyMEL is active or quoted node names for <code>maya.cmds</code>.</li>
-                    <li><strong>Save to shelf</strong> creates a Python button on the current shelf using the active tab and a selectable Maya icon. Floating and docked launch modes are supported (<code>multi_script_editor.show(dock=True)</code> embeds into a Maya <code>workspaceControl</code>, with legacy <code>dockControl</code> fallback).</li>
+                    <li><strong>Save to shelf</strong> creates a Python or MEL button (<code>sourceType="mel"</code> for MEL tabs) on the current shelf using the active tab and a selectable Maya icon. Floating and docked launch modes are supported (<code>multi_script_editor.show(dock=True)</code> embeds into a Maya <code>workspaceControl</code>, with legacy <code>dockControl</code> fallback).</li>
                     <li>Static autocompletion runs in an isolated background Python worker without leaking host <code>PYTHONPATH</code>/<code>PYTHONHOME</code> variables while preserving external analysis paths.</li>
                 </ul>
 
@@ -1290,14 +1308,15 @@ if owns_app:
                 <ul class="rtd-list">
                     <li>Completes node classes for <code>createNode</code>, <code>allNodes</code>, and <code>selectedNodes</code>; live node names for <code>toNode</code>; and knob names in node-index expressions.</li>
                     <li><strong>Read PyScript Knob</strong> and <strong>Save To PyScript Knob</strong> transfer <code>PyScript_Knob</code>/<code>PythonCustomKnob</code> code. <strong>From Selected</strong> converts selected nodes to <code>nuke.toNode(...)</code>, while <strong>From Clipboard</strong> extracts node names from copied Nuke script text.</li>
-                    <li>Floating-window and registered-panel launch modes are supported.</li>
+                    <li>Live log capture via <strong>Nuke &raquo; Nuke Output Log</strong> with priority filters and <code>Echo all commands (Nuke)</code>.</li>
+                    <li>Floating-window (parented to Nuke's main <code>DockMainWindow</code> and kept above on Linux via <code>Qt.Dialog</code>) and registered-panel launch modes are supported with aligned margins.</li>
                 </ul>
             </section>
 
             <!-- Settings, Sessions and Status Section -->
             <section id="state-and-status">
                 <h2>Settings, Sessions &amp; Status</h2>
-                <p>Preferences are stored in an <code>mse_settings</code> directory under the current host's user-preference location. <strong>Options &raquo; Open settings folder</strong> opens the exact directory. Existing legacy preference files and named-session folders are migrated there when possible.</p>
+                <p>Settings, sessions, and themes are stored under a unified <code>~/.config/mse/</code> root (ignoring Windows <code>Documents</code> <code>HOME</code> overrides). <strong>Options &raquo; Open settings folder</strong> opens the active host directory. Custom themes are shared across all DCCs and standalone in <code>~/.config/mse/pw_scriptEditor_themes.json</code>, while per-DCC folders (<code>~/.config/mse/&lt;dcc&gt;/</code> for <code>maya</code>, <code>hou</code>, <code>nuke</code>, <code>blender</code>, and <code>standalone</code>) store global preferences (<code>pw_scriptEditor_pref.json</code>), snippets, shared file states, clipboard history, named sessions, and shortcut profiles. For DCC hosts, version-scoped overrides in <code>~/.config/mse/&lt;dcc&gt;/versions/&lt;version&gt;.json</code> (plus <code>&lt;version&gt;_session.json</code> and <code>&lt;version&gt;_session_backup.json</code>) isolate appearance/theme/font, High DPI, recent files, Explorer path, startup script, window geometry/splitters, and sessions per DCC version (standalone remains unversioned). Existing legacy preference files, themes, and named-session folders are migrated automatically without deleting originals.</p>
                 <div class="action-grid">
                     <div class="action-card">
                         <div class="action-header"><span class="action-title"><img class="action-icon" src="../icons/restore_backup.png" alt="" aria-hidden="true">Automatic session, backup &amp; shared file state</span></div>
@@ -1345,7 +1364,7 @@ if owns_app:
                     <li><strong>Typography &amp; Font Inheritance:</strong> Define a custom font for your theme. Configurable checkboxes allow forcing theme font on completion popups, menus, outline, symbols, status bar, and tab labels.</li>
                     <li><strong>Granular Interface Text Sizing:</strong> Choose the base font with <strong>Choose Font</strong>, then adjust independent numeric sizes for the completer, line numbers, menus, tab labels, symbols popup, outline sidebar, output panel, and status bar.</li>
                     <li><strong>Reset Controls:</strong> Right-click a size field to restore its default proportion of the base font, or the tab radius to reset it. Right-click <strong>Choose Font</strong> to restore the global font and reset the dependent sizes.</li>
-                    <li><strong>Save and Delete:</strong> <strong>Save</strong> stores the edited colors and font settings under a theme name. Using a built-in theme name creates a <strong>(Custom)</strong> variant; replacing an existing custom theme requires confirmation. <strong>Delete</strong> removes a saved custom theme after confirmation.</li>
+                    <li><strong>Save and Delete:</strong> <strong>Save</strong> stores the edited colors and font settings under a theme name in <code>~/.config/mse/pw_scriptEditor_themes.json</code> so custom themes are automatically shared across all DCCs and standalone (legacy per-DCC themes are merged on first load). Using a built-in theme name creates a <strong>(Custom)</strong> variant; replacing an existing custom theme requires confirmation. <strong>Delete</strong> removes a saved custom theme after confirmation.</li>
                     <li><strong>Import and Export:</strong> Export the current theme to JSON or import a JSON theme and choose its name. Existing custom names require confirmation before replacement.</li>
                     <li><strong>Apply and Close:</strong> <strong>Ok</strong> applies the selected theme and asks to save edited values when needed. Closing or choosing <strong>Cancel</strong> with unsaved changes offers Save, Discard, or Cancel. Escape does not close this dialog.</li>
                     <li><strong>Layout Customization:</strong> Adjust tab corner radius and resize the dialog; its dimensions are remembered the next time it opens.</li>
