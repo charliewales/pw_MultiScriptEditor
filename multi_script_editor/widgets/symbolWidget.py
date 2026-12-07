@@ -91,7 +91,7 @@ class SymbolWidget(SearchPopupWidget):
             if w > max_text_width:
                 max_text_width = w
 
-        self.resize_and_move(max_text_width)
+        self.resize_and_move(max_text_width, item_count=len(self.symbols))
         self.populate_list("")
 
     def populate_list(self, filter_text):

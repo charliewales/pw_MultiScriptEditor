@@ -83,6 +83,60 @@ class SymbolWidgetTests(unittest.TestCase):
         )
         parent.deleteLater()
 
+    def test_short_symbol_list_uses_wider_default_and_compact_height(self):
+        editor = QWidget()
+        editor.resize(1000, 800)
+        widget = SymbolWidget(self.symbols, center_widget=editor, colors={})
+        try:
+            self.assertGreaterEqual(widget.width(), 500)
+            self.assertLessEqual(widget.width(), editor.width() - 40)
+            self.assertLessEqual(widget.height(), 300)
+        finally:
+            widget.deleteLater()
+            editor.deleteLater()
+
+    def test_long_symbol_list_expands_to_available_editor_height(self):
+        editor = QWidget()
+        editor.resize(1000, 800)
+        many_symbols = [
+            {"name": "sym_{}".format(i), "line": i + 1, "type": "function"}
+            for i in range(80)
+        ]
+        widget = SymbolWidget(many_symbols, center_widget=editor, colors={})
+        try:
+            self.assertEqual(widget.height(), 760)
+            self.assertLessEqual(widget.height(), editor.height() - 40)
+        finally:
+            widget.deleteLater()
+            editor.deleteLater()
+
+    def test_small_editor_clamps_popup_inside_bounds(self):
+        editor = QWidget()
+        editor.resize(360, 260)
+        many_symbols = [
+            {"name": "very_long_symbol_name_{}".format(i), "line": i + 1, "type": "function"}
+            for i in range(80)
+        ]
+        widget = SymbolWidget(many_symbols, center_widget=editor, colors={})
+        try:
+            self.assertLessEqual(widget.width(), 360)
+            self.assertLessEqual(widget.height(), 260)
+        finally:
+            widget.deleteLater()
+            editor.deleteLater()
+
+    def test_resize_and_move_without_item_count_is_backwards_compatible(self):
+        editor = QWidget()
+        editor.resize(1000, 800)
+        widget = SymbolWidget(self.symbols, center_widget=editor, colors={})
+        try:
+            widget.resize_and_move(120)
+            self.assertGreaterEqual(widget.width(), 480)
+            self.assertGreaterEqual(widget.height(), 200)
+        finally:
+            widget.deleteLater()
+            editor.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()
