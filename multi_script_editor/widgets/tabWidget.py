@@ -668,8 +668,21 @@ class tabWidgetClass(QTabWidget):
                     modified = bool(
                         getattr(edit, 'needs_loading_modified', False)
                     )
-                    if file_path and os.path.exists(file_path) and not modified:
-                        text, used_replacement = read_file_text_with_info(file_path)
+                    if file_path and not modified and (
+                        os.path.exists(file_path) or hasattr(edit, '_read_error_read_only')
+                    ):
+                        try:
+                            text, used_replacement = read_file_text_with_info(file_path)
+                        except OSError as e:
+                            if not hasattr(edit, '_read_error_read_only'):
+                                edit._read_error_read_only = edit.isReadOnly()
+                            edit.setReadOnly(True)
+                            if hasattr(self.p, 'out'):
+                                self.p.out.showMessage('Error opening file: %s (%s)' % (file_path, e))
+                            return
+                        if hasattr(edit, '_read_error_read_only'):
+                            edit.setReadOnly(edit._read_error_read_only)
+                            delattr(edit, '_read_error_read_only')
                         container._encoding_lossy = used_replacement
                         try:
                             container._loaded_mtime = os.path.getmtime(file_path)

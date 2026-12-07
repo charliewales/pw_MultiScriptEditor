@@ -34,9 +34,9 @@ def write_file_text_atomic(path, text, encoding='utf-8'):
                 pass
 
 
-def read_file_text_with_info(path, raise_on_error=False):
+def read_file_text_with_info(path, raise_on_error=True):
     """
-    Safely read text from a file, returning (text, used_replacement).
+    Read text as (text, used_replacement), propagating I/O errors by default.
     """
     if not os.path.exists(path):
         if raise_on_error:

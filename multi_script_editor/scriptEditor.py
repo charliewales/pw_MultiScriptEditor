@@ -2194,7 +2194,11 @@ class scriptEditorClass(QMainWindow):
                         and os.path.exists(file_path)
                         and not modified
                     ):
-                        text = read_file_text(file_path)
+                        try:
+                            text = read_file_text(file_path)
+                        except OSError:
+                            is_active = False
+                if is_active:
                     if text or modified:
                         w.addText(text or "")
                         w.document().clearUndoRedoStacks()
@@ -3061,7 +3065,11 @@ class scriptEditorClass(QMainWindow):
 
     def loadScript(self, file_path=None):
         if file_path and isinstance(file_path, str) and os.path.exists(file_path):
-            text, used_replacement = read_file_text_with_info(file_path)
+            try:
+                text, used_replacement = read_file_text_with_info(file_path)
+            except OSError as e:
+                self.show_warning_msg('Open Error', 'Error opening file: %s (%s)' % (file_path, e))
+                return
             self.tab.addNewTab(os.path.basename(file_path), text, file_path=file_path)
             current_w = self.tab.currentWidget()
             if current_w is not None:
@@ -3075,7 +3083,11 @@ class scriptEditorClass(QMainWindow):
         path = QFileDialog.getOpenFileName(self, 'Open script', d, FILE_DIALOG_FILTER_STRING)
         if path[0]:
             if os.path.exists(path[0]):
-                text, used_replacement = read_file_text_with_info(path[0])
+                try:
+                    text, used_replacement = read_file_text_with_info(path[0])
+                except OSError as e:
+                    self.show_warning_msg('Open Error', 'Error opening file: %s (%s)' % (path[0], e))
+                    return
                 self.tab.addNewTab(os.path.basename(path[0]), text, file_path=path[0])
                 current_w = self.tab.currentWidget()
                 if current_w is not None:
@@ -3140,7 +3152,11 @@ class scriptEditorClass(QMainWindow):
 
     def openRecentFile(self, path):
         if os.path.exists(path):
-            text, used_replacement = read_file_text_with_info(path)
+            try:
+                text, used_replacement = read_file_text_with_info(path)
+            except OSError as e:
+                self.show_warning_msg('Open Error', 'Error opening file: %s (%s)' % (path, e))
+                return
             curr_idx = self.tab.currentIndex()
             insert_idx = curr_idx + 1 if curr_idx >= 0 else None
             self.tab.addNewTab(os.path.basename(path), text, file_path=path, insert_index=insert_idx)

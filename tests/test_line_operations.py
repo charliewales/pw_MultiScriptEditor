@@ -282,6 +282,62 @@ class InputWidgetLineOperationsTests(unittest.TestCase):
         editor.unindent_lines()
         self.assertEqual(editor.toPlainText(), 'fooBar\nbazQux')
 
+    def test_multicursor_indent_preserves_utf16_cursor_and_anchor(self):
+        editor = self._make_editor('\U0001f600\ny')
+        cursors = [QTextCursor(editor.document()) for _ in range(2)]
+        for cursor, position in zip(cursors, (2, 4)):
+            cursor.setPosition(position)
+        editor.multi_cursor_manager.multi_cursors = cursors
+        editor.indent_lines()
+        self.assertEqual(editor.toPlainText(), '    \U0001f600\n    y')
+        self.assertEqual(
+            [(c.positionInBlock(), c.anchor() - c.block().position())
+             for c in editor.multi_cursor_manager.multi_cursors],
+            [(6, 6), (5, 5)],
+        )
+        for cursor in reversed(editor.multi_cursor_manager.multi_cursors):
+            cursor.insertText('X')
+        self.assertEqual(editor.toPlainText(), '    \U0001f600X\n    yX')
+
+    def test_multicursor_case_transforms_each_original_word_once(self):
+        for text, positions, expected, offsets in (
+            ('foo_bar', (1, 5), 'fooBar', (1, 5)),
+            ('fooBar', (1, 5), 'foo_bar', (1, 5)),
+            ('foo_bar baz_qux', (1, 5, 10), 'fooBar bazQux', (1, 5, 9)),
+        ):
+            with self.subTest(text=text):
+                editor = self._make_editor(text)
+                cursors = [QTextCursor(editor.document()) for _ in positions]
+                for cursor, position in zip(cursors, positions):
+                    cursor.setPosition(position)
+                editor.multi_cursor_manager.multi_cursors = cursors
+                editor.transform_case('toggle_snake_camel')
+                self.assertEqual(editor.toPlainText(), expected)
+                self.assertEqual(tuple(c.position() for c in
+                                       editor.multi_cursor_manager.multi_cursors), offsets)
+                editor.undo()
+                self.assertEqual(editor.toPlainText(), text)
+
+    def test_multicursor_case_shared_word_with_separate_selection(self):
+        editor = self._make_editor('foo_bar baz_qux')
+        cursors = [QTextCursor(editor.document()) for _ in range(3)]
+        cursors[0].setPosition(0)
+        cursors[0].setPosition(7, QTextCursor.KeepAnchor)
+        cursors[1].setPosition(9)
+        cursors[2].setPosition(13)
+        editor.multi_cursor_manager.multi_cursors = cursors
+        editor.transform_case('toggle_snake_camel')
+        self.assertEqual(editor.toPlainText(), 'fooBar bazQux')
+        self.assertEqual(
+            [(c.anchor(), c.position()) for c in
+             editor.multi_cursor_manager.multi_cursors],
+            [(0, 6), (8, 8), (12, 12)],
+        )
+        editor.undo()
+        self.assertEqual(editor.toPlainText(), 'foo_bar baz_qux')
+        editor.redo()
+        self.assertEqual(editor.toPlainText(), 'fooBar bazQux')
+
     def test_transform_case_word_under_cursor_and_indent_unindent(self):
         editor = self._make_editor('hello_world')
         cursor = editor.textCursor()

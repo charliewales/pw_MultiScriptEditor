@@ -40,6 +40,107 @@ class DataLossAuditTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 read_file_text_with_info(str(missing), raise_on_error=True)
 
+    def test_open_file_read_error_does_not_create_empty_tab(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / 'source.py'
+            original = 'valuable = 123\n'
+            target.write_text(original, encoding='utf-8')
+            editor = scriptEditorClass(settings_dir=Path(tmp) / 'settings')
+            try:
+                editor.tab.current().setPlainText('keep current buffer')
+                tab_count = editor.tab.count()
+                recent = list(editor._current_settings.get('recent_files', []))
+                for route in ('direct', 'dialog', 'recent'):
+                    with self.subTest(route=route), patch(
+                        'multi_script_editor.core.file_utils.open',
+                        side_effect=PermissionError('read denied'),
+                    ), patch.object(editor, 'show_warning_msg') as warning, patch(
+                        'multi_script_editor.scriptEditor.QFileDialog.getOpenFileName',
+                        return_value=(str(target), ''),
+                    ):
+                        if route == 'recent':
+                            editor.openRecentFile(str(target))
+                        else:
+                            editor.loadScript(str(target) if route == 'direct' else None)
+                        warning.assert_called_once()
+                        self.assertEqual(editor.tab.count(), tab_count)
+                        self.assertEqual(editor.tab.getCurrentText(), 'keep current buffer')
+                        self.assertEqual(editor._current_settings.get('recent_files', []), recent)
+                    self.assertEqual(target.read_text(encoding='utf-8'), original)
+            finally:
+                editor.autosave_timer.stop()
+                editor.session_save_timer.stop()
+                editor.saveSession = lambda *args, **kwargs: None
+                editor.deleteLater()
+                self.app.processEvents()
+
+    def test_default_file_read_propagates_io_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / 'source.py'
+            target.write_text('original', encoding='utf-8')
+            with patch('multi_script_editor.core.file_utils.open',
+                       side_effect=PermissionError('read denied')):
+                with self.assertRaises(PermissionError):
+                    read_file_text_with_info(str(target))
+
+    def test_failed_session_file_read_keeps_deferred_state_for_retry(self):
+        for active in (False, True):
+            with self.subTest(active=active), tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp) / 'source.py'
+                target.write_text('valuable = 123\n', encoding='utf-8')
+                editor = scriptEditorClass(settings_dir=Path(tmp) / 'settings')
+                try:
+                    with patch('multi_script_editor.core.file_utils.open',
+                               side_effect=PermissionError('read denied')):
+                        editor.loadSession([
+                            {'name': 'scratch', 'active': not active},
+                            {'name': target.name, 'file_path': str(target),
+                             'active': active, 'line': 1, 'column': 4},
+                        ])
+                        editor.tab.setCurrentIndex(1)
+                        editor.tab.onTabChanged(1)
+                        edit = editor.tab.current()
+                        self.assertTrue(edit.isReadOnly())
+                        self.assertEqual(edit.needs_loading_file, str(target))
+                        self.assertEqual(edit.needs_loading_column, 4)
+                        with self.assertRaises(PermissionError):
+                            editor.tab.getTabText(1)
+                    moved_target = target.with_suffix('.unavailable')
+                    target.rename(moved_target)
+                    editor.tab.onTabChanged(1)
+                    self.assertTrue(edit.isReadOnly())
+                    self.assertEqual(edit.needs_loading_file, str(target))
+                    moved_target.rename(target)
+                    editor.tab.onTabChanged(1)
+                    self.assertEqual(edit.toPlainText(), 'valuable = 123\n')
+                    self.assertFalse(hasattr(edit, 'needs_loading_file'))
+                    self.assertFalse(edit.isReadOnly())
+                    self.assertEqual(edit.textCursor().positionInBlock(), 4)
+                    self.assertFalse(editor.tab.signalsBlocked())
+                finally:
+                    editor.autosave_timer.stop()
+                    editor.session_save_timer.stop()
+                    editor.saveSession = lambda *args, **kwargs: None
+                    editor.deleteLater()
+                    self.app.processEvents()
+
+    def test_align_preserves_backslash_continued_strings(self):
+        for quote in ("'", '"'):
+            for separator in ('=', ':', '#'):
+                with self.subTest(quote=quote, separator=separator):
+                    lines = [
+                        's = ' + quote + 'start' + '\\',
+                        'inside' + separator + 'literal' + '\\',
+                        'longer' + separator + 'literal' + quote,
+                        'x = 1',
+                    ]
+                    aligned = align_lines(lines, separator)
+                    self.assertEqual(aligned[1:3], lines[1:3])
+                    before, after = {}, {}
+                    exec('\n'.join(lines), before)
+                    exec('\n'.join(aligned), after)
+                    self.assertEqual(after['s'], before['s'])
+
     def test_atomic_save_preserves_relative_symlink_chain(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / 'real.py'

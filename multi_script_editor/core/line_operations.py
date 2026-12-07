@@ -136,10 +136,12 @@ def _find_separator_outside_strings(line, separator, active_multiline_quote=None
     i = 0
     quote = active_multiline_quote
     found_idx = None
+    continued_string = False
     while i < n:
         ch = line[i]
         if quote is not None:
             if ch == '\\':
+                continued_string = i == n - 1
                 i += 2
                 continue
             if line.startswith(quote, i):
@@ -174,7 +176,7 @@ def _find_separator_outside_strings(line, separator, active_multiline_quote=None
                     found_idx = i
 
         i += 1
-    ending_multiline = quote if quote in ("'''", '"""') else None
+    ending_multiline = quote if quote in ("'''", '"""') or continued_string else None
     return found_idx, ending_multiline
 
 

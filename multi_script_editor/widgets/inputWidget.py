@@ -1675,11 +1675,11 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
 
             position = position_block.position() + min(
                 position_column,
-                len(position_block.text()),
+                position_block.length() - 1,
             )
             anchor = anchor_block.position() + min(
                 anchor_column,
-                len(anchor_block.text()),
+                anchor_block.length() - 1,
             )
             cursor = QTextCursor(document)
             cursor.setPosition(anchor)
@@ -3514,24 +3514,38 @@ class inputClass(BaseTextWidgetMixin, QPlainTextEdit):
             ):
                 return
             doc = self.document()
-            cursors = list(self.multi_cursor_manager.multi_cursors)
+            cursors = []
+            for mc in self.multi_cursor_manager.multi_cursors:
+                work = QTextCursor(mc)
+                word_range = None
+                rel_offset = None
+                if not work.hasSelection():
+                    orig_pos = work.position()
+                    work.select(QTextCursor.WordUnderCursor)
+                    word_range = (work.selectionStart(), work.selectionEnd())
+                    rel_offset = orig_pos - work.selectionStart()
+                cursors.append((work, word_range, rel_offset))
             edit_cursor = QTextCursor(doc)
             edit_cursor.beginEditBlock()
             updated = []
+            transformed_words = {}
             try:
-                for mc in reversed(cursors):
-                    work = QTextCursor(mc)
-                    if not work.hasSelection():
-                        orig_pos = work.position()
-                        work.select(QTextCursor.WordUnderCursor)
-                        word_start = work.selectionStart()
-                        rel_offset = max(0, orig_pos - word_start)
-                        text = work.selection().toPlainText()
-                        transformed = line_operations.transform_case(text, mode)
-                        if text and transformed != text:
-                            work.insertText(transformed)
+                for work, word_range, rel_offset in reversed(cursors):
+                    if word_range is not None:
+                        if word_range not in transformed_words:
+                            word_start = work.selectionStart()
+                            text = work.selection().toPlainText()
+                            transformed = line_operations.transform_case(text, mode)
+                            if text and transformed != text:
+                                work.insertText(transformed)
+                            start_cursor = QTextCursor(doc)
+                            start_cursor.setPosition(word_start)
+                            transformed_words[word_range] = (
+                                start_cursor, self._utf16_len(transformed)
+                            )
+                        start_cursor, word_length = transformed_words[word_range]
                         res = QTextCursor(doc)
-                        res.setPosition(word_start + min(rel_offset, self._utf16_len(transformed)))
+                        res.setPosition(start_cursor.position() + min(rel_offset, word_length))
                         updated.append(res)
                     else:
                         start = work.selectionStart()
