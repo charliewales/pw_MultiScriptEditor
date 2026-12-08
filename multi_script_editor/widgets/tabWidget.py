@@ -1700,7 +1700,7 @@ class tabWidgetClass(QTabWidget):
         text = self.tabText(index)
         return text
 
-    def _next_untitled_tab_name(self, base_name='New Tab'):
+    def _next_untitled_tab_name(self, base_name='New'):
         names = [self.tabText(index) for index in range(self.count())]
         presenter = getattr(self.p, '_presenter', None)
         session_model = getattr(presenter, 'session_model', None)
@@ -1723,17 +1723,17 @@ class tabWidgetClass(QTabWidget):
             language='mel',
         )
 
-    def addNewTab(self, name='New Tab', text=None, file_path=None, make_current=True, insert_index=None, git_status=None, language=None):
+    def addNewTab(self, name='New', text=None, file_path=None, make_current=True, insert_index=None, git_status=None, language=None):
         language = language.lower() if isinstance(language, str) and language.strip() else None
         # Ensure name is a string and handle PySide6 signal boolean parameter
         if isinstance(name, bool) or name is None:
-            name = 'MEL' if language == 'mel' else 'New Tab'
+            name = 'MEL' if language == 'mel' else 'New'
         else:
             name = str(name)
-        if name == 'New Tab' and language == 'mel':
+        if name == 'New' and language == 'mel':
             name = self._next_untitled_tab_name('MEL')
-        elif name == 'New Tab':
-            name = self._next_untitled_tab_name('New Tab')
+        elif name == 'New':
+            name = self._next_untitled_tab_name('New')
         elif name == 'MEL':
             name = self._next_untitled_tab_name('MEL')
 

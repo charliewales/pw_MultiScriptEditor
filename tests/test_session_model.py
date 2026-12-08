@@ -87,25 +87,25 @@ class SessionModelTests(unittest.TestCase):
                 settings_model.return_value._get_user_pref_folder.return_value = folder
                 model = session_model.SessionModel()
 
-            model._write_json(model.path, [{'name': 'New Tab 4'}])
+            model._write_json(model.path, [{'name': 'New 4'}])
 
-            self.assertEqual(['New Tab 4'], model.getSessionTabNames())
+            self.assertEqual(['New 4'], model.getSessionTabNames())
 
     def test_new_tab_name_uses_open_and_saved_tab_numbers(self):
         tabs = SimpleNamespace(
             count=lambda: 2,
-            tabText=lambda index: ['New Tab 1', 'New Tab 3'][index],
+            tabText=lambda index: ['New 1', 'New 3'][index],
             p=SimpleNamespace(
                 _presenter=SimpleNamespace(
                     session_model=SimpleNamespace(
-                        getSessionTabNames=lambda: ['New Tab 4']
+                        getSessionTabNames=lambda: ['New 4']
                     )
                 )
             ),
         )
 
         self.assertEqual(
-            'New Tab 5', tabWidgetClass._next_untitled_tab_name(tabs)
+            'New 5', tabWidgetClass._next_untitled_tab_name(tabs)
         )
 
 
