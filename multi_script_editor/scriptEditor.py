@@ -4485,10 +4485,14 @@ class scriptEditorClass(QMainWindow):
             snippets_model = SnippetsModel(owner=self)
             defaults = snippets_model.get_defaults().get('snippets', {})
             added_defaults_separator = False
-            has_user_snippets = any(name not in defaults for name in snippets)
+            user_snippet_names = {
+                name for name, code in snippets.items()
+                if name not in defaults or code != defaults[name]
+            }
+            has_user_snippets = bool(user_snippet_names)
 
             for name in snippets.keys():
-                if name in defaults and not added_defaults_separator:
+                if name not in user_snippet_names and not added_defaults_separator:
                     if has_user_snippets:
                         self.snippets_menu.addSeparator()
                     added_defaults_separator = True
@@ -4499,7 +4503,7 @@ class scriptEditorClass(QMainWindow):
                 act.triggered.connect(lambda checked=False, n=name: self._insert_snippet_text(snippets[n]))
                 self.snippets_menu.addAction(act)
 
-                if name not in defaults:
+                if name in user_snippet_names:
                     del_act = QAction(name, self)
                     del_act.setStatusTip(f"Delete snippet: {name}")
                     del_act.setIcon(QIcon(icons['saved_snippet']))

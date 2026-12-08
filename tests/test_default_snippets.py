@@ -6,6 +6,7 @@ import pytest
 from multi_script_editor import managers
 from multi_script_editor.core.settings_model import SnippetsModel
 from multi_script_editor.scriptEditor import scriptEditorClass
+from multi_script_editor.vendor.Qt.QtWidgets import QApplication, QMessageBox
 
 
 @pytest.mark.parametrize('host, title, module', [
@@ -59,3 +60,37 @@ def test_builtin_snippets_are_not_saved_as_user_content(monkeypatch, tmp_path):
     merged = scriptEditorClass._get_snippets(editor)
     assert 'Nuke: Basic Scene' in merged
     assert 'Blender: Basic Scene' not in merged
+
+
+@pytest.mark.parametrize('host, name', [
+    ('maya', 'Maya: Basic Scene'),
+    ('nuke', 'Nuke: Basic Scene'),
+    ('hou', 'Houdini: Basic Scene'),
+    ('blender', 'Blender: Basic Scene'),
+    (None, 'Qt: Basic Window'),
+])
+def test_delete_menu_reverts_customized_default(monkeypatch, tmp_path, host, name):
+    app = QApplication.instance() or QApplication([])
+    editor = scriptEditorClass(settings_dir=str(tmp_path))
+    monkeypatch.setattr(editor, 'saveSession', lambda *args: None)
+    monkeypatch.setattr(editor, 'saveSettings', lambda *args: None)
+    monkeypatch.setattr(managers, 'context', host)
+    monkeypatch.setattr(editor, 'show_question_msg', lambda *args: QMessageBox.Yes)
+    try:
+        default_code = SnippetsModel.get_defaults()['snippets'][name]
+        editor._save_snippets({name: 'print("custom")'})
+        editor.fillSnippetsMenu()
+        actions = editor.delete_snippet_menu.actions()
+        assert [action.text() for action in actions] == [name]
+        assert actions[0].isEnabled()
+        actions[0].trigger()
+
+        assert editor._snippets_model.read_settings_from_disk()['snippets'] == {}
+        assert editor._get_snippets()[name] == default_code
+        actions = editor.delete_snippet_menu.actions()
+        assert [action.text() for action in actions] == ['No saved snippets']
+        assert not actions[0].isEnabled()
+    finally:
+        editor.close()
+        editor.deleteLater()
+        app.processEvents()
