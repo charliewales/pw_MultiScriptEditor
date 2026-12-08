@@ -594,13 +594,66 @@ class SnippetsModel(SettingsModel):
 
     @staticmethod
     def get_defaults():
-        return dict(
+        # Host adapters import the editor, so resolve managers after module loading.
+        from multi_script_editor import managers
+
+        defaults = dict(
             snippets={
                 # "Python: Main block": 'if __name__ == "__main__":\n    # Main code here\n    pass',
                 # "Python: Class Template": "class MyClass(object):\n    def __init__(self):\n        super(MyClass, self).__init__()\n        pass",
                 "Qt: Basic Window": 'from multi_script_editor.vendor.Qt.QtWidgets import QMainWindow\n\n\nclass MyWindow(QMainWindow):\n    def __init__(self, parent=None):\n        super(MyWindow, self).__init__(parent)\n        self.setWindowTitle("My UI")\n        self.resize(400, 300)\n\n\nif __name__ == "__main__":\n    win = MyWindow(self_main)\n    win.show()',
             }
         )
+
+        host_snippets = {
+            'maya': ('Maya: Basic Scene', '''import maya.cmds as cmds
+
+sphere = cmds.polySphere(name="example_sphere")[0]
+camera = cmds.camera(name="example_camera")[0]
+cmds.move(0, 0, 6, camera)
+light = cmds.pointLight(name="example_light")
+cmds.move(3, 4, 3, light)
+'''),
+            'nuke': ('Nuke: Basic Scene', '''import nuke
+
+sphere = nuke.nodes.Sphere()
+camera = nuke.nodes.Camera2()
+camera["translate"].setValue([0, 0, 6])
+light = nuke.nodes.Light2()
+light["translate"].setValue([3, 4, 3])
+'''),
+            'hou': ('Houdini: Basic Scene', '''import hou
+
+obj = hou.node("/obj")
+geometry = obj.createNode("geo", "example_sphere", run_init_scripts=False)
+sphere = geometry.createNode("sphere")
+sphere.setDisplayFlag(True)
+sphere.setRenderFlag(True)
+camera = obj.createNode("cam", "example_camera")
+camera.parmTuple("t").set((0, 0, 6))
+light = obj.createNode("hlight", "example_light")
+light.parmTuple("t").set((3, 4, 3))
+geometry.moveToGoodPosition()
+camera.moveToGoodPosition()
+light.moveToGoodPosition()
+'''),
+            'blender': ('Blender: Basic Scene', '''import bpy
+
+bpy.ops.mesh.primitive_uv_sphere_add(location=(0, 0, 0))
+sphere = bpy.context.object
+bpy.ops.object.camera_add(location=(0, 0, 6))
+camera = bpy.context.object
+bpy.context.scene.camera = camera
+bpy.ops.object.light_add(type="POINT", location=(3, 4, 3))
+light = bpy.context.object
+light.data.energy = 1000
+'''),
+        }
+        snippet = host_snippets.get(managers.context)
+        if snippet is not None:
+            name, code = snippet
+            defaults['snippets'][name] = code
+        return defaults
 
 class FileStateModel(SettingsModel):
     settings_filename = 'pw_scriptEditor_file_states.json'
